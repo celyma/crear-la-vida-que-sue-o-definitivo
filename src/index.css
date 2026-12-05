@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-cream: #fbf5e6;
+    --bg-cream-deep: #f7ecd1;
+    --bg-yellow-wave: #fce79c;
+    --card-cream: #fffdf7;
+    --ink-brown: #4a2e1b;
+    --ink-brown-muted: #7b583e;
+    --accent-yellow: #f6d55c;
+    --accent-gold: #e5b73b;
+    --accent-orange: #f58e3c;
+    --accent-green: #9ec084;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-cream);
+    color: var(--ink-brown);
+    font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: 'Fredoka', 'Nunito', system-ui, sans-serif;
+  }
+
+  .font-numeric {
+    font-family: 'JetBrains Mono', 'Nunito', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Hand-drawn organic card border and warm elevation */
+.doodle-card {
+  background-color: #fffdf7;
+  border: 2.5px solid #4a2e1b;
+  border-radius: 26px;
+  box-shadow: 0 5px 0 #eadcc0;
+}
+
+.doodle-card-orange {
+  background-color: #f58e3c;
+  border: 2.5px solid #4a2e1b;
+  border-radius: 26px;
+  box-shadow: 0 5px 0 #d9782b;
+}
+
+.doodle-pill-btn {
+  border: 2px solid #4a2e1b;
+  border-radius: 9999px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+
+.doodle-pill-btn:active {
+  transform: scale(0.97);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

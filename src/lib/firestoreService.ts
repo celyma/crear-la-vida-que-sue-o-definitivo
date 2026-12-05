@@ -1,0 +1,578 @@
+import type { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import type {
+  Budget,
+  CurrencyCode,
+  Goal,
+  GoalContribution,
+  GoalIllustrationKey,
+  Transaction,
+  TransactionType,
+  UserSecurity,
+  UserSettings,
+} from '../types.ts';
+import { roundMoney } from './currency.ts';
+import { AUTHORIZED_EMAIL, db, handleFirestoreError, OperationType } from './firebase.ts';
+
+function assertSafeId(prefix: string): string {
+  const rand = crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '');
+  return `${prefix}_${rand}`.slice(0, 64);
+}
+
+function clampStr(val: string, maxLen: number): string {
+  return val.trim().slice(0, maxLen);
+}
+
+function isOfflineFirestoreError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return msg.includes('offline') || msg.includes('unavailable') || msg.includes('failed to get document');
+}
+
+export async function ensureOwnerBootstrap(user: User): Promise<void> {
+  if (!user.uid || user.email !== AUTHORIZED_EMAIL || !user.emailVerified) {
+    throw new Error('Acceso privado no autorizado.');
+  }
+
+  const userPath = `users/${user.uid}`;
+  const userRef = doc(db, 'users', user.uid);
+  try {
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) {
+      await setDoc(userRef, {
+        ownerId: user.uid,
+        email: AUTHORIZED_EMAIL,
+        displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return;
+    }
+    handleFirestoreError(err, OperationType.WRITE, userPath);
+  }
+
+  const settingsPath = `users/${user.uid}/private/settings`;
+  const settingsRef = doc(db, 'users', user.uid, 'private', 'settings');
+  try {
+    const settingsSnap = await getDoc(settingsRef);
+    if (!settingsSnap.exists()) {
+      await setDoc(settingsRef, {
+        ownerId: user.uid,
+        defaultCurrency: 'ARS',
+        displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
+        showConvertedTotals: false,
+        monthlyBudgetAlertPct: 80,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return;
+    }
+    handleFirestoreError(err, OperationType.WRITE, settingsPath);
+  }
+
+  const securityPath = `users/${user.uid}/private/security`;
+  const securityRef = doc(db, 'users', user.uid, 'private', 'security');
+  try {
+    const secSnap = await getDoc(securityRef);
+    if (!secSnap.exists()) {
+      await setDoc(securityRef, {
+        ownerId: user.uid,
+        pinEnabled: false,
+        pinHash: '',
+        pinSalt: '',
+        pinUpdatedAt: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return;
+    }
+    handleFirestoreError(err, OperationType.WRITE, securityPath);
+  }
+}
+
+export function subscribeSettings(
+  uid: string,
+  onData: (settings: UserSettings | null) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/private/settings`;
+  return onSnapshot(
+    doc(db, 'users', uid, 'private', 'settings'),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as UserSettings) : null);
+    },
+    (err) => {
+      onErrorMsg('Error al sincronizar preferencias.');
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  );
+}
+
+export function subscribeSecurity(
+  uid: string,
+  onData: (sec: UserSecurity | null) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/private/security`;
+  return onSnapshot(
+    doc(db, 'users', uid, 'private', 'security'),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as UserSecurity) : null);
+    },
+    (err) => {
+      onErrorMsg('Error al sincronizar seguridad.');
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  );
+}
+
+export function subscribeTransactions(
+  uid: string,
+  onData: (items: Transaction[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/transactions`;
+  const q = query(collection(db, 'users', uid, 'transactions'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Transaction, 'id'>) }));
+      list.sort((a, b) => b.date.localeCompare(a.date));
+      onData(list);
+    },
+    (err) => {
+      onErrorMsg('Error al cargar movimientos. Tus datos existentes no fueron modificados.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeBudgets(
+  uid: string,
+  onData: (items: Budget[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/budgets`;
+  const q = query(collection(db, 'users', uid, 'budgets'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Budget, 'id'>) }));
+      list.sort((a, b) => b.period.localeCompare(a.period));
+      onData(list);
+    },
+    (err) => {
+      onErrorMsg('Error al cargar presupuestos.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeGoals(
+  uid: string,
+  onData: (items: Goal[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/goals`;
+  const q = query(collection(db, 'users', uid, 'goals'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Goal, 'id'>) }));
+      list.sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      onData(list);
+    },
+    (err) => {
+      onErrorMsg('Error al cargar metas de ahorro.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeGoalContributions(
+  uid: string,
+  onData: (items: GoalContribution[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/goalContributions`;
+  const q = query(collection(db, 'users', uid, 'goalContributions'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<GoalContribution, 'id'>),
+      }));
+      list.sort((a, b) => b.date.localeCompare(a.date));
+      onData(list);
+    },
+    (err) => {
+      onErrorMsg('Error al cargar historial de aportes.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+// Mutations
+
+export interface TransactionInput {
+  type: TransactionType;
+  description: string;
+  amount: number;
+  currency: CurrencyCode;
+  category: string;
+  date: string;
+  notes: string;
+}
+
+export async function createTransaction(uid: string, input: TransactionInput): Promise<void> {
+  const id = assertSafeId('tx');
+  const path = `users/${uid}/transactions/${id}`;
+  const description = clampStr(input.description, 120);
+  const category = clampStr(input.category, 50);
+  const notes = clampStr(input.notes || '', 300);
+  const amount = roundMoney(input.amount);
+  if (!description || !category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new Error('Revisa los datos del movimiento antes de guardar.');
+  }
+  try {
+    await setDoc(doc(db, 'users', uid, 'transactions', id), {
+      ownerId: uid,
+      type: input.type,
+      description,
+      amount,
+      currency: input.currency,
+      category,
+      date: input.date,
+      notes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTransaction(
+  uid: string,
+  id: string,
+  input: TransactionInput
+): Promise<void> {
+  const path = `users/${uid}/transactions/${id}`;
+  const description = clampStr(input.description, 120);
+  const category = clampStr(input.category, 50);
+  const notes = clampStr(input.notes || '', 300);
+  const amount = roundMoney(input.amount);
+  if (!description || !category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new Error('Revisa los datos del movimiento antes de guardar.');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'transactions', id), {
+      type: input.type,
+      description,
+      amount,
+      currency: input.currency,
+      category,
+      date: input.date,
+      notes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeTransaction(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/transactions/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'transactions', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export interface BudgetInput {
+  name: string;
+  scope: 'general' | 'category';
+  category: string;
+  limitAmount: number;
+  currency: CurrencyCode;
+  period: string;
+}
+
+export async function createBudget(uid: string, input: BudgetInput): Promise<void> {
+  const id = assertSafeId('bdg');
+  const path = `users/${uid}/budgets/${id}`;
+  const name = clampStr(input.name, 80);
+  const category = clampStr(input.scope === 'general' ? 'General' : input.category, 50);
+  const limitAmount = roundMoney(input.limitAmount);
+  if (!name || !category || limitAmount <= 0 || !/^\d{4}-\d{2}$/.test(input.period)) {
+    throw new Error('Revisa los datos del presupuesto.');
+  }
+  try {
+    await setDoc(doc(db, 'users', uid, 'budgets', id), {
+      ownerId: uid,
+      name,
+      scope: input.scope,
+      category,
+      limitAmount,
+      currency: input.currency,
+      period: input.period,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBudget(uid: string, id: string, input: BudgetInput): Promise<void> {
+  const path = `users/${uid}/budgets/${id}`;
+  const name = clampStr(input.name, 80);
+  const category = clampStr(input.scope === 'general' ? 'General' : input.category, 50);
+  const limitAmount = roundMoney(input.limitAmount);
+  if (!name || !category || limitAmount <= 0 || !/^\d{4}-\d{2}$/.test(input.period)) {
+    throw new Error('Revisa los datos del presupuesto.');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'budgets', id), {
+      name,
+      scope: input.scope,
+      category,
+      limitAmount,
+      currency: input.currency,
+      period: input.period,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeBudget(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/budgets/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'budgets', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export interface GoalInput {
+  name: string;
+  description: string;
+  targetAmount: number;
+  savedAmount: number;
+  currency: CurrencyCode;
+  targetDate: string;
+  illustration: GoalIllustrationKey;
+}
+
+export async function createGoal(uid: string, input: GoalInput): Promise<void> {
+  const id = assertSafeId('goal');
+  const path = `users/${uid}/goals/${id}`;
+  const name = clampStr(input.name, 100);
+  const description = clampStr(input.description || '', 300);
+  const targetAmount = roundMoney(input.targetAmount);
+  const savedAmount = roundMoney(Math.max(0, input.savedAmount));
+  const targetDate = input.targetDate && /^\d{4}-\d{2}-\d{2}$/.test(input.targetDate) ? input.targetDate : '';
+  if (!name || targetAmount <= 0) {
+    throw new Error('Completa el nombre y el importe objetivo de tu meta.');
+  }
+  const completed = savedAmount >= targetAmount;
+  try {
+    await setDoc(doc(db, 'users', uid, 'goals', id), {
+      ownerId: uid,
+      name,
+      description,
+      targetAmount,
+      savedAmount,
+      currency: input.currency,
+      targetDate,
+      illustration: input.illustration,
+      status: completed ? 'completed' : 'active',
+      completedAt: completed ? new Date().toISOString() : '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateGoal(uid: string, id: string, input: GoalInput): Promise<void> {
+  const path = `users/${uid}/goals/${id}`;
+  const name = clampStr(input.name, 100);
+  const description = clampStr(input.description || '', 300);
+  const targetAmount = roundMoney(input.targetAmount);
+  const savedAmount = roundMoney(Math.max(0, input.savedAmount));
+  const targetDate = input.targetDate && /^\d{4}-\d{2}-\d{2}$/.test(input.targetDate) ? input.targetDate : '';
+  if (!name || targetAmount <= 0) {
+    throw new Error('Completa el nombre y el importe objetivo de tu meta.');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'goals', id), {
+      name,
+      description,
+      targetAmount,
+      savedAmount,
+      currency: input.currency,
+      targetDate,
+      illustration: input.illustration,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeGoal(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/goals/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'goals', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function contributeToGoal(
+  uid: string,
+  goal: Goal,
+  amount: number,
+  date: string,
+  note: string
+): Promise<{ completedNow: boolean }> {
+  const cleanAmount = roundMoney(amount);
+  if (cleanAmount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('Ingresa un aporte válido y una fecha correcta.');
+  }
+  const contribId = assertSafeId('cnt');
+  const newSaved = roundMoney(goal.savedAmount + cleanAmount);
+  const completedNow = newSaved >= goal.targetAmount;
+  const goalRef = doc(db, 'users', uid, 'goals', goal.id);
+  const contribRef = doc(db, 'users', uid, 'goalContributions', contribId);
+
+  const batch = writeBatch(db);
+  batch.update(goalRef, {
+    savedAmount: newSaved,
+    status: completedNow ? 'completed' : 'active',
+    completedAt: completedNow ? new Date().toISOString() : goal.completedAt,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(contribRef, {
+    ownerId: uid,
+    goalId: goal.id,
+    goalName: clampStr(goal.name, 100),
+    amount: cleanAmount,
+    currency: goal.currency,
+    date,
+    note: clampStr(note || '', 200),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return { completedNow };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/goals/${goal.id}`);
+  }
+}
+
+export async function markGoalCompleted(uid: string, goal: Goal): Promise<void> {
+  const path = `users/${uid}/goals/${goal.id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'goals', goal.id), {
+      savedAmount: goal.savedAmount,
+      status: 'completed',
+      completedAt: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateSettings(
+  uid: string,
+  settings: {
+    defaultCurrency: CurrencyCode;
+    displayName: string;
+    showConvertedTotals: boolean;
+    monthlyBudgetAlertPct: number;
+  }
+): Promise<void> {
+  const path = `users/${uid}/private/settings`;
+  const displayName = clampStr(settings.displayName, 80) || 'Cely';
+  const alertPct = Math.min(100, Math.max(50, Math.round(settings.monthlyBudgetAlertPct)));
+  try {
+    await updateDoc(doc(db, 'users', uid, 'private', 'settings'), {
+      defaultCurrency: settings.defaultCurrency,
+      displayName,
+      showConvertedTotals: settings.showConvertedTotals,
+      monthlyBudgetAlertPct: alertPct,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveSecurityPin(
+  uid: string,
+  payload: { pinHash: string; pinSalt: string; pinUpdatedAt: string }
+): Promise<void> {
+  const path = `users/${uid}/private/security`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'private', 'security'), {
+      pinEnabled: true,
+      pinHash: payload.pinHash,
+      pinSalt: payload.pinSalt,
+      pinUpdatedAt: payload.pinUpdatedAt,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function disableSecurityPin(uid: string): Promise<void> {
+  const path = `users/${uid}/private/security`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'private', 'security'), {
+      pinEnabled: false,
+      pinHash: '',
+      pinSalt: '',
+      pinUpdatedAt: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}

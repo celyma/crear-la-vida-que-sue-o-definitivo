@@ -1,0 +1,6 @@
+{
+  "name": "Creando la vida que sueño",
+  "description": "Aplicación web de finanzas personales para administrar ingresos, gastos, presupuestos, ahorros y metas personales.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

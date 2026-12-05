@@ -1,0 +1,210 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import dotenv from 'dotenv';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import {
+  claimInitialPin,
+  ensureFirebaseAdminApp,
+  fetchLiveExchangeRates,
+  getPinConfigStatus,
+  hashPinValue,
+  loginWithPin,
+  verifyOwnerBearer,
+  verifyPinWithRateLimit,
+} from './lib/apiCore.ts';
+
+dotenv.config();
+
+const execFileAsync = promisify(execFile);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = 3000;
+
+ensureFirebaseAdminApp();
+
+interface AuthenticatedRequest extends Request {
+  authUser?: {
+    uid: string;
+    email: string;
+  };
+}
+
+async function requireOwnerAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const result = await verifyOwnerBearer(req.headers.authorization);
+  if (result.ok === false) {
+    return res.status(result.status).json({ error: result.error });
+  }
+  req.authUser = { uid: result.uid, email: result.email };
+  return next();
+}
+
+async function startServer() {
+  const app = express();
+  const httpServer = http.createServer(app);
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '64kb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+  app.get('/api/security/pin/status', (_req: Request, res: Response) => {
+    res.json(getPinConfigStatus());
+  });
+
+  app.post('/api/security/pin/claim', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) => {
+    const body = (req.body || {}) as { pin?: unknown };
+    const result = claimInitialPin(body.pin);
+    if (result.ok === false) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    return res.json({
+      unlocked: true,
+      pinHash: result.pinHash,
+      pinSalt: result.pinSalt,
+      pinUpdatedAt: result.pinUpdatedAt,
+    });
+  });
+
+  app.post('/api/security/pin/login', (req: Request, res: Response) => {
+    const body = (req.body || {}) as { pin?: unknown };
+    const key = `pin-login:${req.ip || 'unknown'}`;
+    const result = loginWithPin(key, body.pin);
+    if (result.ok === false) {
+      return res.status(result.status).json({
+        error: result.error,
+        retryAfterSeconds: result.retryAfterSeconds,
+        remainingAttempts: result.remainingAttempts,
+      });
+    }
+    return res.json({
+      unlocked: true,
+      sessionToken: result.sessionToken,
+    });
+  });
+
+  app.post('/api/security/pin/hash', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) => {
+    const { pin } = req.body as { pin?: unknown };
+    const hashed = hashPinValue(typeof pin === 'string' ? pin : '');
+    if (hashed.ok === false) {
+      return res.status(hashed.status).json({ error: hashed.error });
+    }
+    return res.json({
+      pinHash: hashed.pinHash,
+      pinSalt: hashed.pinSalt,
+      pinUpdatedAt: hashed.pinUpdatedAt,
+    });
+  });
+
+  app.post('/api/security/pin/verify', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) => {
+    const key = `${req.authUser?.uid || 'anon'}:${req.ip || 'unknown'}`;
+    const result = verifyPinWithRateLimit(key, (req.body || {}) as Record<string, unknown>);
+    if (result.ok === false) {
+      return res.status(result.status).json({
+        error: result.error,
+        retryAfterSeconds: result.retryAfterSeconds,
+        remainingAttempts: result.remainingAttempts,
+      });
+    }
+    return res.json({
+      unlocked: true,
+      unlockedAt: result.unlockedAt,
+    });
+  });
+
+  app.get('/api/exchange-rates', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const data = await fetchLiveExchangeRates(req.query.refresh === '1');
+      return res.json(data);
+    } catch (err) {
+      console.error('Exchange rate fetch failed:', err);
+      return res.status(503).json({
+        error:
+          'No se pudieron obtener las cotizaciones en tiempo real. Tus importes originales permanecen intactos.',
+      });
+    }
+  });
+
+  app.get('/api/export-project', requireOwnerAuth, async (_req: AuthenticatedRequest, res: Response) => {
+    const tmpZip = path.join(os.tmpdir(), `creando-export-${Date.now()}.zip`);
+    const pyScript = `
+import os, sys, zipfile
+root = sys.argv[1]
+out_zip = sys.argv[2]
+allow_files = [
+    'index.html', 'package.json', 'tsconfig.json', 'vite.config.ts',
+    'vercel.json', 'eslint.config.js', 'firebase-applet-config.json',
+    'firebase-blueprint.json', 'firestore.rules', 'metadata.json',
+    'server.ts', '.env.example', '.gitignore'
+]
+allow_dirs = ['src', 'public', 'api', 'lib']
+with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for f in allow_files:
+        p = os.path.join(root, f)
+        if os.path.isfile(p):
+            zf.write(p, f)
+    for d in allow_dirs:
+        dp = os.path.join(root, d)
+        if not os.path.isdir(dp):
+            continue
+        for cur, dirs, files in os.walk(dp):
+            dirs[:] = [x for x in dirs if x not in ('node_modules', 'dist', '.git')]
+            for fn in files:
+                if fn.startswith('.env'):
+                    continue
+                full = os.path.join(cur, fn)
+                rel = os.path.relpath(full, root)
+                zf.write(full, rel)
+`;
+    try {
+      await execFileAsync('python3', ['-c', pyScript, __dirname, tmpZip], { timeout: 15000 });
+      const buf = await fs.readFile(tmpZip);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="creando-la-vida-que-sueno.zip"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(buf);
+    } catch (err) {
+      console.error('Export zip failed:', err);
+      return res.status(500).json({ error: 'No se pudo generar el archivo ZIP del proyecto.' });
+    } finally {
+      await fs.unlink(tmpZip).catch(() => {});
+    }
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Ruta de API no encontrada.' });
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: { server: httpServer },
+        allowedHosts: true,
+        ws: { server: httpServer },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Creando la vida que sueño escuchando en http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Error al iniciar el servidor:', err);
+  process.exit(1);
+});
