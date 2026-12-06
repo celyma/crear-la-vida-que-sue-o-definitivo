@@ -4,8 +4,11 @@ import { getTodayDateStr } from '../lib/currency.ts';
 import {
   CURRENCIES,
   EXPENSE_CATEGORIES,
+  getTransactionIconSrc,
+  hasCustomTransactionIcon,
   ILLUSTRATIONS,
   INCOME_CATEGORIES,
+  INCOME_CATEGORY_ICONS,
   type CurrencyCode,
   type Transaction,
   type TransactionType,
@@ -37,7 +40,12 @@ const QUICK_EXPENSE_CATS = [
   'Hogar y servicios',
 ];
 
-const QUICK_INCOME_CATS = ['Sueldo', 'Honorarios / Freelance', 'Ventas'];
+const QUICK_INCOME_CATS = [
+  'Profesora de Pilates',
+  'Secretaria virtual',
+  'Membresías web',
+  'Productos digitales',
+];
 
 export function TransactionModal({
   open,
@@ -146,24 +154,33 @@ export function TransactionModal({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="doodle-card w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-5 sm:p-6 space-y-4">
+      <div className="doodle-card w-full sm:max-w-lg max-h-[94dvh] overflow-hidden rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
         <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-1 sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <IllustrationImg
-              src={type === 'income' ? ILLUSTRATIONS.agregarIngreso : ILLUSTRATIONS.agregarGasto}
-              alt=""
-              className="w-14 h-14"
-            />
+          <div className="flex items-center gap-2.5">
+            {hasCustomTransactionIcon(type, category) ? (
+              <img
+                src={getTransactionIconSrc(type, category)}
+                alt=""
+                className="w-11 h-11 rounded-full border-2 border-[#4A2E1B] object-cover shrink-0"
+                draggable={false}
+              />
+            ) : (
+              <IllustrationImg
+                src={getTransactionIconSrc(type, category)}
+                alt=""
+                className="w-11 h-11"
+              />
+            )}
             <div>
-              <h2 className="font-display text-xl font-bold text-[#4A2E1B]">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#4A2E1B]">
                 {editingTransaction
                   ? 'Editar movimiento'
                   : type === 'income'
                   ? 'Agregar ingreso'
                   : 'Agregar gasto'}
               </h2>
-              <p className="text-xs text-[#7B583E]">
+              <p className="text-[11px] text-[#7B583E]">
                 Se guarda en su moneda original ({currency})
               </p>
             </div>
@@ -172,13 +189,13 @@ export function TransactionModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar ventana"
-            className="w-10 h-10 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-3.5">
+        <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6]">
             <button
               type="button"
@@ -310,13 +327,21 @@ export function TransactionModal({
                   key={q}
                   type="button"
                   onClick={() => setCategory(q)}
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                     category === q
                       ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B] font-bold'
                       : 'bg-[#FBF5E6] border-[#4A2E1B]/25 text-[#7B583E] hover:border-[#4A2E1B]'
                   }`}
                 >
-                  {q}
+                  {type === 'income' && INCOME_CATEGORY_ICONS[q] && (
+                    <img
+                      src={INCOME_CATEGORY_ICONS[q]}
+                      alt=""
+                      className="w-4 h-4 rounded-full object-cover shrink-0"
+                      draggable={false}
+                    />
+                  )}
+                  <span>{q}</span>
                 </button>
               ))}
             </div>

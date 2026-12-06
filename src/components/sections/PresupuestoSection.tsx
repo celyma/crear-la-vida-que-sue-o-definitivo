@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { formatMoney, getMonthLabelEs, roundMoney, sumMoney } from '../../lib/currency.ts';
 import {
   CURRENCIES,
@@ -47,6 +47,13 @@ interface PresupuestoSectionProps {
   onDeleteBudget: (id: string) => Promise<void>;
 }
 
+function getBudgetPageSize(): number {
+  if (typeof window === 'undefined') return 3;
+  if (window.innerWidth < 768) return window.innerHeight < 700 ? 1 : 2;
+  if (window.innerWidth < 1280) return window.innerHeight < 760 ? 2 : 4;
+  return window.innerHeight < 760 ? 3 : 6;
+}
+
 export function PresupuestoSection({
   selectedPeriod,
   onChangePeriod,
@@ -70,6 +77,14 @@ export function PresupuestoSection({
   const [period, setPeriod] = useState(selectedPeriod);
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Budget | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(() => getBudgetPageSize());
+
+  useEffect(() => {
+    const onResize = () => setPageSize(getBudgetPageSize());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -114,6 +129,17 @@ export function PresupuestoSection({
       };
     });
   }, [periodBudgets, periodExpenses, alertThresholdPct]);
+
+  const totalPages = Math.max(1, Math.ceil(enrichedBudgets.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pagedBudgets = useMemo(
+    () => enrichedBudgets.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [enrichedBudgets, currentPage, pageSize]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedPeriod, budgets.length]);
 
   const openCreate = () => {
     setEditing(null);
@@ -176,16 +202,16 @@ export function PresupuestoSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-16 h-16" />
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#4A2E1B]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Presupuesto
             </h1>
-            <p className="text-xs sm:text-sm text-[#7B583E]">
+            <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
               Controla tus límites de gasto por período y categoría en tiempo real
             </p>
           </div>
@@ -196,7 +222,7 @@ export function PresupuestoSection({
             aria-label="Período de presupuesto"
             value={selectedPeriod}
             onChange={(e) => onChangePeriod(e.target.value)}
-            className="doodle-pill-btn bg-[#FFFDF7] px-3.5 py-1.5 text-sm font-display font-semibold cursor-pointer"
+            className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1 text-xs sm:text-sm font-display font-semibold cursor-pointer"
           >
             {availablePeriods.map((p) => (
               <option key={p} value={p}>
@@ -207,7 +233,7 @@ export function PresupuestoSection({
           <button
             type="button"
             onClick={openCreate}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-1.5 flex items-center gap-2 text-sm font-display font-bold cursor-pointer"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Crear presupuesto</span>
@@ -215,118 +241,148 @@ export function PresupuestoSection({
         </div>
       </div>
 
-      {/* Budgets List */}
+      {/* Budgets List (Paginated, zero scroll) */}
       {enrichedBudgets.length === 0 ? (
-        <EmptyStateCard
-          title={`Sin presupuestos en ${getMonthLabelEs(selectedPeriod)}`}
-          description="Define un presupuesto general o por categoría para saber cuánto llevas gastado y cuánto tienes disponible."
-          actionLabel="Crear presupuesto"
-          onAction={openCreate}
-          illustration={ILLUSTRATIONS.presupuesto}
-        />
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+          <EmptyStateCard
+            title={`Sin presupuestos en ${getMonthLabelEs(selectedPeriod)}`}
+            description="Define un presupuesto general o por categoría para saber cuánto llevas gastado y cuánto tienes disponible."
+            actionLabel="Crear presupuesto"
+            onAction={openCreate}
+            illustration={ILLUSTRATIONS.presupuesto}
+          />
+        </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {enrichedBudgets.map((b) => (
-            <article key={b.id} className="doodle-card p-4 space-y-3">
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  <IllustrationImg
-                    src={b.scope === 'general' ? ILLUSTRATIONS.estrella : ILLUSTRATIONS.presupuesto}
-                    alt=""
-                    className="w-14 h-14 shrink-0"
+        <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start overflow-hidden">
+            {pagedBudgets.map((b) => (
+              <article key={b.id} className="doodle-card p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <IllustrationImg
+                      src={b.scope === 'general' ? ILLUSTRATIONS.estrella : ILLUSTRATIONS.presupuesto}
+                      alt=""
+                      className="w-11 h-11 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
+                        {b.name}
+                      </h2>
+                      <p className="text-[11px] text-[#7B583E] truncate">
+                        {b.scope === 'general' ? 'General' : b.category} · {b.currency} ·{' '}
+                        {getMonthLabelEs(b.period)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(b)}
+                      aria-label={`Editar ${b.name}`}
+                      className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(b)}
+                      aria-label={`Eliminar ${b.name}`}
+                      className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-[11px] font-bold text-[#7B583E]">Consumo del período</span>
+                    <span className="font-display font-bold text-base font-numeric text-[#4A2E1B]">
+                      {Math.round(b.pct)}%
+                    </span>
+                  </div>
+                  <IllustratedProgressBar
+                    percent={b.pct}
+                    variant={
+                      b.status === 'over'
+                        ? 'budget-over'
+                        : b.status === 'warn'
+                        ? 'budget-warn'
+                        : 'budget-ok'
+                    }
+                    heightClass="h-5"
                   />
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 text-center rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6] p-2">
                   <div className="min-w-0">
-                    <h2 className="font-display text-lg font-bold text-[#4A2E1B] truncate">
-                      {b.name}
-                    </h2>
-                    <p className="text-xs text-[#7B583E]">
-                      {b.scope === 'general' ? 'Presupuesto general' : `Categoría: ${b.category}`}{' '}
-                      · {b.currency} · {getMonthLabelEs(b.period)}
+                    <p className="text-[10px] text-[#7B583E]">Límite</p>
+                    <p className="font-numeric font-bold text-[11px] sm:text-xs text-[#4A2E1B] truncate">
+                      {formatMoney(b.limitAmount, b.currency)}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-[#7B583E]">Gastado</p>
+                    <p className="font-numeric font-bold text-[11px] sm:text-xs text-[#C5422D] truncate">
+                      {formatMoney(b.spent, b.currency)}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-[#7B583E]">Disponible</p>
+                    <p
+                      className={`font-numeric font-bold text-[11px] sm:text-xs truncate ${
+                        b.remaining >= 0 ? 'text-[#3C6E29]' : 'text-[#C5422D]'
+                      }`}
+                    >
+                      {formatMoney(b.remaining, b.currency)}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(b)}
-                    aria-label={`Editar ${b.name}`}
-                    className="w-9 h-9 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(b)}
-                    aria-label={`Eliminar ${b.name}`}
-                    className="w-9 h-9 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
 
-              <div className="space-y-2">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-bold text-[#7B583E]">Consumo del período</span>
-                  <span className="font-display font-bold text-lg font-numeric text-[#4A2E1B]">
-                    {Math.round(b.pct)}%
-                  </span>
-                </div>
-                <IllustratedProgressBar
-                  percent={b.pct}
-                  variant={
-                    b.status === 'over'
-                      ? 'budget-over'
-                      : b.status === 'warn'
-                      ? 'budget-warn'
-                      : 'budget-ok'
-                  }
-                  heightClass="h-6"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 pt-1 text-center rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6] p-3">
-                <div>
-                  <p className="text-[11px] text-[#7B583E]">Presupuesto</p>
-                  <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B]">
-                    {formatMoney(b.limitAmount, b.currency)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] text-[#7B583E]">Gastado</p>
-                  <p className="font-numeric font-bold text-xs sm:text-sm text-[#C5422D]">
-                    {formatMoney(b.spent, b.currency)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] text-[#7B583E]">Disponible</p>
-                  <p
-                    className={`font-numeric font-bold text-xs sm:text-sm ${
-                      b.remaining >= 0 ? 'text-[#3C6E29]' : 'text-[#C5422D]'
+                {b.status !== 'ok' && (
+                  <div
+                    role="status"
+                    className={`rounded-2xl border-2 border-[#4A2E1B] px-3 py-1.5 flex items-center gap-2 text-[11px] font-bold ${
+                      b.status === 'over' ? 'bg-[#FAD3CB]' : 'bg-[#FCE79C]'
                     }`}
                   >
-                    {formatMoney(b.remaining, b.currency)}
-                  </p>
-                </div>
-              </div>
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {b.status === 'over'
+                        ? `Superado por ${formatMoney(Math.abs(b.remaining), b.currency)}`
+                        : `Atención: alcanzaste el ${Math.round(b.pct)}%`}
+                    </span>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
 
-              {b.status !== 'ok' && (
-                <div
-                  role="status"
-                  className={`rounded-2xl border-2 border-[#4A2E1B] px-3.5 py-2 flex items-center gap-2 text-xs font-bold ${
-                    b.status === 'over' ? 'bg-[#FAD3CB]' : 'bg-[#FCE79C]'
-                  }`}
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>
-                    {b.status === 'over'
-                      ? `Presupuesto superado por ${formatMoney(Math.abs(b.remaining), b.currency)}`
-                      : `Atención: alcanzaste el ${Math.round(b.pct)}% de este presupuesto`}
-                  </span>
-                </div>
-              )}
-            </article>
-          ))}
+          {totalPages > 1 && (
+            <div className="shrink-0 flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Anterior
+              </button>
+              <span className="text-xs font-numeric font-bold text-[#4A2E1B]">
+                Página {currentPage} de {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                Siguiente
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -340,11 +396,11 @@ export function PresupuestoSection({
             if (e.target === e.currentTarget && !busy) setModalOpen(false);
           }}
         >
-          <div className="doodle-card w-full sm:max-w-lg rounded-b-none sm:rounded-[26px] p-5 sm:p-6 space-y-4">
+          <div className="doodle-card w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-11 h-11" />
-                <h2 className="font-display text-xl font-bold text-[#4A2E1B]">
+                <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-10 h-10" />
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#4A2E1B]">
                   {editing ? 'Editar presupuesto' : 'Nuevo presupuesto'}
                 </h2>
               </div>
@@ -358,7 +414,7 @@ export function PresupuestoSection({
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
               {formError && (
                 <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3.5 py-2 text-sm font-semibold">
                   {formError}
@@ -372,7 +428,7 @@ export function PresupuestoSection({
                     setScope('general');
                     if (!editing) setName('Presupuesto general');
                   }}
-                  className={`py-2 px-3 rounded-full text-sm font-display font-bold cursor-pointer ${
+                  className={`py-1.5 px-3 rounded-full text-sm font-display font-bold cursor-pointer ${
                     scope === 'general'
                       ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
                       : 'text-[#7B583E] border-2 border-transparent'
@@ -386,7 +442,7 @@ export function PresupuestoSection({
                     setScope('category');
                     if (!editing) setName(`Presupuesto ${category}`);
                   }}
-                  className={`py-2 px-3 rounded-full text-sm font-display font-bold cursor-pointer ${
+                  className={`py-1.5 px-3 rounded-full text-sm font-display font-bold cursor-pointer ${
                     scope === 'category'
                       ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
                       : 'text-[#7B583E] border-2 border-transparent'
@@ -407,7 +463,7 @@ export function PresupuestoSection({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2.5 text-sm"
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm"
                 />
               </div>
 
@@ -420,7 +476,7 @@ export function PresupuestoSection({
                     id="bdg-cat"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2.5 text-sm font-semibold"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm font-semibold"
                   >
                     {EXPENSE_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -431,7 +487,7 @@ export function PresupuestoSection({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-[#7B583E]" htmlFor="bdg-limit">
                     Importe límite
@@ -482,7 +538,7 @@ export function PresupuestoSection({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex justify-end gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

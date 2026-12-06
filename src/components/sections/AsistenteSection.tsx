@@ -1,0 +1,1232 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  MessageCircle,
+  Send,
+  Sparkles,
+} from 'lucide-react';
+import {
+  formatMoney,
+  getMonthLabelEs,
+  getTodayDateStr,
+  roundMoney,
+  sumMoney,
+} from '../../lib/currency.ts';
+import {
+  CURRENCIES,
+  EXPENSE_CATEGORIES,
+  GOAL_ILLUSTRATION_OPTIONS,
+  ILLUSTRATIONS,
+  INCOME_CATEGORY_ICONS,
+  type CurrencyCode,
+  type Goal,
+  type GoalContribution,
+  type GoalIllustrationKey,
+  type SectionId,
+  type Transaction,
+  type TransactionType,
+  type UserSettings,
+} from '../../types.ts';
+import { IllustratedProgressBar, IllustrationImg } from '../DoodleChrome.tsx';
+
+interface AssistantRequestSummary {
+  periodLabel: string;
+  question?: string;
+  currencies: {
+    currency: string;
+    income: number;
+    expense: number;
+    balance: number;
+    savingsPct: number;
+    incomeByCategory: { category: string; amount: number }[];
+    expenseByCategory: { category: string; amount: number }[];
+  }[];
+  goals: {
+    name: string;
+    currency: string;
+    savedAmount: number;
+    targetAmount: number;
+    remaining: number;
+    status: string;
+  }[];
+}
+
+interface AsistenteSectionProps {
+  selectedPeriod: string;
+  onChangePeriod: (period: string) => void;
+  availablePeriods: string[];
+  transactions: Transaction[];
+  goals: Goal[];
+  goalContributions: GoalContribution[];
+  settings: UserSettings;
+  busy: boolean;
+  onCreateTransaction: (payload: {
+    type: TransactionType;
+    description: string;
+    amount: number;
+    currency: CurrencyCode;
+    category: string;
+    date: string;
+    notes: string;
+  }) => Promise<void>;
+  onCreateGoal: (payload: {
+    name: string;
+    description: string;
+    targetAmount: number;
+    savedAmount: number;
+    currency: CurrencyCode;
+    targetDate: string;
+    illustration: GoalIllustrationKey;
+  }) => Promise<void>;
+  onContributeGoal: (goal: Goal, amount: number, date: string, note: string) => Promise<boolean>;
+  onCelebration: (goalName: string) => void;
+  onAskAssistant: (summary: AssistantRequestSummary) => Promise<string>;
+  onNavigate: (section: SectionId) => void;
+}
+
+interface ChatBubble {
+  id: number;
+  sender: 'user' | 'assistant';
+  text: string;
+}
+
+const INCOME_STREAMS: {
+  category: string;
+  shortLabel: string;
+  placeholder: string;
+  iconSrc?: string;
+}[] = [
+  {
+    category: 'Profesora de Pilates',
+    shortLabel: 'Profe de Pilates',
+    placeholder: 'Clases o abonos del mes',
+    iconSrc: ILLUSTRATIONS.profePilates,
+  },
+  {
+    category: 'Secretaria virtual',
+    shortLabel: 'Secretaria virtual',
+    placeholder: 'Honorarios de asistencia',
+    iconSrc: ILLUSTRATIONS.secretariaVirtual,
+  },
+  {
+    category: 'Membresías web',
+    shortLabel: 'Membresías webs',
+    placeholder: 'Suscripciones de mis webs',
+  },
+  {
+    category: 'Productos digitales',
+    shortLabel: 'Productos digitales',
+    placeholder: 'Ingresos pasivos / ventas',
+  },
+  {
+    category: 'Otros ingresos',
+    shortLabel: 'Otros ingresos',
+    placeholder: 'Bonos, ventas o extras',
+  },
+];
+
+const CORE_GOAL_TEMPLATES: {
+  key: GoalIllustrationKey;
+  name: string;
+  description: string;
+  defaultTargetArs: number;
+  defaultTargetOther: number;
+}[] = [
+  {
+    key: 'vacaciones',
+    name: 'Viajar',
+    description: 'Fondo para viajes y vacaciones soñadas',
+    defaultTargetArs: 1500000,
+    defaultTargetOther: 2000,
+  },
+  {
+    key: 'jubilacion',
+    name: 'Jubilarme',
+    description: 'Ahorro a largo plazo para mi tranquilidad futura',
+    defaultTargetArs: 10000000,
+    defaultTargetOther: 25000,
+  },
+  {
+    key: 'mudarme_sola',
+    name: 'Mudarme sola',
+    description: 'Depósito, mudanza y equipamiento de mi espacio',
+    defaultTargetArs: 3000000,
+    defaultTargetOther: 4000,
+  },
+];
+
+const QUICK_EXPENSE_CHIPS = [
+  'Hogar y servicios',
+  'Supermercado',
+  'Alimentación',
+  'Transporte',
+  'Salud y bienestar',
+  'Otros gastos',
+];
+
+const QUICK_CHAT_QUESTIONS = [
+  'Analizá mi mes y decime cómo vengo',
+  '¿Cuánto aparto para mudarme sola?',
+  '¿Cómo reparto el ahorro en mis metas?',
+];
+
+function getDefaultDateForPeriod(period: string): string {
+  const today = getTodayDateStr();
+  if (today.startsWith(period)) return today;
+  return `${period}-28`;
+}
+
+function getPrevPeriod(period: string): string {
+  const [yStr, mStr] = period.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return period;
+  if (m === 1) return `${y - 1}-12`;
+  return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+function getGoalsPerPage(): number {
+  if (typeof window === 'undefined') return 2;
+  if (window.innerWidth < 768) return window.innerHeight < 760 ? 1 : 2;
+  return window.innerHeight < 760 ? 2 : 3;
+}
+
+export function AsistenteSection({
+  selectedPeriod,
+  onChangePeriod,
+  availablePeriods,
+  transactions,
+  goals,
+  goalContributions,
+  settings,
+  busy,
+  onCreateTransaction,
+  onCreateGoal,
+  onContributeGoal,
+  onCelebration,
+  onAskAssistant,
+  onNavigate,
+}: AsistenteSectionProps) {
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [visitedSteps, setVisitedSteps] = useState<number[]>([1]);
+  const [recentMessages, setRecentMessages] = useState<ChatBubble[]>([]);
+
+  // Step 1: Quick income loader
+  const [selectedStream, setSelectedStream] = useState<string>(INCOME_STREAMS[0].category);
+  const [incomeAmount, setIncomeAmount] = useState('');
+  const [incomeCurrency, setIncomeCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
+  const [incomeNote, setIncomeNote] = useState('');
+
+  // Step 2: Quick expense loader
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [expCurrency, setExpCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
+  const [expCat, setExpCat] = useState(EXPENSE_CATEGORIES[3]);
+
+  // Step 3: Goals pagination & inline amounts
+  const [goalsPage, setGoalsPage] = useState(1);
+  const [goalsPerPage, setGoalsPerPage] = useState<number>(() => getGoalsPerPage());
+  const [contribDrafts, setContribDrafts] = useState<Record<string, string>>({});
+
+  // Step 4: Conversational AI advisor
+  const [aiQuestion, setAiQuestion] = useState('');
+  const [aiReply, setAiReply] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const pushChat = (sender: 'user' | 'assistant', text: string) => {
+    setRecentMessages((prev) => [...prev.slice(-1), { id: Date.now() + Math.random(), sender, text }]);
+  };
+
+  const goToStep = (next: 1 | 2 | 3 | 4, userActionText?: string) => {
+    if (userActionText) {
+      pushChat('user', userActionText);
+    }
+    setStep(next);
+    setVisitedSteps((prev) => (prev.includes(next) ? prev : [...prev, next]));
+  };
+
+  useEffect(() => {
+    const onResize = () => setGoalsPerPage(getGoalsPerPage());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    setRecentMessages([]);
+    setAiReply(null);
+    setAiError(null);
+  }, [selectedPeriod]);
+
+  const isMonthEnd = useMemo(() => new Date().getDate() >= 25, []);
+
+  const monthTransactions = useMemo(
+    () => transactions.filter((t) => t.date.startsWith(selectedPeriod)),
+    [transactions, selectedPeriod]
+  );
+
+  const prevPeriod = useMemo(() => getPrevPeriod(selectedPeriod), [selectedPeriod]);
+  const prevMonthTransactions = useMemo(
+    () => transactions.filter((t) => t.date.startsWith(prevPeriod)),
+    [transactions, prevPeriod]
+  );
+
+  const monthContributions = useMemo(
+    () => goalContributions.filter((c) => c.date.startsWith(selectedPeriod)),
+    [goalContributions, selectedPeriod]
+  );
+
+  const currencySummaries = useMemo(() => {
+    const codes = new Set<CurrencyCode>([settings.defaultCurrency]);
+    monthTransactions.forEach((t) => codes.add(t.currency));
+    monthContributions.forEach((c) => codes.add(c.currency));
+
+    return CURRENCIES.filter((c) => codes.has(c.code)).map((c) => {
+      const txs = monthTransactions.filter((t) => t.currency === c.code);
+      const income = sumMoney(txs.filter((t) => t.type === 'income').map((t) => t.amount));
+      const expense = sumMoney(txs.filter((t) => t.type === 'expense').map((t) => t.amount));
+      const balance = roundMoney(income - expense);
+      const savingsCapacity = Math.max(0, balance);
+      const contributedThisMonth = sumMoney(
+        monthContributions.filter((ct) => ct.currency === c.code).map((ct) => ct.amount)
+      );
+      const availableToAllocate = Math.max(0, roundMoney(savingsCapacity - contributedThisMonth));
+      const savingsPct = income > 0 ? Math.max(0, Math.round((savingsCapacity / income) * 100)) : 0;
+
+      const incCatMap = new Map<string, number>();
+      txs
+        .filter((t) => t.type === 'income')
+        .forEach((t) =>
+          incCatMap.set(t.category, roundMoney((incCatMap.get(t.category) || 0) + t.amount))
+        );
+
+      const expCatMap = new Map<string, number>();
+      txs
+        .filter((t) => t.type === 'expense')
+        .forEach((t) =>
+          expCatMap.set(t.category, roundMoney((expCatMap.get(t.category) || 0) + t.amount))
+        );
+
+      const prevTxs = prevMonthTransactions.filter((t) => t.currency === c.code);
+      const prevIncome = sumMoney(prevTxs.filter((t) => t.type === 'income').map((t) => t.amount));
+
+      return {
+        currency: c.code,
+        income,
+        expense,
+        balance,
+        savingsCapacity,
+        contributedThisMonth,
+        availableToAllocate,
+        savingsPct,
+        prevIncome,
+        incomeByCategory: Array.from(incCatMap.entries())
+          .map(([category, amount]) => ({ category, amount }))
+          .sort((a, b) => b.amount - a.amount),
+        expenseByCategory: Array.from(expCatMap.entries())
+          .map(([category, amount]) => ({ category, amount }))
+          .sort((a, b) => b.amount - a.amount),
+      };
+    });
+  }, [monthTransactions, monthContributions, prevMonthTransactions, settings.defaultCurrency]);
+
+  const primarySummary =
+    currencySummaries.find((s) => s.currency === settings.defaultCurrency) || currencySummaries[0];
+
+  const streamTotals = useMemo(() => {
+    return INCOME_STREAMS.map((stream) => {
+      const matching = monthTransactions.filter(
+        (t) =>
+          t.type === 'income' &&
+          (stream.category === 'Otros ingresos'
+            ? !INCOME_STREAMS.slice(0, 4).some((s) => s.category === t.category)
+            : t.category === stream.category)
+      );
+      const byCurrency = CURRENCIES.map((c) => ({
+        currency: c.code,
+        total: sumMoney(matching.filter((t) => t.currency === c.code).map((t) => t.amount)),
+      })).filter((r) => r.total > 0);
+      return { ...stream, byCurrency };
+    });
+  }, [monthTransactions]);
+
+  const activeGoals = useMemo(() => goals.filter((g) => g.status !== 'completed'), [goals]);
+
+  const missingCoreTemplates = useMemo(() => {
+    return CORE_GOAL_TEMPLATES.filter(
+      (tpl) =>
+        !goals.some(
+          (g) =>
+            g.illustration === tpl.key ||
+            g.name.trim().toLowerCase() === tpl.name.toLowerCase()
+        )
+    );
+  }, [goals]);
+
+  const suggestedByGoalId = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of currencySummaries) {
+      const matchingGoals = activeGoals.filter((g) => g.currency === s.currency);
+      if (matchingGoals.length === 0 || s.availableToAllocate <= 0) continue;
+      const evenShare = roundMoney(s.availableToAllocate / matchingGoals.length);
+      for (const g of matchingGoals) {
+        const remainingNeed = Math.max(0, roundMoney(g.targetAmount - g.savedAmount));
+        map[g.id] = Math.min(remainingNeed, evenShare);
+      }
+    }
+    return map;
+  }, [currencySummaries, activeGoals]);
+
+  const totalGoalsPages = Math.max(1, Math.ceil(activeGoals.length / goalsPerPage));
+  const currentGoalsPage = Math.min(goalsPage, totalGoalsPages);
+  const pagedGoals = useMemo(
+    () =>
+      activeGoals.slice(
+        (currentGoalsPage - 1) * goalsPerPage,
+        currentGoalsPage * goalsPerPage
+      ),
+    [activeGoals, currentGoalsPage, goalsPerPage]
+  );
+
+  // Dynamic conversational prompt from the Assistant for each step
+  const assistantPromptText = useMemo(() => {
+    const periodName = getMonthLabelEs(selectedPeriod);
+    if (!primarySummary) return `Ordenemos ${periodName} paso a paso.`;
+
+    if (step === 1) {
+      if (primarySummary.income > 0) {
+        return `En ${periodName} ya llevás +${formatMoney(
+          primarySummary.income,
+          primarySummary.currency
+        )} ganados. ¿Sumamos otro ingreso de Pilates, secretaria virtual, webs o productos digitales?`;
+      }
+      return isMonthEnd
+        ? `¡Llegó fin de mes! Empecemos con ${periodName}: tocá una actividad abajo y contame cuánto ganaste.`
+        : `¡Hola! Vamos a ordenar ${periodName}. Tocá una de tus fuentes de ingreso abajo para cargarlo.`;
+    }
+
+    if (step === 2) {
+      if (primarySummary.expense > 0) {
+        return `Llevás +${formatMoney(
+          primarySummary.income,
+          primarySummary.currency
+        )} de ingresos y -${formatMoney(
+          primarySummary.expense,
+          primarySummary.currency
+        )} en gastos. ¿Falta cargar algún gasto de ${periodName}?`;
+      }
+      return `¡Genial! Ahora revisemos tus egresos de ${periodName} para saber exactamente cuánto te queda libre para ahorrar.`;
+    }
+
+    if (step === 3) {
+      if (primarySummary.savingsCapacity > 0) {
+        return `Este mes podés ahorrar ${formatMoney(
+          primarySummary.savingsCapacity,
+          primarySummary.currency
+        )} (${primarySummary.savingsPct}% de lo que ganaste). Te quedan ${formatMoney(
+          primarySummary.availableToAllocate,
+          primarySummary.currency
+        )} para repartir en tus metas:`;
+      }
+      return `Tus egresos igualan o superan tus ingresos en ${periodName}. Podés revisar cuánto te falta en cada meta o crear una nueva abajo.`;
+    }
+
+    // Step 4
+    return `Cierre de ${periodName}: ganaste +${formatMoney(
+      primarySummary.income,
+      primarySummary.currency
+    )}, gastaste -${formatMoney(
+      primarySummary.expense,
+      primarySummary.currency
+    )} y tu ahorro posible es ${formatMoney(
+      primarySummary.savingsCapacity,
+      primarySummary.currency
+    )}. ¡Preguntame lo que necesites!`;
+  }, [selectedPeriod, primarySummary, step, isMonthEnd]);
+
+  const handleAddStreamIncome = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(incomeAmount.replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      pushChat('assistant', 'Necesito un importe mayor a cero para guardarlo.');
+      return;
+    }
+    const streamMeta = INCOME_STREAMS.find((s) => s.category === selectedStream);
+    const desc =
+      incomeNote.trim() ||
+      `${streamMeta?.shortLabel || selectedStream} (${getMonthLabelEs(selectedPeriod)})`;
+    try {
+      await onCreateTransaction({
+        type: 'income',
+        description: desc,
+        amount: parsed,
+        currency: incomeCurrency,
+        category: selectedStream,
+        date: getDefaultDateForPeriod(selectedPeriod),
+        notes: 'Cargado con Asistente mensual',
+      });
+      setIncomeAmount('');
+      setIncomeNote('');
+      pushChat('user', `+${formatMoney(parsed, incomeCurrency)} en ${selectedStream}`);
+      pushChat('assistant', `¡Anotado! Sumé ese ingreso a ${selectedStream}.`);
+    } catch (err) {
+      pushChat('assistant', err instanceof Error ? err.message : 'No pude guardar el ingreso.');
+    }
+  };
+
+  const handleAddExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(expAmount.replace(',', '.'));
+    if (!expDesc.trim()) {
+      pushChat('assistant', 'Contame brevemente en qué fue el gasto para registrarlo.');
+      return;
+    }
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      pushChat('assistant', 'Necesito un importe mayor a cero para el gasto.');
+      return;
+    }
+    try {
+      await onCreateTransaction({
+        type: 'expense',
+        description: expDesc.trim(),
+        amount: parsed,
+        currency: expCurrency,
+        category: expCat,
+        date: getDefaultDateForPeriod(selectedPeriod),
+        notes: 'Cargado con Asistente mensual',
+      });
+      pushChat('user', `-${formatMoney(parsed, expCurrency)} (${expDesc.trim()})`);
+      pushChat('assistant', `Listo, resté ese gasto en ${expCat}.`);
+      setExpDesc('');
+      setExpAmount('');
+    } catch (err) {
+      pushChat('assistant', err instanceof Error ? err.message : 'No pude guardar el gasto.');
+    }
+  };
+
+  const handleCreateTemplateGoal = async (tpl: (typeof CORE_GOAL_TEMPLATES)[number]) => {
+    const targetAmount =
+      settings.defaultCurrency === 'ARS' ? tpl.defaultTargetArs : tpl.defaultTargetOther;
+    try {
+      await onCreateGoal({
+        name: tpl.name,
+        description: tpl.description,
+        targetAmount,
+        savedAmount: 0,
+        currency: settings.defaultCurrency,
+        targetDate: '',
+        illustration: tpl.key,
+      });
+      pushChat('user', `Crear meta "${tpl.name}"`);
+      pushChat(
+        'assistant',
+        `¡Creé tu meta "${tpl.name}"! Ya podés aportarle desde acá o editar su objetivo en Metas.`
+      );
+    } catch (err) {
+      pushChat('assistant', err instanceof Error ? err.message : 'No pude crear la meta.');
+    }
+  };
+
+  const handleQuickContribute = async (goal: Goal) => {
+    const raw = contribDrafts[goal.id] ?? String(suggestedByGoalId[goal.id] || '');
+    const amount = Number(raw.replace(',', '.'));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      pushChat('assistant', `Escribí cuánto querés aportar a "${goal.name}".`);
+      return;
+    }
+    try {
+      const completedNow = await onContributeGoal(
+        goal,
+        amount,
+        getDefaultDateForPeriod(selectedPeriod),
+        'Aporte desde Asistente mensual'
+      );
+      setContribDrafts((prev) => ({ ...prev, [goal.id]: '' }));
+      pushChat('user', `Aportar ${formatMoney(amount, goal.currency)} a ${goal.name}`);
+      if (completedNow) {
+        onCelebration(goal.name);
+        pushChat('assistant', `¡Increíble! Completaste tu meta "${goal.name}".`);
+      } else {
+        pushChat('assistant', `¡Excelente! Apartaste ${formatMoney(amount, goal.currency)} para "${goal.name}".`);
+      }
+    } catch (err) {
+      pushChat('assistant', err instanceof Error ? err.message : 'No pude registrar el aporte.');
+    }
+  };
+
+  const handleAskAI = async (presetOrEvent?: string | React.FormEvent) => {
+    let questionText = aiQuestion.trim();
+    if (typeof presetOrEvent === 'string') {
+      questionText = presetOrEvent;
+    } else if (presetOrEvent) {
+      presetOrEvent.preventDefault();
+    }
+
+    setAiLoading(true);
+    setAiError(null);
+    if (questionText) {
+      pushChat('user', questionText);
+    }
+
+    try {
+      const reply = await onAskAssistant({
+        periodLabel: getMonthLabelEs(selectedPeriod),
+        question: questionText,
+        currencies: currencySummaries.map((s) => ({
+          currency: s.currency,
+          income: s.income,
+          expense: s.expense,
+          balance: s.balance,
+          savingsPct: s.savingsPct,
+          incomeByCategory: s.incomeByCategory,
+          expenseByCategory: s.expenseByCategory,
+        })),
+        goals: goals.map((g) => ({
+          name: g.name,
+          currency: g.currency,
+          savedAmount: g.savedAmount,
+          targetAmount: g.targetAmount,
+          remaining: Math.max(0, roundMoney(g.targetAmount - g.savedAmount)),
+          status: g.status,
+        })),
+      });
+      setAiReply(reply);
+      if (typeof presetOrEvent !== 'string') {
+        setAiQuestion('');
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'No pudimos consultar al asistente.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const getGoalImg = (key: Goal['illustration']) =>
+    GOAL_ILLUSTRATION_OPTIONS.find((opt) => opt.key === key)?.src || ILLUSTRATIONS.metas;
+
+  return (
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
+      {/* Header */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.estrella} alt="" className="w-9 h-9 sm:w-11 sm:h-11" />
+          <div className="min-w-0">
+            <h1 className="font-display text-base sm:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
+              <span>Asistente guiado</span>
+              <MessageCircle className="w-4 h-4 text-[#F58E3C] shrink-0 hidden sm:inline" />
+            </h1>
+            <p className="text-[11px] text-[#7B583E] truncate">
+              {isMonthEnd
+                ? 'Cierre de mes paso a paso · Ingresos, gastos, ahorro y metas'
+                : 'Tu guía práctica para ordenar ingresos, gastos y metas'}
+            </p>
+          </div>
+        </div>
+
+        <select
+          aria-label="Mes a revisar"
+          value={selectedPeriod}
+          onChange={(e) => onChangePeriod(e.target.value)}
+          className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1 font-display font-semibold text-xs text-[#4A2E1B] cursor-pointer"
+        >
+          {availablePeriods.map((p) => (
+            <option key={p} value={p}>
+              {getMonthLabelEs(p)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* 4-Step Guided Progress Bar */}
+      <div className="shrink-0 grid grid-cols-4 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+        {([
+          { id: 1, label: '1. Ingresos' },
+          { id: 2, label: '2. Egresos' },
+          { id: 3, label: '3. Metas' },
+          { id: 4, label: '4. Balance' },
+        ] as const).map((s) => {
+          const active = step === s.id;
+          const done = visitedSteps.includes(s.id) && !active;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => goToStep(s.id)}
+              className={`py-1 px-1.5 rounded-full text-[10.5px] sm:text-xs font-display font-bold cursor-pointer transition-colors whitespace-nowrap truncate inline-flex items-center justify-center gap-1 ${
+                active
+                  ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
+                  : done
+                  ? 'bg-[#E8F2DF]/70 text-[#3C6E29] border-2 border-transparent'
+                  : 'text-[#7B583E] border-2 border-transparent hover:text-[#4A2E1B]'
+              }`}
+            >
+              {done && <Check className="w-3 h-3 shrink-0 hidden sm:inline" />}
+              <span>{s.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Conversational Chat Workspace (Zero Scroll) */}
+      <div className="flex-1 min-h-0 doodle-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 overflow-hidden">
+        {/* Chat Thread Header: Active Assistant Speech Bubble + Last Confirmation */}
+        <div className="shrink-0 space-y-1.5">
+          {/* Assistant Live Guided Bubble */}
+          <div className="flex items-start gap-2">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] flex items-center justify-center shrink-0">
+              <IllustrationImg src={ILLUSTRATIONS.estrella} alt="Asistente" className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2">
+              <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
+                {assistantPromptText}
+              </p>
+            </div>
+          </div>
+
+          {/* Latest Action Confirmation Bubble (compact, non-scrolling) */}
+          {recentMessages.length > 0 && (
+            <div className="flex items-center justify-end gap-1.5">
+              {recentMessages.slice(-1).map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`max-w-[92%] rounded-full border px-3 py-0.5 text-[10.5px] sm:text-[11px] font-bold truncate ${
+                    msg.sender === 'user'
+                      ? 'bg-[#FCE79C] border-[#4A2E1B]/40 text-[#4A2E1B]'
+                      : 'bg-[#E8F2DF] border-[#3C6E29]/40 text-[#3C6E29]'
+                  }`}
+                >
+                  {msg.text}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Interactive Reply Area for Current Step */}
+        <div className="flex-1 min-h-0 flex flex-col justify-center gap-2 overflow-hidden">
+          {/* STEP 1: INGRESOS */}
+          {step === 1 && (
+            <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 shrink-0">
+                {streamTotals.map((st) => {
+                  const active = selectedStream === st.category;
+                  const firstTotal = st.byCurrency[0];
+                  return (
+                    <button
+                      key={st.category}
+                      type="button"
+                      onClick={() => setSelectedStream(st.category)}
+                      className={`rounded-2xl border-2 px-2 py-1.5 text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                        active
+                          ? 'bg-[#FCE79C] border-[#4A2E1B]'
+                          : 'bg-[#FBF5E6] border-[#4A2E1B]/25 hover:border-[#4A2E1B]'
+                      }`}
+                    >
+                      {st.iconSrc && (
+                        <img
+                          src={st.iconSrc}
+                          alt=""
+                          className="w-7 h-7 rounded-full border border-[#4A2E1B]/40 object-cover shrink-0"
+                          draggable={false}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-display font-bold text-[11px] sm:text-xs text-[#4A2E1B] truncate">
+                          {st.shortLabel}
+                        </p>
+                        <p className="font-numeric text-[10px] sm:text-[11px] font-bold text-[#3C6E29] truncate">
+                          {firstTotal ? formatMoney(firstTotal.total, firstTotal.currency) : 'Sin cargar'}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form
+                onSubmit={(e) => void handleAddStreamIncome(e)}
+                className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 sm:p-3 space-y-1.5 my-auto"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate inline-flex items-center gap-1.5">
+                    {INCOME_CATEGORY_ICONS[selectedStream] && (
+                      <img
+                        src={INCOME_CATEGORY_ICONS[selectedStream]}
+                        alt=""
+                        className="w-6 h-6 rounded-full border border-[#4A2E1B]/40 object-cover shrink-0"
+                        draggable={false}
+                      />
+                    )}
+                    <span className="truncate">Sumar en: {selectedStream}</span>
+                  </span>
+                  <div className="flex gap-1 shrink-0">
+                    {CURRENCIES.map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => setIncomeCurrency(c.code)}
+                        className={`px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-display font-bold cursor-pointer ${
+                          incomeCurrency === c.code
+                            ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                            : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E]'
+                        }`}
+                      >
+                        {c.code}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 sm:gap-2 items-center">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={incomeAmount}
+                    onChange={(e) => setIncomeAmount(e.target.value)}
+                    placeholder={`Importe (${incomeCurrency})`}
+                    aria-label="Importe del ingreso"
+                    className="sm:col-span-4 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 sm:py-1.5 text-sm font-numeric font-bold"
+                  />
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={incomeNote}
+                    onChange={(e) => setIncomeNote(e.target.value)}
+                    placeholder={
+                      INCOME_STREAMS.find((s) => s.category === selectedStream)?.placeholder ||
+                      'Detalle opcional'
+                    }
+                    aria-label="Detalle del ingreso"
+                    className="sm:col-span-5 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 sm:py-1.5 text-xs sm:text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="sm:col-span-3 doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {busy ? 'Guardando...' : '+ Guardar'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* STEP 2: EGRESOS */}
+          {step === 2 && (
+            <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
+              {primarySummary && primarySummary.expenseByCategory.length > 0 && (
+                <div className="shrink-0 flex flex-wrap gap-1.5">
+                  {primarySummary.expenseByCategory.slice(0, 4).map((item) => (
+                    <span
+                      key={item.category}
+                      className="rounded-2xl border border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-0.5 text-[11px] text-[#4A2E1B]"
+                    >
+                      {item.category}:{' '}
+                      <strong className="font-numeric">
+                        {formatMoney(item.amount, primarySummary.currency)}
+                      </strong>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => void handleAddExpense(e)}
+                className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 sm:p-3 space-y-2 my-auto"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_EXPENSE_CHIPS.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setExpCat(cat)}
+                        className={`px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-semibold cursor-pointer ${
+                          expCat === cat
+                            ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B] font-bold'
+                            : 'bg-[#FFFDF7] border-[#4A2E1B]/25 text-[#7B583E]'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-1 shrink-0">
+                    {CURRENCIES.map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => setExpCurrency(c.code)}
+                        className={`px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-display font-bold cursor-pointer ${
+                          expCurrency === c.code
+                            ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                            : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E]'
+                        }`}
+                      >
+                        {c.code}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 sm:gap-2 items-center">
+                  <input
+                    type="text"
+                    maxLength={120}
+                    required
+                    value={expDesc}
+                    onChange={(e) => setExpDesc(e.target.value)}
+                    placeholder="Ej. Alquiler, internet o súper"
+                    aria-label="Descripción del gasto"
+                    className="sm:col-span-5 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 sm:py-1.5 text-xs sm:text-sm"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={expAmount}
+                    onChange={(e) => setExpAmount(e.target.value)}
+                    placeholder={`Importe (${expCurrency})`}
+                    aria-label="Importe del gasto"
+                    className="sm:col-span-4 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 sm:py-1.5 text-sm font-numeric font-bold"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="sm:col-span-3 doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {busy ? 'Guardando...' : '+ Sumar gasto'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* STEP 3: METAS Y REPARTO */}
+          {step === 3 && (
+            <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {missingCoreTemplates.map((tpl) => (
+                    <button
+                      key={tpl.key}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCreateTemplateGoal(tpl)}
+                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-0.5 text-[11px] font-display font-bold cursor-pointer"
+                    >
+                      + Meta {tpl.name}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('metas')}
+                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold cursor-pointer"
+                  >
+                    + Otra meta
+                  </button>
+                </div>
+
+                {primarySummary && (
+                  <span className="text-[11px] font-semibold text-[#7B583E]">
+                    Disponible:{' '}
+                    <strong className="font-numeric text-[#3C6E29]">
+                      {formatMoney(primarySummary.availableToAllocate, primarySummary.currency)}
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              {activeGoals.length === 0 ? (
+                <div className="my-auto text-center space-y-2 p-3">
+                  <p className="font-display font-bold text-sm text-[#4A2E1B]">
+                    Creá tus metas principales con 1 toque arriba
+                  </p>
+                  <p className="text-xs text-[#7B583E]">
+                    Viajar, Jubilarme, Mudarme sola o cualquier otro sueño ocasional.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 content-start overflow-hidden">
+                    {pagedGoals.map((goal) => {
+                      const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.savedAmount));
+                      const pct =
+                        goal.targetAmount > 0
+                          ? Math.min(100, roundMoney((goal.savedAmount / goal.targetAmount) * 100))
+                          : 0;
+                      const suggested = suggestedByGoalId[goal.id] || 0;
+                      const draftVal =
+                        contribDrafts[goal.id] ?? (suggested > 0 ? String(suggested) : '');
+                      const matchingCurrencySummary = currencySummaries.find(
+                        (s) => s.currency === goal.currency
+                      );
+                      const monthlyPace = matchingCurrencySummary?.savingsCapacity || 0;
+                      const estMonths =
+                        monthlyPace > 0 && remaining > 0
+                          ? Math.ceil(remaining / Math.max(1, suggested || monthlyPace))
+                          : null;
+
+                      return (
+                        <div
+                          key={goal.id}
+                          className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/75 p-2.5 space-y-1.5 flex flex-col justify-between"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <IllustrationImg
+                                src={getGoalImg(goal.illustration)}
+                                alt={goal.name}
+                                className="w-8 h-8 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                                  {goal.name}
+                                </p>
+                                <p className="text-[10px] font-numeric text-[#7B583E] truncate">
+                                  Falta:{' '}
+                                  <strong className="text-[#4A2E1B]">
+                                    {formatMoney(remaining, goal.currency)}
+                                  </strong>
+                                  {estMonths ? ` · ~${estMonths} mes(es)` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="font-numeric font-bold text-xs text-[#4A2E1B] shrink-0">
+                              {Math.round(pct)}%
+                            </span>
+                          </div>
+
+                          <IllustratedProgressBar percent={pct} variant="goal" heightClass="h-3.5" />
+
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              value={draftVal}
+                              onChange={(e) =>
+                                setContribDrafts((prev) => ({
+                                  ...prev,
+                                  [goal.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={`Aporte (${goal.currency})`}
+                              aria-label={`Aporte para ${goal.name}`}
+                              className="w-full min-w-0 rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-xs font-numeric font-bold"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleQuickContribute(goal)}
+                              className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 text-[11px] font-display font-bold whitespace-nowrap cursor-pointer shrink-0 disabled:opacity-50"
+                            >
+                              Aportar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {totalGoalsPages > 1 && (
+                    <div className="shrink-0 flex items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        disabled={currentGoalsPage <= 1}
+                        onClick={() => setGoalsPage((p) => Math.max(1, p - 1))}
+                        className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        Anterior
+                      </button>
+                      <span className="text-[11px] font-numeric font-bold text-[#4A2E1B]">
+                        {currentGoalsPage} / {totalGoalsPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={currentGoalsPage >= totalGoalsPages}
+                        onClick={() => setGoalsPage((p) => Math.min(totalGoalsPages, p + 1))}
+                        className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                      >
+                        Siguiente
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 4: BALANCE Y CHAT INTELIGENTE */}
+          {step === 4 && (
+            <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
+              {primarySummary && (
+                <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#E8F2DF]/70 px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">Ganado en el mes</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29] truncate">
+                      +{formatMoney(primarySummary.income, primarySummary.currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FAD3CB]/55 px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">Gastado en el mes</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#C5422D] truncate">
+                      -{formatMoney(primarySummary.expense, primarySummary.currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FCE79C]/65 px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">Podés ahorrar</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                      {formatMoney(primarySummary.savingsCapacity, primarySummary.currency)} (
+                      {primarySummary.savingsPct}%)
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">Ya apartado a metas</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                      {formatMoney(primarySummary.contributedThisMonth, primarySummary.currency)}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Chat Answer + 1-Tap Quick Prompts */}
+              <div className="flex-1 min-h-0 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 flex flex-col justify-between gap-1.5 overflow-hidden">
+                <div className="shrink-0 flex flex-wrap items-center gap-1">
+                  {QUICK_CHAT_QUESTIONS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={() => void handleAskAI(q)}
+                      className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[10px] sm:text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3 h-3 text-[#F58E3C] shrink-0" />
+                      <span className="truncate max-w-[200px]">{q}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex-1 min-h-0 flex items-center overflow-hidden">
+                  {aiLoading ? (
+                    <p className="text-xs font-semibold text-[#7B583E] italic">
+                      Pensando tu análisis del mes...
+                    </p>
+                  ) : aiError ? (
+                    <div className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs font-semibold text-[#4A2E1B]">
+                      {aiError}
+                    </div>
+                  ) : aiReply ? (
+                    <div className="w-full rounded-2xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2">
+                      <p className="text-xs sm:text-[13px] text-[#4A2E1B] leading-snug line-clamp-4 whitespace-pre-line">
+                        {aiReply}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug">
+                      {primarySummary && primarySummary.prevIncome > 0
+                        ? `El mes pasado ganaste ${formatMoney(
+                            primarySummary.prevIncome,
+                            primarySummary.currency
+                          )} y este mes llevás ${formatMoney(
+                            primarySummary.income,
+                            primarySummary.currency
+                          )}. `
+                        : ''}
+                      Tocá una pregunta sugerida arriba o escribime tu consulta abajo.
+                    </p>
+                  )}
+                </div>
+
+                <form onSubmit={(e) => void handleAskAI(e)} className="shrink-0 flex gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={300}
+                    value={aiQuestion}
+                    onChange={(e) => setAiQuestion(e.target.value)}
+                    placeholder="Escribí tu pregunta al asistente..."
+                    aria-label="Consulta al asistente"
+                    className="flex-1 min-w-0 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 text-xs sm:text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={aiLoading}
+                    aria-label="Enviar consulta"
+                    className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3.5 py-1 inline-flex items-center gap-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Enviar</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Guided Chat Step Action Footer */}
+        <div className="shrink-0 flex items-center justify-between gap-2 pt-1 border-t border-[#4A2E1B]/10">
+          <button
+            type="button"
+            disabled={step === 1}
+            onClick={() => goToStep((step > 1 ? step - 1 : 1) as 1 | 2 | 3 | 4)}
+            className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Atrás</span>
+          </button>
+
+          {step === 1 && (
+            <button
+              type="button"
+              onClick={() => goToStep(2, 'Listo con ingresos → Ver egresos')}
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Sigamos con Egresos</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {step === 2 && (
+            <button
+              type="button"
+              onClick={() => goToStep(3, 'Listo con gastos → Ver cuánto ahorro')}
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Calcular ahorro y Metas</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {step === 3 && (
+            <button
+              type="button"
+              onClick={() => goToStep(4, 'Ver balance final del mes')}
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Ver Balance y Consultar</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {step === 4 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('inicio')}
+              className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3.5 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Volver al Inicio</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

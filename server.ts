@@ -11,11 +11,13 @@ import {
   claimInitialPin,
   ensureFirebaseAdminApp,
   fetchLiveExchangeRates,
+  generateMonthlyAssistantAdvice,
   getPinConfigStatus,
   hashPinValue,
   loginWithPin,
   verifyOwnerBearer,
   verifyPinWithRateLimit,
+  type AssistantSummaryPayload,
 } from './lib/apiCore.ts';
 
 dotenv.config();
@@ -128,6 +130,23 @@ async function startServer() {
           'No se pudieron obtener las cotizaciones en tiempo real. Tus importes originales permanecen intactos.',
       });
     }
+  });
+
+  app.post('/api/assistant', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const body = (req.body || {}) as Partial<AssistantSummaryPayload>;
+    if (!body || typeof body.periodLabel !== 'string' || !Array.isArray(body.currencies) || !Array.isArray(body.goals)) {
+      return res.status(400).json({ error: 'Resumen mensual inválido para consultar al asistente.' });
+    }
+    const result = await generateMonthlyAssistantAdvice({
+      periodLabel: body.periodLabel,
+      question: typeof body.question === 'string' ? body.question : '',
+      currencies: body.currencies,
+      goals: body.goals,
+    });
+    if (result.ok === false) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    return res.json({ reply: result.reply });
   });
 
   app.get('/api/export-project', requireOwnerAuth, async (_req: AuthenticatedRequest, res: Response) => {

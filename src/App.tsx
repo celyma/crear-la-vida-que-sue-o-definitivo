@@ -8,6 +8,7 @@ import { IllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Navigation } from './components/Navigation.tsx';
 import { TransactionModal } from './components/TransactionModal.tsx';
+import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
 import { HistorialSection } from './components/sections/HistorialSection.tsx';
 import { InicioSection } from './components/sections/InicioSection.tsx';
@@ -128,7 +129,6 @@ function FinanceAppContent() {
   // Quick Goal Contribute from Inicio
   const [quickContribGoal, setQuickContribGoal] = useState<Goal | null>(null);
   const [celebratingGoalName, setCelebratingGoalName] = useState<string | null>(null);
-  const mainRef = useRef<HTMLElement | null>(null);
   const ratesFetchedThisSessionRef = useRef(false);
 
   useEffect(() => {
@@ -146,10 +146,6 @@ function FinanceAppContent() {
     }, 3000);
     return () => window.clearTimeout(timer);
   }, [saveStatus]);
-
-  useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [activeSection]);
 
   useEffect(() => {
     let cancelled = false;
@@ -497,11 +493,11 @@ function FinanceAppContent() {
 
   if (farewellScreen) {
     return (
-      <div className="min-h-screen bg-[#FBF5E6] flex items-center justify-center p-4 text-[#4A2E1B]">
+      <div className="h-[100dvh] w-full overflow-hidden bg-[#FBF5E6] flex items-center justify-center p-4 text-[#4A2E1B]">
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="doodle-card max-w-sm w-full p-7 text-center space-y-4"
+          className="doodle-card max-w-sm w-full p-6 text-center space-y-4"
         >
           <motion.div
             animate={{ y: [0, -5, 0] }}
@@ -511,13 +507,13 @@ function FinanceAppContent() {
             <IllustrationImg
               src={ILLUSTRATIONS.metas}
               alt="Frasquito despidiéndose"
-              className="w-28 h-28"
+              className="w-24 h-24"
             />
           </motion.div>
           <div className="space-y-1">
             <h1 className="font-display font-bold text-2xl text-[#4A2E1B]">¡Hasta luego!</h1>
             <p className="text-xs sm:text-sm text-[#7B583E]">
-              Tus datos quedaron guardados y sincronizados con la nube ({AUTHORIZED_EMAIL}).
+              Tus datos quedaron guardados y sincronizados en tu espacio privado.
             </p>
           </div>
           <button
@@ -534,7 +530,7 @@ function FinanceAppContent() {
 
   if (!authReady || (user && !securityLoaded)) {
     return (
-      <div className="min-h-screen bg-[#FBF5E6] flex flex-col items-center justify-center p-4 gap-3 text-[#4A2E1B]">
+      <div className="h-[100dvh] w-full overflow-hidden bg-[#FBF5E6] flex flex-col items-center justify-center p-4 gap-3 text-[#4A2E1B]">
         <motion.div
           animate={{ y: [0, -7, 0] }}
           transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
@@ -542,14 +538,14 @@ function FinanceAppContent() {
           <IllustrationImg
             src={ILLUSTRATIONS.inicio}
             alt="Frasquito cargando"
-            className="w-28 h-28"
+            className="w-24 h-24"
           />
         </motion.div>
         <div className="text-center space-y-1">
           <p className="font-display font-bold text-xl text-[#4A2E1B]">Cargando...</p>
           <p className="text-xs text-[#7B583E]">
             {isOnline
-              ? `Sincronizando con ${AUTHORIZED_EMAIL}`
+              ? 'Esta web es privada · Sincronizando...'
               : 'Abriendo copia local sin conexión...'}
           </p>
         </div>
@@ -592,7 +588,7 @@ function FinanceAppContent() {
   }
 
   return (
-    <div className="h-[100dvh] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
+    <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed bottom-0 right-0 w-72 h-40 bg-[#FCE79C]/45 rounded-tl-[80%] -z-0"
@@ -601,34 +597,41 @@ function FinanceAppContent() {
       <Navigation
         activeSection={activeSection}
         onSelect={(s) => setActiveSection(s)}
+        onQuickAddTransaction={(type) => {
+          setEditingTx(null);
+          setTxModalType(type);
+          setTxModalOpen(true);
+        }}
         pinEnabled={pinLockAvailable}
         isOnline={isOnline}
+        saveStatus={saveStatus}
+        syncError={syncError}
         onLock={handleLock}
         onSignOut={() => void handleSignOut()}
       />
 
       {(!isOnline || saveStatus !== 'idle' || syncError) && (
-        <div className="fixed top-2.5 right-3 sm:right-5 z-30 pointer-events-none">
+        <div className="md:hidden fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
           {!isOnline ? (
-            <div className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm">
+            <div className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
               <CloudOff className="w-3.5 h-3.5 text-[#B85B14]" />
-              <span>Sin conexión · Guardado local</span>
+              <span>Sin conexión</span>
             </div>
           ) : syncError ? (
             <div
               role="alert"
-              className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+              className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm max-w-[90vw] truncate"
             >
-              <AlertCircle className="w-3.5 h-3.5" />
-              <span>{syncError}</span>
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{syncError}</span>
             </div>
           ) : saveStatus === 'saving' ? (
-            <div className="rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm">
+            <div className="rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>Guardando...</span>
             </div>
           ) : (
-            <div className="rounded-full border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm">
+            <div className="rounded-full border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
               <Check className="w-3.5 h-3.5" />
               <span>Sincronizado</span>
             </div>
@@ -636,18 +639,15 @@ function FinanceAppContent() {
         </div>
       )}
 
-      <main
-        ref={mainRef}
-        className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-3.5 sm:px-6 lg:px-7 py-3 md:py-4 overflow-y-auto overscroll-contain max-w-6xl mx-auto w-full"
-      >
-
+      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-3 sm:px-5 lg:px-7 py-2.5 md:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeSection}
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+            className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
           >
             {activeSection === 'inicio' && (
               <InicioSection
@@ -673,6 +673,49 @@ function FinanceAppContent() {
                   setTxModalOpen(true);
                 }}
                 onQuickContributeGoal={(goal) => setQuickContribGoal(goal)}
+              />
+            )}
+
+            {activeSection === 'asistente' && (
+              <AsistenteSection
+                selectedPeriod={selectedPeriod}
+                onChangePeriod={setSelectedPeriod}
+                availablePeriods={availablePeriods}
+                transactions={transactions}
+                goals={goals}
+                goalContributions={goalContributions}
+                settings={settings}
+                busy={mutationBusy}
+                onCreateTransaction={async (payload) => {
+                  await runMutation(() => createTransaction(user.uid, payload));
+                }}
+                onCreateGoal={async (payload) => {
+                  await runMutation(() => createGoal(user.uid, payload));
+                }}
+                onContributeGoal={async (goal, amount, date, note) => {
+                  const res = await runMutation(() =>
+                    contributeToGoal(user.uid, goal, amount, date, note)
+                  );
+                  return res.completedNow;
+                }}
+                onCelebration={(goalName) => setCelebratingGoalName(goalName)}
+                onAskAssistant={async (summary) => {
+                  const token = await user.getIdToken();
+                  const res = await fetch('/api/assistant', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify(summary),
+                  });
+                  const data = (await res.json()) as { reply?: string; error?: string };
+                  if (!res.ok || !data.reply) {
+                    throw new Error(data.error || 'No se pudo consultar al asistente.');
+                  }
+                  return data.reply;
+                }}
+                onNavigate={setActiveSection}
               />
             )}
 

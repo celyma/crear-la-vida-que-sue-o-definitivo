@@ -70,30 +70,33 @@ export function AuthGate({
   };
 
   return (
-    <div className="min-h-screen bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
+    <div className="h-[100dvh] w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-3 sm:p-5">
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 bottom-0 h-44 bg-[#FCE79C]/55 rounded-t-[60%]"
+        className="pointer-events-none fixed inset-x-0 bottom-0 h-36 bg-[#FCE79C]/55 rounded-t-[60%]"
       />
 
-      <div className="doodle-card relative z-10 max-w-md w-full p-6 sm:p-8 space-y-5 text-center">
+      <div className="doodle-card relative z-10 max-w-md w-full p-5 sm:p-6 space-y-3.5 text-center">
         <div className="flex items-center justify-center gap-3">
-          <SparkleAccent className="w-5 h-5" />
+          <SparkleAccent className="w-4 h-4" />
           <IllustrationImg
             src={mode === 'pin' || tab === 'pin' ? ILLUSTRATIONS.configuracion : ILLUSTRATIONS.inicio}
             alt="Creando la vida que sueño"
-            className="w-28 h-28"
+            className="w-20 h-20 sm:w-24 sm:h-24"
           />
           <SparkleAccent className="w-4 h-4" color="#F58E3C" />
         </div>
 
-        <div className="space-y-1.5">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#4A2E1B] text-balance">
+        <div className="space-y-1">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] text-balance">
             Creando la vida que sueño
           </h1>
-          <p className="text-sm text-[#7B583E] leading-relaxed">
+          <p className="text-xs sm:text-sm font-bold text-[#4A2E1B]">
+            Esta web es privada.
+          </p>
+          <p className="text-xs text-[#7B583E] leading-snug">
             {mode === 'signin'
-              ? 'Tu espacio financiero privado. Elige cómo deseas ingresar:'
+              ? 'Acceso exclusivo para la titular. Elige cómo deseas ingresar:'
               : 'Tu sesión está protegida. Ingresa tu PIN secreto para entrar.'}
           </p>
         </div>

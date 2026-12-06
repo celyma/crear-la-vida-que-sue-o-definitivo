@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
@@ -403,4 +404,93 @@ export async function fetchLiveExchangeRates(forceRefresh = false): Promise<{
     source: cachedRates.source,
     updatedAt: cachedRates.updatedAt,
   };
+}
+
+export interface AssistantSummaryPayload {
+  periodLabel: string;
+  question?: string;
+  currencies: {
+    currency: string;
+    income: number;
+    expense: number;
+    balance: number;
+    savingsPct: number;
+    incomeByCategory: { category: string; amount: number }[];
+    expenseByCategory: { category: string; amount: number }[];
+  }[];
+  goals: {
+    name: string;
+    currency: string;
+    savedAmount: number;
+    targetAmount: number;
+    remaining: number;
+    status: string;
+  }[];
+}
+
+export async function generateMonthlyAssistantAdvice(
+  payload: AssistantSummaryPayload
+): Promise<{ ok: true; reply: string } | { ok: false; status: number; error: string }> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'La IA del asistente no está configurada todavía (falta GEMINI_API_KEY en el servidor). Tus cálculos y pasos mensuales siguen funcionando al 100%.',
+    };
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 400) : '';
+  const systemInstruction = [
+    'Eres una asistente financiera personal cálida, práctica y clara en español rioplatense/neutro.',
+    'Ayudas a una usuaria que trabaja como profesora de Pilates, secretaria virtual y genera ingresos con membresías web y productos digitales.',
+    'Responde en máximo 4 puntos breves o 1 párrafo corto + 3 bullets concretos.',
+    'Analiza sus números reales del mes (ingresos por fuente, egresos, capacidad de ahorro y cuánto le falta para sus metas como viajar, jubilarse, mudarse sola u otras).',
+    'No inventes cifras ni menciones correos electrónicos, cuentas ni aspectos técnicos.',
+  ].join(' ');
+
+  const summaryText = JSON.stringify({
+    mes: payload.periodLabel,
+    monedas: payload.currencies.slice(0, 3),
+    metas: payload.goals.slice(0, 10),
+    consulta: cleanQuestion || 'Dame un diagnóstico práctico de mi mes y cómo repartir mi ahorro entre mis metas.',
+  });
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: summaryText,
+      config: {
+        systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+    const text = (response.text || '').trim();
+    if (!text) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'El asistente no devolvió una respuesta en este momento. Inténtalo de nuevo.',
+      };
+    }
+    return { ok: true, reply: text };
+  } catch (err) {
+    console.error('Gemini assistant error:', err);
+    return {
+      ok: false,
+      status: 502,
+      error:
+        'No pudimos conectar con el asistente inteligente en este momento. Verifica tu clave o conexión e inténtalo de nuevo.',
+    };
+  }
 }

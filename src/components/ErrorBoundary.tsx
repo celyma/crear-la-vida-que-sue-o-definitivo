@@ -30,8 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
         friendly = 'No tienes permisos para realizar esta acción o tu sesión expiró.';
       }
       return (
-        <div className="min-h-screen flex items-center justify-center p-6 bg-[#FBF5E6] text-[#4A2E1B]">
-          <div className="doodle-card max-w-md w-full p-8 text-center space-y-5">
+        <div className="h-[100dvh] w-full overflow-hidden flex items-center justify-center p-4 bg-[#FBF5E6] text-[#4A2E1B]">
+          <div className="doodle-card max-w-md w-full p-6 text-center space-y-4">
             <img
               src={ILLUSTRATIONS.estadoVacio}
               alt="Frasco de aviso"

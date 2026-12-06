@@ -2,6 +2,7 @@ export type CurrencyCode = 'ARS' | 'USD' | 'EUR';
 
 export type SectionId =
   | 'inicio'
+  | 'asistente'
   | 'movimientos'
   | 'metas'
   | 'presupuesto'
@@ -123,6 +124,10 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 export const INCOME_CATEGORIES = [
+  'Profesora de Pilates',
+  'Secretaria virtual',
+  'Membresías web',
+  'Productos digitales',
   'Sueldo',
   'Honorarios / Freelance',
   'Ventas',
@@ -151,7 +156,28 @@ export const ILLUSTRATIONS = {
   estadoVacio: '/assets/illustrations/estado_vacio.png',
   exito: '/assets/illustrations/exito.png',
   estrella: '/assets/illustrations/estrella.png',
+  profePilates: '/assets/aistudio/profe_de_pilates_5e8d11b2.jpg',
+  secretariaVirtual: '/assets/aistudio/image_2513e27a_f8196d28.jpg',
 } as const;
+
+export const INCOME_CATEGORY_ICONS: Record<string, string> = {
+  'Profesora de Pilates': ILLUSTRATIONS.profePilates,
+  'Secretaria virtual': ILLUSTRATIONS.secretariaVirtual,
+};
+
+export function hasCustomTransactionIcon(type: TransactionType, category?: string): boolean {
+  return type === 'income' && Boolean(category && INCOME_CATEGORY_ICONS[category]);
+}
+
+export function getTransactionIconSrc(type: TransactionType, category?: string): string {
+  if (type === 'income') {
+    if (category && INCOME_CATEGORY_ICONS[category]) {
+      return INCOME_CATEGORY_ICONS[category];
+    }
+    return ILLUSTRATIONS.agregarIngreso;
+  }
+  return ILLUSTRATIONS.agregarGasto;
+}
 
 export const GOAL_ILLUSTRATION_OPTIONS: {
   key: GoalIllustrationKey;

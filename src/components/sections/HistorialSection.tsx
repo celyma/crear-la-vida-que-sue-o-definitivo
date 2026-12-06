@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { formatMoney, getMonthLabelEs, roundMoney, sumMoney } from '../../lib/currency.ts';
 import {
   CURRENCIES,
   EXPENSE_CATEGORIES,
+  getTransactionIconSrc,
   ILLUSTRATIONS,
   INCOME_CATEGORIES,
+  INCOME_CATEGORY_ICONS,
   type Budget,
   type CurrencyCode,
   type Goal,
@@ -40,6 +42,23 @@ interface HistoryEvent {
   iconSrc: string;
 }
 
+function getEventsPageSize(showFilters: boolean): number {
+  if (typeof window === 'undefined') return 5;
+  const h = window.innerHeight;
+  const w = window.innerWidth;
+  if (w < 640) {
+    if (h < 700) return showFilters ? 2 : 3;
+    return showFilters ? 3 : 4;
+  }
+  if (h < 760) return showFilters ? 4 : 5;
+  return showFilters ? 4 : 6;
+}
+
+function getPeriodsPageSize(): number {
+  if (typeof window === 'undefined') return 2;
+  return window.innerHeight < 760 ? 2 : 3;
+}
+
 export function HistorialSection({
   transactions,
   budgets,
@@ -55,6 +74,15 @@ export function HistorialSection({
   const [currencyFilter, setCurrencyFilter] = useState<'ALL' | CurrencyCode>('ALL');
   const [showFilters, setShowFilters] = useState(false);
   const [mobileView, setMobileView] = useState<'log' | 'balances'>('log');
+  const [eventsPage, setEventsPage] = useState(1);
+  const [periodsPage, setPeriodsPage] = useState(1);
+  const [viewportTick, setViewportTick] = useState(0);
+
+  useEffect(() => {
+    const onResize = () => setViewportTick((t) => t + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Unified read-only chronological event list
   const allEvents = useMemo<HistoryEvent[]>(() => {
@@ -72,8 +100,7 @@ export function HistorialSection({
         amount: tx.amount,
         currency: tx.currency,
         category: tx.category,
-        iconSrc:
-          tx.type === 'income' ? ILLUSTRATIONS.agregarIngreso : ILLUSTRATIONS.agregarGasto,
+        iconSrc: getTransactionIconSrc(tx.type, tx.category),
       });
     }
 
@@ -200,6 +227,41 @@ export function HistorialSection({
     });
   }, [transactions, budgets, yearFilter, monthFilter, currencyFilter]);
 
+  const eventsPageSize = useMemo(() => {
+    void viewportTick;
+    return getEventsPageSize(showFilters);
+  }, [showFilters, viewportTick]);
+  const totalEventsPages = Math.max(1, Math.ceil(filteredEvents.length / eventsPageSize));
+  const currentEventsPage = Math.min(eventsPage, totalEventsPages);
+  const pagedEvents = useMemo(
+    () =>
+      filteredEvents.slice(
+        (currentEventsPage - 1) * eventsPageSize,
+        currentEventsPage * eventsPageSize
+      ),
+    [filteredEvents, currentEventsPage, eventsPageSize]
+  );
+
+  const periodsPageSize = useMemo(() => {
+    void viewportTick;
+    return getPeriodsPageSize();
+  }, [viewportTick]);
+  const totalPeriodsPages = Math.max(1, Math.ceil(periodSummaries.length / periodsPageSize));
+  const currentPeriodsPage = Math.min(periodsPage, totalPeriodsPages);
+  const pagedPeriods = useMemo(
+    () =>
+      periodSummaries.slice(
+        (currentPeriodsPage - 1) * periodsPageSize,
+        currentPeriodsPage * periodsPageSize
+      ),
+    [periodSummaries, currentPeriodsPage, periodsPageSize]
+  );
+
+  useEffect(() => {
+    setEventsPage(1);
+    setPeriodsPage(1);
+  }, [kindFilter, categoryFilter, currencyFilter, yearFilter, monthFilter, dateFrom, dateTo]);
+
   const clearFilters = () => {
     setDateFrom('');
     setDateTo('');
@@ -211,30 +273,28 @@ export function HistorialSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-16 h-16" />
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#4A2E1B]">
-              Historial
-            </h1>
-            <p className="text-xs sm:text-sm text-[#7B583E]">
-              Archivo cronológico completo de ingresos, gastos, balances, presupuestos y metas
-            </p>
-          </div>
+      <div className="shrink-0 flex items-center gap-2.5">
+        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+        <div className="min-w-0">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            Historial
+          </h1>
+          <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+            Archivo cronológico de ingresos, gastos, balances y metas
+          </p>
         </div>
       </div>
 
       {/* Compact Native Filter Bar */}
-      <div className="doodle-card p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="shrink-0 doodle-card p-2.5 space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <select
             aria-label="Filtrar por tipo de registro"
             value={kindFilter}
             onChange={(e) => setKindFilter(e.target.value as HistoryEventType)}
-            className="flex-1 min-w-[140px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3.5 py-1.5 text-xs sm:text-sm font-semibold"
+            className="flex-1 min-w-[130px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1 text-xs font-semibold"
           >
             <option value="all">Toda la actividad</option>
             <option value="income">Ingresos</option>
@@ -247,7 +307,7 @@ export function HistorialSection({
             aria-label="Filtrar por mes"
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="flex-1 min-w-[140px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3.5 py-1.5 text-xs sm:text-sm font-semibold"
+            className="flex-1 min-w-[130px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1 text-xs font-semibold"
           >
             <option value="ALL">Todos los meses</option>
             {availableMonths.map((m) => (
@@ -260,7 +320,7 @@ export function HistorialSection({
           <button
             type="button"
             onClick={() => setShowFilters((v) => !v)}
-            className={`doodle-pill-btn px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`doodle-pill-btn px-2.5 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer ${
               showFilters ||
               categoryFilter !== 'ALL' ||
               yearFilter !== 'ALL' ||
@@ -277,13 +337,13 @@ export function HistorialSection({
         </div>
 
         {showFilters && (
-          <div className="space-y-2 pt-1.5 border-t border-[#4A2E1B]/10">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="space-y-1.5 pt-1 border-t border-[#4A2E1B]/10">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               <select
                 aria-label="Filtrar por categoría"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-xs sm:text-sm font-semibold"
+                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-semibold"
               >
                 <option value="ALL">Todas las categorías</option>
                 {allCategories.map((c) => (
@@ -297,7 +357,7 @@ export function HistorialSection({
                 aria-label="Filtrar por año"
                 value={yearFilter}
                 onChange={(e) => setYearFilter(e.target.value)}
-                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-xs sm:text-sm font-semibold"
+                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-semibold"
               >
                 <option value="ALL">Todos los años</option>
                 {availableYears.map((y) => (
@@ -311,7 +371,7 @@ export function HistorialSection({
                 aria-label="Filtrar por moneda"
                 value={currencyFilter}
                 onChange={(e) => setCurrencyFilter(e.target.value as 'ALL' | CurrencyCode)}
-                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-xs sm:text-sm font-semibold"
+                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-semibold"
               >
                 <option value="ALL">Todas las monedas</option>
                 {CURRENCIES.map((c) => (
@@ -322,9 +382,9 @@ export function HistorialSection({
               </select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
-              <div className="flex items-center gap-2">
-                <label htmlFor="hist-from" className="text-xs font-bold text-[#7B583E] shrink-0">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 items-center">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="hist-from" className="text-[11px] font-bold text-[#7B583E] shrink-0">
                   Desde:
                 </label>
                 <input
@@ -332,11 +392,11 @@ export function HistorialSection({
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-numeric"
+                  className="w-full min-w-0 rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2 py-0.5 text-[11px] font-numeric"
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="hist-to" className="text-xs font-bold text-[#7B583E] shrink-0">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="hist-to" className="text-[11px] font-bold text-[#7B583E] shrink-0">
                   Hasta:
                 </label>
                 <input
@@ -344,14 +404,14 @@ export function HistorialSection({
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-numeric"
+                  className="w-full min-w-0 rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2 py-0.5 text-[11px] font-numeric"
                 />
               </div>
-              <div className="flex justify-end">
+              <div className="col-span-2 sm:col-span-1 flex justify-end">
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="text-xs font-bold underline text-[#4A2E1B] cursor-pointer"
+                  className="text-[11px] font-bold underline text-[#4A2E1B] cursor-pointer"
                 >
                   Restablecer filtros
                 </button>
@@ -363,11 +423,11 @@ export function HistorialSection({
 
       {/* Mobile/Tablet Native Segmented View Switcher */}
       {periodSummaries.length > 0 && (
-        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+        <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1.5 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
           <button
             type="button"
             onClick={() => setMobileView('log')}
-            className={`py-1.5 px-3 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
+            className={`py-1 px-3 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
               mobileView === 'log'
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'
@@ -378,7 +438,7 @@ export function HistorialSection({
           <button
             type="button"
             onClick={() => setMobileView('balances')}
-            className={`py-1.5 px-3 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
+            className={`py-1 px-3 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
               mobileView === 'balances'
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'
@@ -389,32 +449,32 @@ export function HistorialSection({
         </div>
       )}
 
-      {/* 2-Column Desktop View: Period Balances + Chronological Activity Log */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      {/* 2-Column Desktop View (Paginated, zero scroll) */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch overflow-hidden">
         {periodSummaries.length > 0 && (
           <section
             aria-labelledby="hist-balances-heading"
             className={`${
-              mobileView === 'balances' ? 'block' : 'hidden lg:block'
-            } lg:col-span-5 doodle-card p-4 space-y-2.5`}
+              mobileView === 'balances' ? 'flex' : 'hidden lg:flex'
+            } lg:col-span-5 doodle-card p-3.5 flex-col justify-between space-y-2 min-h-0 overflow-hidden`}
           >
-            <h2 id="hist-balances-heading" className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
+            <h2 id="hist-balances-heading" className="shrink-0 font-display text-sm sm:text-base font-bold text-[#4A2E1B]">
               Balances y presupuestos
             </h2>
-            <div className="space-y-2.5 max-h-[52vh] overflow-y-auto pr-1">
-              {periodSummaries.map((p) => (
+            <div className="space-y-2 flex-1 min-h-0 overflow-hidden">
+              {pagedPeriods.map((p) => (
                 <div
                   key={p.period}
-                  className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-3 space-y-2"
+                  className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2.5 space-y-1.5"
                 >
-                  <p className="font-display font-bold text-sm text-[#4A2E1B]">
+                  <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B]">
                     {getMonthLabelEs(p.period)}
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
-                    {p.currencies.map((c) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                    {p.currencies.slice(0, 2).map((c) => (
                       <div
                         key={c.currency}
-                        className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] p-2.5 text-xs space-y-0.5"
+                        className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] p-2 text-[11px] space-y-0.5"
                       >
                         <div className="flex justify-between font-bold">
                           <span>{c.currency}</span>
@@ -433,7 +493,7 @@ export function HistorialSection({
                           </span>
                         </div>
                         {c.budgetLimit > 0 && (
-                          <div className="flex justify-between text-[#7B583E] pt-1 border-t border-[#4A2E1B]/10">
+                          <div className="flex justify-between text-[#7B583E] pt-0.5 border-t border-[#4A2E1B]/10">
                             <span>Presupuesto:</span>
                             <span className="font-numeric">
                               {formatMoney(c.budgetLimit, c.currency)}
@@ -446,47 +506,86 @@ export function HistorialSection({
                 </div>
               ))}
             </div>
+            {totalPeriodsPages > 1 && (
+              <div className="shrink-0 flex items-center justify-between pt-1 border-t border-[#4A2E1B]/10">
+                <button
+                  type="button"
+                  disabled={currentPeriodsPage <= 1}
+                  onClick={() => setPeriodsPage((p) => Math.max(1, p - 1))}
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Anterior
+                </button>
+                <span className="text-[11px] font-numeric font-bold text-[#4A2E1B]">
+                  {currentPeriodsPage} / {totalPeriodsPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentPeriodsPage >= totalPeriodsPages}
+                  onClick={() => setPeriodsPage((p) => Math.min(totalPeriodsPages, p + 1))}
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  Siguiente
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </section>
         )}
 
         <div
           className={`${
-            mobileView === 'log' || periodSummaries.length === 0 ? 'block' : 'hidden lg:block'
-          } ${periodSummaries.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'}`}
+            mobileView === 'log' || periodSummaries.length === 0 ? 'flex' : 'hidden lg:flex'
+          } ${periodSummaries.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} flex-col min-h-0 overflow-hidden`}
         >
           {filteredEvents.length === 0 ? (
-            <EmptyStateCard
-              title="No hay registros históricos para mostrar"
-              description="A medida que registres ingresos, gastos, presupuestos y aportes a tus metas, todo quedará documentado aquí en orden cronológico."
-              illustration={ILLUSTRATIONS.historial}
-            />
+            <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+              <EmptyStateCard
+                title="No hay registros históricos para mostrar"
+                description="A medida que registres ingresos, gastos, presupuestos y aportes a tus metas, todo quedará documentado aquí en orden cronológico."
+                illustration={ILLUSTRATIONS.historial}
+              />
+            </div>
           ) : (
-            <section aria-labelledby="hist-log-heading" className="doodle-card overflow-hidden">
-              <div className="px-4 py-3 border-b-2 border-[#4A2E1B]/15 bg-[#FCE79C]/40 flex items-center justify-between">
-                <h2 id="hist-log-heading" className="font-display font-bold text-base text-[#4A2E1B]">
+            <section
+              aria-labelledby="hist-log-heading"
+              className="flex-1 min-h-0 doodle-card flex flex-col justify-between overflow-hidden"
+            >
+              <div className="shrink-0 px-3.5 py-2 border-b-2 border-[#4A2E1B]/15 bg-[#FCE79C]/40 flex items-center justify-between">
+                <h2 id="hist-log-heading" className="font-display font-bold text-sm sm:text-base text-[#4A2E1B]">
                   Registro cronológico ({filteredEvents.length})
                 </h2>
-                <span className="text-xs text-[#7B583E]">Solo lectura</span>
+                <span className="text-[11px] text-[#7B583E]">Solo lectura</span>
               </div>
-              <div className="divide-y-2 divide-[#4A2E1B]/10 max-h-[52vh] overflow-y-auto">
-                {filteredEvents.map((ev) => (
+              <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-hidden">
+                {pagedEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3"
+                    className="px-3.5 py-2 flex items-center justify-between gap-2.5"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <IllustrationImg src={ev.iconSrc} alt="" className="w-12 h-12 shrink-0" />
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {Object.values(INCOME_CATEGORY_ICONS).includes(ev.iconSrc) ? (
+                        <img
+                          src={ev.iconSrc}
+                          alt=""
+                          className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] object-cover shrink-0"
+                          draggable={false}
+                        />
+                      ) : (
+                        <IllustrationImg src={ev.iconSrc} alt="" className="w-9 h-9 shrink-0" />
+                      )}
                       <div className="min-w-0">
-                        <p className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
+                        <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                           {ev.title}
                         </p>
-                        <p className="text-xs text-[#7B583E] truncate">
+                        <p className="text-[11px] text-[#7B583E] truncate">
                           {ev.date} · {ev.subtitle}
                         </p>
                       </div>
                     </div>
                     <span
-                      className={`font-numeric font-bold text-sm sm:text-base shrink-0 ${
+                      className={`font-numeric font-bold text-xs sm:text-sm shrink-0 ${
                         ev.kind === 'expense'
                           ? 'text-[#C5422D]'
                           : ev.kind === 'income'
@@ -500,6 +599,31 @@ export function HistorialSection({
                   </div>
                 ))}
               </div>
+              {totalEventsPages > 1 && (
+                <div className="shrink-0 px-3.5 py-1.5 border-t-2 border-[#4A2E1B]/10 bg-[#FBF5E6]/70 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={currentEventsPage <= 1}
+                    onClick={() => setEventsPage((p) => Math.max(1, p - 1))}
+                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Anterior
+                  </button>
+                  <span className="text-[11px] font-numeric font-bold text-[#4A2E1B]">
+                    Página {currentEventsPage} de {totalEventsPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentEventsPage >= totalEventsPages}
+                    onClick={() => setEventsPage((p) => Math.min(totalEventsPages, p + 1))}
+                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    Siguiente
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </section>
           )}
         </div>

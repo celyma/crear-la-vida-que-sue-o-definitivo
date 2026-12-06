@@ -8,7 +8,6 @@ import {
   type UserSecurity,
   type UserSettings,
 } from '../../types.ts';
-import { AUTHORIZED_EMAIL } from '../../lib/firebase.ts';
 import { IllustrationImg } from '../DoodleChrome.tsx';
 import { PWAInstallButton } from '../PWAInstallButton.tsx';
 
@@ -116,22 +115,22 @@ export function ConfiguracionSection({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-16 h-16" />
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#4A2E1B]">
+      <div className="shrink-0 flex items-center gap-2.5">
+        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+        <div className="min-w-0">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
             Configuración
           </h1>
-          <p className="text-xs sm:text-sm text-[#7B583E]">
+          <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
             Preferencias de moneda, cotizaciones oficiales y seguridad privada
           </p>
         </div>
       </div>
 
       {/* Mobile/Tablet Native Segmented Switcher */}
-      <div className="lg:hidden grid grid-cols-3 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+      <div className="lg:hidden shrink-0 grid grid-cols-3 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
         {([
           { id: 'prefs', label: 'Moneda' },
           { id: 'rates', label: 'Cotizaciones' },
@@ -141,7 +140,7 @@ export function ConfiguracionSection({
             key={tab.id}
             type="button"
             onClick={() => setMobileTab(tab.id)}
-            className={`py-1.5 px-2 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
+            className={`py-1 px-2 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
               mobileTab === tab.id
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'
@@ -152,26 +151,26 @@ export function ConfiguracionSection({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch overflow-hidden">
         {/* Left: Personal & Currency Preferences */}
         <form
           onSubmit={(e) => void handlePrefsSubmit(e)}
           className={`${
             mobileTab === 'prefs' ? 'flex' : 'hidden lg:flex'
-          } lg:col-span-5 doodle-card p-4 sm:p-5 space-y-3 flex-col justify-between`}
+          } lg:col-span-5 doodle-card p-3.5 sm:p-4 space-y-2.5 flex-col justify-between min-h-0 overflow-hidden`}
         >
-          <div className="space-y-3">
-            <h2 className="font-display text-lg font-bold text-[#4A2E1B]">
+          <div className="space-y-2.5">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
               Moneda y preferencias
             </h2>
 
             {prefFeedback && (
-              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1.5 text-xs font-bold">
+              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1 text-xs font-bold">
                 {prefFeedback}
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[#7B583E]" htmlFor="cfg-name">
                   Nombre visible
@@ -221,14 +220,14 @@ export function ConfiguracionSection({
               />
             </div>
 
-            <label className="flex items-start gap-2.5 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2.5 cursor-pointer">
+            <label className="flex items-start gap-2 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={showConvertedTotals}
                 onChange={(e) => setShowConvertedTotals(e.target.checked)}
                 className="mt-0.5 w-4 h-4 accent-[#F58E3C]"
               />
-              <span className="text-xs text-[#4A2E1B] leading-snug">
+              <span className="text-[11px] sm:text-xs text-[#4A2E1B] leading-snug">
                 <strong>Referencia consolidada en {defaultCurrency}:</strong> añade línea convertida
                 en Inicio manteniendo siempre tus importes originales separados.
               </span>
@@ -238,7 +237,7 @@ export function ConfiguracionSection({
           <button
             type="submit"
             disabled={busy}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-sm font-display font-bold cursor-pointer disabled:opacity-50 w-fit"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-1.5 text-sm font-display font-bold cursor-pointer disabled:opacity-50 w-fit"
           >
             {busy ? 'Guardando...' : 'Guardar preferencias'}
           </button>
@@ -248,16 +247,16 @@ export function ConfiguracionSection({
         <div
           className={`${
             mobileTab === 'rates' || mobileTab === 'security' ? 'flex' : 'hidden lg:flex'
-          } lg:col-span-7 flex-col gap-4`}
+          } lg:col-span-7 flex-col gap-3 min-h-0 overflow-hidden`}
         >
           {/* Exchange Rates Card */}
           <div
             className={`${
               mobileTab === 'rates' ? 'block' : 'hidden lg:block'
-            } doodle-card p-4 space-y-2.5`}
+            } shrink-0 doodle-card p-3.5 space-y-2`}
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-[#4A2E1B]">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
                 Cotizaciones oficiales
               </h2>
               <button
@@ -272,29 +271,29 @@ export function ConfiguracionSection({
             </div>
 
             {ratesError && (
-              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-2 text-xs font-semibold">
+              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs font-semibold">
                 {ratesError}
               </div>
             )}
 
             {ratesData ? (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-3 py-2">
-                    <p className="text-[11px] text-[#7B583E]">1 USD → ARS</p>
-                    <p className="font-numeric font-bold text-sm text-[#4A2E1B]">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">1 USD → ARS</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       $ {ratesData.rates.ARS.toLocaleString('es-AR')}
                     </p>
                   </div>
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-3 py-2">
-                    <p className="text-[11px] text-[#7B583E]">1 USD → EUR</p>
-                    <p className="font-numeric font-bold text-sm text-[#4A2E1B]">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">1 USD → EUR</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       € {ratesData.rates.EUR.toLocaleString('es-AR')}
                     </p>
                   </div>
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-3 py-2">
-                    <p className="text-[11px] text-[#7B583E]">1 EUR → ARS</p>
-                    <p className="font-numeric font-bold text-sm text-[#4A2E1B]">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
+                    <p className="text-[10px] text-[#7B583E]">1 EUR → ARS</p>
+                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       ${' '}
                       {(ratesData.rates.ARS / ratesData.rates.EUR).toLocaleString('es-AR', {
                         maximumFractionDigits: 2,
@@ -302,7 +301,7 @@ export function ConfiguracionSection({
                     </p>
                   </div>
                 </div>
-                <p className="text-[11px] text-[#7B583E]">
+                <p className="text-[11px] text-[#7B583E] truncate">
                   Fuente: <strong>{ratesData.source}</strong> ·{' '}
                   {new Date(ratesData.updatedAt).toLocaleString('es-AR')}
                 </p>
@@ -318,20 +317,20 @@ export function ConfiguracionSection({
           <section
             aria-labelledby="cfg-security-heading"
             className={`${
-              mobileTab === 'security' ? 'block' : 'hidden lg:block'
-            } doodle-card p-4 space-y-3 flex-1`}
+              mobileTab === 'security' ? 'flex' : 'hidden lg:flex'
+            } doodle-card p-3.5 space-y-2.5 flex-1 min-h-0 flex-col justify-between overflow-hidden`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#3C6E29]" />
-                <div>
-                  <h2 id="cfg-security-heading" className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
-                    Seguridad privada ({AUTHORIZED_EMAIL})
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-[#3C6E29] shrink-0" />
+                <div className="min-w-0">
+                  <h2 id="cfg-security-heading" className="font-display text-base sm:text-lg font-bold text-[#4A2E1B] truncate">
+                    Seguridad privada
                   </h2>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <PWAInstallButton compact />
                 {security?.pinEnabled && (
                   <button
@@ -354,22 +353,24 @@ export function ConfiguracionSection({
               </div>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-3 py-2 flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#4A2E1B]">
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#4A2E1B] truncate">
                 {isOnline ? (
                   <Cloud className="w-4 h-4 text-[#3C6E29] shrink-0" />
                 ) : (
                   <CloudOff className="w-4 h-4 text-[#B85B14] shrink-0" />
                 )}
-                {isOnline
-                  ? `Sincronizada en la nube (${AUTHORIZED_EMAIL})`
-                  : 'Modo sin conexión — tus cambios se sincronizarán al volver internet'}
+                <span className="truncate">
+                  {isOnline
+                    ? 'Sincronizada en tu nube privada'
+                    : 'Modo sin conexión — sincronizará al volver internet'}
+                </span>
               </span>
             </div>
 
-            <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-2.5 pt-2 border-t border-[#4A2E1B]/15">
+            <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-2 pt-1.5 border-t border-[#4A2E1B]/15">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-display font-bold text-sm text-[#4A2E1B]">
+                <span className="inline-flex items-center gap-1.5 font-display font-bold text-xs sm:text-sm text-[#4A2E1B]">
                   <KeyRound className="w-4 h-4" />
                   {security?.pinEnabled ? 'Cambiar PIN privado' : 'Configurar PIN privado'}
                 </span>

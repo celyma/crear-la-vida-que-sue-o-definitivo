@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
 import {
   CURRENCIES,
@@ -47,6 +47,12 @@ interface MetasSectionProps {
   onCompleteGoal: (goal: Goal) => Promise<void>;
 }
 
+function getGoalsPageSize(): number {
+  if (typeof window === 'undefined') return 4;
+  if (window.innerWidth < 768) return window.innerHeight < 700 ? 1 : 2;
+  return window.innerHeight < 760 ? 2 : 4;
+}
+
 export function MetasSection({
   goals,
   defaultCurrency,
@@ -68,14 +74,22 @@ export function MetasSection({
   const [illustration, setIllustration] = useState<GoalIllustrationKey>('vacaciones');
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Filter & Contribution modal state
+  // Filter, Pagination & Contribution modal state
   const [goalFilter, setGoalFilter] = useState<'all' | 'active' | 'completed'>('all');
   const [contribGoal, setContribGoal] = useState<Goal | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(() => getGoalsPageSize());
 
   // Confirmations & Success celebration
   const [deleteTarget, setDeleteTarget] = useState<Goal | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Goal | null>(null);
   const [celebratingGoalName, setCelebratingGoalName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setPageSize(getGoalsPageSize());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (!goalModalOpen && !celebratingGoalName) return;
@@ -88,6 +102,22 @@ export function MetasSection({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [goalModalOpen, celebratingGoalName, busy]);
+
+  const filteredGoals = useMemo(
+    () => goals.filter((g) => (goalFilter === 'all' ? true : g.status === goalFilter)),
+    [goals, goalFilter]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredGoals.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pagedGoals = useMemo(
+    () => filteredGoals.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filteredGoals, currentPage, pageSize]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [goalFilter]);
 
   const openCreateModal = (preset?: {
     illustration: GoalIllustrationKey;
@@ -160,17 +190,17 @@ export function MetasSection({
     GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
 
   return (
-    <div className="space-y-4">
+    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-16 h-16" />
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#4A2E1B]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Sueños y metas
             </h1>
-            <p className="text-xs sm:text-sm text-[#7B583E]">
-              Organiza tus objetivos personales de ahorro y celebra cada logro
+            <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+              Organiza tus objetivos de ahorro y celebra cada logro
             </p>
           </div>
         </div>
@@ -178,16 +208,16 @@ export function MetasSection({
         <button
           type="button"
           onClick={() => openCreateModal()}
-          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-2 flex items-center gap-2 text-sm font-display font-bold cursor-pointer"
+          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
         >
-          <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-8 h-8" />
+          <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-6 h-6" />
           <span>Crear meta</span>
         </button>
       </div>
 
-      {/* Slim 1-row Quick Starters + Status Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 max-w-full">
+      {/* Wrapped Quick Starters (NO horizontal scroll) + Status Filter */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {GOAL_ILLUSTRATION_OPTIONS.map((opt) => (
             <button
               key={opt.key}
@@ -209,16 +239,16 @@ export function MetasSection({
                       : '',
                 })
               }
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1.5 flex items-center gap-2 text-xs font-display font-bold text-[#4A2E1B] shrink-0 cursor-pointer"
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer"
             >
-              <IllustrationImg src={opt.src} alt="" className="w-7 h-7 shrink-0" />
+              <IllustrationImg src={opt.src} alt="" className="w-5 h-5 shrink-0" />
               <span className="whitespace-nowrap">+ {opt.label}</span>
             </button>
           ))}
         </div>
 
         {goals.length > 0 && (
-          <div className="flex items-center gap-1 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+          <div className="flex items-center gap-0.5 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
             {([
               { id: 'all', label: 'Todas' },
               { id: 'active', label: 'Activas' },
@@ -228,7 +258,7 @@ export function MetasSection({
                 key={tab.id}
                 type="button"
                 onClick={() => setGoalFilter(tab.id)}
-                className={`px-3 py-1 rounded-full text-xs font-display font-bold cursor-pointer transition-colors ${
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-display font-bold cursor-pointer transition-colors ${
                   goalFilter === tab.id
                     ? 'bg-[#FCE79C] border border-[#4A2E1B] text-[#4A2E1B]'
                     : 'text-[#7B583E] border border-transparent'
@@ -241,138 +271,169 @@ export function MetasSection({
         )}
       </div>
 
-      {/* Goals Grid */}
-      {goals.length === 0 ? (
-        <EmptyStateCard
-          title="Todavía no creaste metas de ahorro"
-          description="Elige una de las categorías de arriba o pulsa Crear meta para empezar a ahorrar hacia la vida que sueñas."
-          actionLabel="Crear primera meta"
-          onAction={() => openCreateModal()}
-          illustration={ILLUSTRATIONS.estadoVacio}
-        />
+      {/* Goals Grid (Paginated, zero scroll) */}
+      {filteredGoals.length === 0 ? (
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+          <EmptyStateCard
+            title={
+              goals.length === 0
+                ? 'Todavía no creaste metas de ahorro'
+                : 'No hay metas en esta categoría'
+            }
+            description="Elige una de las categorías de arriba o pulsa Crear meta para empezar a ahorrar hacia la vida que sueñas."
+            actionLabel="Crear primera meta"
+            onAction={() => openCreateModal()}
+            illustration={ILLUSTRATIONS.estadoVacio}
+          />
+        </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {goals
-            .filter((g) => (goalFilter === 'all' ? true : g.status === goalFilter))
-            .map((goal) => {
-            const pct =
-              goal.targetAmount > 0
-                ? Math.min(100, roundMoney((goal.savedAmount / goal.targetAmount) * 100))
-                : 0;
-            const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.savedAmount));
-            const isCompleted = goal.status === 'completed';
+        <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 content-start overflow-hidden">
+            {pagedGoals.map((goal) => {
+              const pct =
+                goal.targetAmount > 0
+                  ? Math.min(100, roundMoney((goal.savedAmount / goal.targetAmount) * 100))
+                  : 0;
+              const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.savedAmount));
+              const isCompleted = goal.status === 'completed';
 
-            return (
-              <article key={goal.id} className="doodle-card p-4 space-y-3 flex flex-col justify-between">
-                <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <IllustrationImg
-                        src={isCompleted ? ILLUSTRATIONS.exito : getIllustrationSrc(goal.illustration)}
-                        alt={goal.name}
-                        className="w-16 h-16 shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <h2 className="font-display text-lg font-bold text-[#4A2E1B] truncate">
-                          {goal.name}
-                        </h2>
-                        <p className="text-xs text-[#7B583E]">
-                          {isCompleted ? 'Meta cumplida' : 'Meta activa'}
-                          {goal.targetDate ? ` · Fecha objetivo: ${goal.targetDate}` : ''}
-                        </p>
+              return (
+                <article key={goal.id} className="doodle-card p-3.5 space-y-2 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <IllustrationImg
+                          src={isCompleted ? ILLUSTRATIONS.exito : getIllustrationSrc(goal.illustration)}
+                          alt={goal.name}
+                          className="w-12 h-12 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
+                            {goal.name}
+                          </h2>
+                          <p className="text-[11px] text-[#7B583E] truncate">
+                            {isCompleted ? 'Meta cumplida' : 'Meta activa'}
+                            {goal.targetDate ? ` · ${goal.targetDate}` : ''}
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    {!isCompleted && (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(goal)}
-                          aria-label={`Editar ${goal.name}`}
-                          className="w-9 h-9 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
+                      {!isCompleted ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(goal)}
+                            aria-label={`Editar ${goal.name}`}
+                            className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(goal)}
+                            aria-label={`Eliminar ${goal.name}`}
+                            className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(goal)}
                           aria-label={`Eliminar ${goal.name}`}
-                          className="w-9 h-9 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+                          className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer shrink-0"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      </div>
+                      )}
+                    </div>
+
+                    {goal.description && (
+                      <p className="text-xs text-[#7B583E] truncate">{goal.description}</p>
                     )}
-                    {isCompleted && (
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="font-numeric text-[#7B583E] truncate">
+                          Ahorrado:{' '}
+                          <strong className="text-[#4A2E1B]">
+                            {formatMoney(goal.savedAmount, goal.currency)}
+                          </strong>
+                        </span>
+                        <span className="font-display font-bold font-numeric text-[#4A2E1B] shrink-0">
+                          {Math.round(pct)}%
+                        </span>
+                      </div>
+                      <IllustratedProgressBar percent={pct} variant="goal" heightClass="h-5" />
+                      <div className="flex items-center justify-between text-[11px] text-[#7B583E] font-numeric">
+                        <span className="truncate">Objetivo: {formatMoney(goal.targetAmount, goal.currency)}</span>
+                        <span className="truncate">
+                          {isCompleted
+                            ? 'Alcanzado'
+                            : `Falta: ${formatMoney(remaining, goal.currency)}`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!isCompleted ? (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#4A2E1B]/10">
                       <button
                         type="button"
-                        onClick={() => setDeleteTarget(goal)}
-                        aria-label={`Eliminar ${goal.name}`}
-                        className="w-9 h-9 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer shrink-0"
+                        onClick={() => setContribGoal(goal)}
+                        className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <IllustrationImg src={ILLUSTRATIONS.agregarAhorro} alt="" className="w-5 h-5" />
+                        <span>Registrar aporte</span>
                       </button>
-                    )}
-                  </div>
-
-                  {goal.description && (
-                    <p className="text-sm text-[#7B583E] leading-relaxed">{goal.description}</p>
+                      <button
+                        type="button"
+                        onClick={() => setCompleteTarget(goal)}
+                        className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 flex items-center gap-1 text-[11px] font-display font-bold cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#3C6E29]" />
+                        <span>Marcar cumplida</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1.5 flex items-center gap-2">
+                      <IllustrationImg src={ILLUSTRATIONS.exito} alt="Éxito" className="w-8 h-8" />
+                      <p className="text-[11px] font-display font-bold text-[#4A2E1B]">
+                        ¡Meta cumplida! Guardada en tu historial.
+                      </p>
+                    </div>
                   )}
+                </article>
+              );
+            })}
+          </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-baseline justify-between text-xs sm:text-sm">
-                      <span className="font-numeric text-[#7B583E]">
-                        Ahorrado:{' '}
-                        <strong className="text-[#4A2E1B]">
-                          {formatMoney(goal.savedAmount, goal.currency)}
-                        </strong>
-                      </span>
-                      <span className="font-display font-bold font-numeric text-[#4A2E1B]">
-                        {Math.round(pct)}%
-                      </span>
-                    </div>
-                    <IllustratedProgressBar percent={pct} variant="goal" heightClass="h-6" />
-                    <div className="flex items-center justify-between text-xs text-[#7B583E] font-numeric">
-                      <span>Objetivo: {formatMoney(goal.targetAmount, goal.currency)}</span>
-                      <span>
-                        {isCompleted
-                          ? 'Objetivo alcanzado'
-                          : `Falta: ${formatMoney(remaining, goal.currency)}`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {!isCompleted ? (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#4A2E1B]/10">
-                    <button
-                      type="button"
-                      onClick={() => setContribGoal(goal)}
-                      className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3.5 py-1.5 flex items-center gap-2 text-xs font-display font-bold cursor-pointer"
-                    >
-                      <IllustrationImg src={ILLUSTRATIONS.agregarAhorro} alt="" className="w-7 h-7" />
-                      <span>Registrar aporte</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCompleteTarget(goal)}
-                      className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
-                      <span>Marcar cumplida</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3.5 py-2 flex items-center gap-3">
-                    <IllustrationImg src={ILLUSTRATIONS.exito} alt="Éxito" className="w-11 h-11" />
-                    <p className="text-xs font-display font-bold text-[#4A2E1B]">
-                      ¡Meta cumplida! Guardada en tu historial de logros.
-                    </p>
-                  </div>
-                )}
-              </article>
-            );
-          })}
+          {totalPages > 1 && (
+            <div className="shrink-0 flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Anterior
+              </button>
+              <span className="text-xs font-numeric font-bold text-[#4A2E1B]">
+                Página {currentPage} de {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                Siguiente
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -386,11 +447,11 @@ export function MetasSection({
             if (e.target === e.currentTarget && !busy) setGoalModalOpen(false);
           }}
         >
-          <div className="doodle-card w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-5 sm:p-6 space-y-4">
+          <div className="doodle-card w-full sm:max-w-lg max-h-[94dvh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-11 h-11" />
-                <h2 className="font-display text-xl font-bold text-[#4A2E1B]">
+              <div className="flex items-center gap-2.5">
+                <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-10 h-10" />
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#4A2E1B]">
                   {editingGoal ? 'Editar meta' : 'Nueva meta de ahorro'}
                 </h2>
               </div>
@@ -404,29 +465,29 @@ export function MetasSection({
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleGoalSubmit(e)} className="space-y-4">
+            <form onSubmit={(e) => void handleGoalSubmit(e)} className="space-y-2.5">
               {formError && (
-                <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3.5 py-2 text-sm font-semibold">
+                <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3.5 py-1.5 text-xs sm:text-sm font-semibold">
                   {formError}
                 </div>
               )}
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <span className="block text-xs font-bold text-[#7B583E]">Ilustración</span>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {GOAL_ILLUSTRATION_OPTIONS.map((opt) => (
                     <button
                       key={opt.key}
                       type="button"
                       onClick={() => setIllustration(opt.key)}
-                      className={`p-2 rounded-2xl border-2 flex flex-col items-center gap-1 cursor-pointer transition-colors ${
+                      className={`p-1.5 rounded-2xl border-2 flex flex-col items-center gap-0.5 cursor-pointer transition-colors ${
                         illustration === opt.key
                           ? 'bg-[#FCE79C] border-[#4A2E1B]'
                           : 'bg-[#FBF5E6] border-transparent hover:border-[#4A2E1B]/30'
                       }`}
                     >
-                      <IllustrationImg src={opt.src} alt={opt.label} className="w-10 h-10" />
-                      <span className="text-[11px] font-bold text-center leading-tight">
+                      <IllustrationImg src={opt.src} alt={opt.label} className="w-8 h-8" />
+                      <span className="text-[10px] font-bold text-center leading-tight truncate max-w-full">
                         {opt.label}
                       </span>
                     </button>
@@ -446,11 +507,11 @@ export function MetasSection({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ej. Vacaciones en la playa"
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2.5 text-sm"
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-target">
                     Objetivo
@@ -464,7 +525,7 @@ export function MetasSection({
                     value={targetAmountStr}
                     onChange={(e) => setTargetAmountStr(e.target.value)}
                     placeholder="0.00"
-                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm font-numeric"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric"
                   />
                 </div>
                 <div className="space-y-1">
@@ -478,18 +539,18 @@ export function MetasSection({
                     min="0"
                     value={savedAmountStr}
                     onChange={(e) => setSavedAmountStr(e.target.value)}
-                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm font-numeric"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric"
                   />
                 </div>
                 <div className="space-y-1">
                   <span className="block text-xs font-bold text-[#7B583E]">Moneda</span>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-3 gap-1">
                     {CURRENCIES.map((c) => (
                       <button
                         key={c.code}
                         type="button"
                         onClick={() => setCurrency(c.code)}
-                        className={`py-2 rounded-2xl border-2 font-display font-bold text-xs transition-colors cursor-pointer ${
+                        className={`py-1.5 rounded-2xl border-2 font-display font-bold text-xs transition-colors cursor-pointer ${
                           currency === c.code
                             ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
                             : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E] hover:border-[#4A2E1B]'
@@ -502,35 +563,37 @@ export function MetasSection({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-date">
-                  Fecha objetivo (opcional)
-                </label>
-                <input
-                  id="goal-date"
-                  type="date"
-                  value={targetDate}
-                  onChange={(e) => setTargetDate(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm font-numeric"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-date">
+                    Fecha objetivo (opcional)
+                  </label>
+                  <input
+                    id="goal-date"
+                    type="date"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-desc">
+                    Descripción (opcional)
+                  </label>
+                  <input
+                    id="goal-desc"
+                    type="text"
+                    maxLength={300}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="¿Por qué es importante?"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-desc">
-                  Descripción (opcional)
-                </label>
-                <textarea
-                  id="goal-desc"
-                  rows={2}
-                  maxLength={300}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="¿Por qué es importante este sueño para ti?"
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex justify-end gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => setGoalModalOpen(false)}
@@ -611,11 +674,11 @@ export function MetasSection({
           role="dialog"
           aria-modal="true"
         >
-          <div className="doodle-card max-w-sm w-full p-7 text-center space-y-4">
+          <div className="doodle-card max-w-sm w-full p-6 text-center space-y-4">
             <IllustrationImg
               src={ILLUSTRATIONS.exito}
               alt="¡Meta cumplida!"
-              className="w-28 h-28 mx-auto"
+              className="w-24 h-24 mx-auto"
             />
             <h3 className="font-display text-2xl font-bold text-[#4A2E1B]">
               ¡Felicidades!
@@ -627,7 +690,7 @@ export function MetasSection({
             <button
               type="button"
               onClick={() => setCelebratingGoalName(null)}
-              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-6 py-2.5 font-display font-bold text-sm cursor-pointer"
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-6 py-2 font-display font-bold text-sm cursor-pointer"
             >
               Seguir avanzando
             </button>
