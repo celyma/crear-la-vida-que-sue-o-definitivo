@@ -204,14 +204,39 @@ export function InicioSection({
         </div>
       </div>
 
+      {/* Guided Monthly Assistant Quick Strip */}
+      <div className="shrink-0 rounded-2xl border-2 border-[#4A2E1B] bg-[#FCE79C]/55 px-3 py-1.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.estrella} alt="" className="w-6 h-6 shrink-0" />
+          <p className="text-[11px] sm:text-xs font-semibold text-[#4A2E1B] truncate">
+            {primarySummary && primarySummary.income > 0
+              ? `Ganaste +${formatMoney(
+                  primarySummary.income,
+                  primarySummary.currency
+                )} · Podés ahorrar ${formatMoney(
+                  primarySummary.savingsCapacity,
+                  primarySummary.currency
+                )} (${primarySummary.savingsPct}%)`
+              : `¿Ordenamos ${getMonthLabelEs(selectedPeriod)}? Te guío paso a paso con ingresos, gastos y metas.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('asistente')}
+          className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 text-[11px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0"
+        >
+          Asistente guía →
+        </button>
+      </div>
+
       {/* Compact Resumen Mensual Card */}
-      <section aria-labelledby="resumen-mensual-heading" className="shrink-0 doodle-card p-3 sm:p-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+      <section aria-labelledby="resumen-mensual-heading" className="shrink-0 doodle-card p-3 sm:p-3.5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center">
           {/* Left: Resumen Mensual + Presupuesto General */}
           <div className="lg:col-span-6 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <IllustrationImg src={ILLUSTRATIONS.resumen} alt="" className="w-11 h-11 shrink-0" />
+                <IllustrationImg src={ILLUSTRATIONS.resumen} alt="" className="w-10 h-10 shrink-0" />
                 <div className="min-w-0">
                   <h2
                     id="resumen-mensual-heading"
@@ -224,15 +249,6 @@ export function InicioSection({
                   </p>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('asistente')}
-                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <IllustrationImg src={ILLUSTRATIONS.estrella} alt="" className="w-4 h-4" />
-                <span>Chat guía</span>
-              </button>
             </div>
 
             {primarySummary &&
@@ -599,6 +615,13 @@ export function InicioSection({
                           <p className="text-[11px] text-[#7B583E] font-numeric truncate">
                             {formatMoney(goal.savedAmount, goal.currency)} /{' '}
                             {formatMoney(goal.targetAmount, goal.currency)}
+                            {goal.status !== 'completed' &&
+                            goal.targetAmount > goal.savedAmount
+                              ? ` · Falta ${formatMoney(
+                                  roundMoney(goal.targetAmount - goal.savedAmount),
+                                  goal.currency
+                                )}`
+                              : ''}
                           </p>
                         </div>
                       </div>

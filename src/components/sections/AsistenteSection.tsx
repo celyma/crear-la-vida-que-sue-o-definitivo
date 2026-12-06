@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   MessageCircle,
+  Plus,
   Send,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   formatMoney,
@@ -98,34 +100,40 @@ const INCOME_STREAMS: {
   category: string;
   shortLabel: string;
   placeholder: string;
-  iconSrc?: string;
+  iconSrc: string;
+  isCustomPhoto?: boolean;
 }[] = [
   {
     category: 'Profesora de Pilates',
     shortLabel: 'Profe de Pilates',
     placeholder: 'Clases o abonos del mes',
     iconSrc: ILLUSTRATIONS.profePilates,
+    isCustomPhoto: true,
   },
   {
     category: 'Secretaria virtual',
     shortLabel: 'Secretaria virtual',
     placeholder: 'Honorarios de asistencia',
     iconSrc: ILLUSTRATIONS.secretariaVirtual,
+    isCustomPhoto: true,
   },
   {
     category: 'Membresías web',
     shortLabel: 'Membresías webs',
     placeholder: 'Suscripciones de mis webs',
+    iconSrc: ILLUSTRATIONS.estrella,
   },
   {
     category: 'Productos digitales',
     shortLabel: 'Productos digitales',
-    placeholder: 'Ingresos pasivos / ventas',
+    placeholder: 'Ventas pasivas / cursos',
+    iconSrc: ILLUSTRATIONS.agregarIngreso,
   },
   {
     category: 'Otros ingresos',
     shortLabel: 'Otros ingresos',
-    placeholder: 'Bonos, ventas o extras',
+    placeholder: 'Bonos, extras o ventas',
+    iconSrc: ILLUSTRATIONS.agregarAhorro,
   },
 ];
 
@@ -214,6 +222,7 @@ export function AsistenteSection({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [visitedSteps, setVisitedSteps] = useState<number[]>([1]);
   const [recentMessages, setRecentMessages] = useState<ChatBubble[]>([]);
+  const [focusedCurrency, setFocusedCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
 
   // Step 1: Quick income loader
   const [selectedStream, setSelectedStream] = useState<string>(INCOME_STREAMS[0].category);
@@ -227,10 +236,15 @@ export function AsistenteSection({
   const [expCurrency, setExpCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
   const [expCat, setExpCat] = useState(EXPENSE_CATEGORIES[3]);
 
-  // Step 3: Goals pagination & inline amounts
+  // Step 3: Goals pagination, inline amounts, & inline occasional goal modal
   const [goalsPage, setGoalsPage] = useState(1);
   const [goalsPerPage, setGoalsPerPage] = useState<number>(() => getGoalsPerPage());
   const [contribDrafts, setContribDrafts] = useState<Record<string, string>>({});
+  const [newGoalOpen, setNewGoalOpen] = useState(false);
+  const [newGoalName, setNewGoalName] = useState('');
+  const [newGoalTarget, setNewGoalTarget] = useState('');
+  const [newGoalCurrency, setNewGoalCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
+  const [newGoalIllustration, setNewGoalIllustration] = useState<GoalIllustrationKey>('autoregalo');
 
   // Step 4: Conversational AI advisor
   const [aiQuestion, setAiQuestion] = useState('');
@@ -284,6 +298,7 @@ export function AsistenteSection({
     const codes = new Set<CurrencyCode>([settings.defaultCurrency]);
     monthTransactions.forEach((t) => codes.add(t.currency));
     monthContributions.forEach((c) => codes.add(c.currency));
+    goals.forEach((g) => codes.add(g.currency));
 
     return CURRENCIES.filter((c) => codes.has(c.code)).map((c) => {
       const txs = monthTransactions.filter((t) => t.currency === c.code);
@@ -332,10 +347,12 @@ export function AsistenteSection({
           .sort((a, b) => b.amount - a.amount),
       };
     });
-  }, [monthTransactions, monthContributions, prevMonthTransactions, settings.defaultCurrency]);
+  }, [monthTransactions, monthContributions, prevMonthTransactions, goals, settings.defaultCurrency]);
 
-  const primarySummary =
-    currencySummaries.find((s) => s.currency === settings.defaultCurrency) || currencySummaries[0];
+  const activeSummary =
+    currencySummaries.find((s) => s.currency === focusedCurrency) ||
+    currencySummaries.find((s) => s.currency === settings.defaultCurrency) ||
+    currencySummaries[0];
 
   const streamTotals = useMemo(() => {
     return INCOME_STREAMS.map((stream) => {
@@ -395,58 +412,67 @@ export function AsistenteSection({
   // Dynamic conversational prompt from the Assistant for each step
   const assistantPromptText = useMemo(() => {
     const periodName = getMonthLabelEs(selectedPeriod);
-    if (!primarySummary) return `Ordenemos ${periodName} paso a paso.`;
+    if (!activeSummary) return `Ordenemos ${periodName} paso a paso.`;
 
     if (step === 1) {
-      if (primarySummary.income > 0) {
-        return `En ${periodName} ya llevás +${formatMoney(
-          primarySummary.income,
-          primarySummary.currency
-        )} ganados. ¿Sumamos otro ingreso de Pilates, secretaria virtual, webs o productos digitales?`;
+      if (activeSummary.income > 0) {
+        return `En ${periodName} ganaste +${formatMoney(
+          activeSummary.income,
+          activeSummary.currency
+        )}. Tocá cualquiera de tus actividades para sumar más ingresos o seguí con tus egresos.`;
       }
       return isMonthEnd
-        ? `¡Llegó fin de mes! Empecemos con ${periodName}: tocá una actividad abajo y contame cuánto ganaste.`
-        : `¡Hola! Vamos a ordenar ${periodName}. Tocá una de tus fuentes de ingreso abajo para cargarlo.`;
+        ? `¡Llegó fin de mes! Empecemos el cierre de ${periodName}: tocá abajo tus ingresos de Pilates, secretaria virtual, webs o productos digitales.`
+        : `¡Hola! Vamos a ordenar ${periodName}. Tocá una de tus actividades abajo para cargar lo que ganaste.`;
     }
 
     if (step === 2) {
-      if (primarySummary.expense > 0) {
-        return `Llevás +${formatMoney(
-          primarySummary.income,
-          primarySummary.currency
+      if (activeSummary.expense > 0) {
+        return `Tenés +${formatMoney(
+          activeSummary.income,
+          activeSummary.currency
         )} de ingresos y -${formatMoney(
-          primarySummary.expense,
-          primarySummary.currency
-        )} en gastos. ¿Falta cargar algún gasto de ${periodName}?`;
+          activeSummary.expense,
+          activeSummary.currency
+        )} de gastos. ¿Falta sumar algún egreso de ${periodName}?`;
       }
-      return `¡Genial! Ahora revisemos tus egresos de ${periodName} para saber exactamente cuánto te queda libre para ahorrar.`;
+      return `¡Genial! Ahora carguemos tus gastos de ${periodName} para calcular exactamente cuánto te queda libre para ahorrar.`;
     }
 
     if (step === 3) {
-      if (primarySummary.savingsCapacity > 0) {
-        return `Este mes podés ahorrar ${formatMoney(
-          primarySummary.savingsCapacity,
-          primarySummary.currency
-        )} (${primarySummary.savingsPct}% de lo que ganaste). Te quedan ${formatMoney(
-          primarySummary.availableToAllocate,
-          primarySummary.currency
-        )} para repartir en tus metas:`;
+      if (activeSummary.savingsCapacity > 0) {
+        return `Según tus ingresos y gastos en ${activeSummary.currency}, podés ahorrar ${formatMoney(
+          activeSummary.savingsCapacity,
+          activeSummary.currency
+        )} (${activeSummary.savingsPct}%). Te quedan ${formatMoney(
+          activeSummary.availableToAllocate,
+          activeSummary.currency
+        )} para repartir entre tus metas:`;
       }
-      return `Tus egresos igualan o superan tus ingresos en ${periodName}. Podés revisar cuánto te falta en cada meta o crear una nueva abajo.`;
+      return `En ${activeSummary.currency} tus gastos igualan o superan tus ingresos este mes. Mirá abajo cuánto te falta en cada meta o sumá una nueva.`;
     }
 
     // Step 4
-    return `Cierre de ${periodName}: ganaste +${formatMoney(
-      primarySummary.income,
-      primarySummary.currency
+    const totalRemainingInCurrency = sumMoney(
+      activeGoals
+        .filter((g) => g.currency === activeSummary.currency)
+        .map((g) => Math.max(0, roundMoney(g.targetAmount - g.savedAmount)))
+    );
+    return `Balance de ${periodName} (${activeSummary.currency}): ganaste +${formatMoney(
+      activeSummary.income,
+      activeSummary.currency
     )}, gastaste -${formatMoney(
-      primarySummary.expense,
-      primarySummary.currency
-    )} y tu ahorro posible es ${formatMoney(
-      primarySummary.savingsCapacity,
-      primarySummary.currency
-    )}. ¡Preguntame lo que necesites!`;
-  }, [selectedPeriod, primarySummary, step, isMonthEnd]);
+      activeSummary.expense,
+      activeSummary.currency
+    )} y podés ahorrar ${formatMoney(
+      activeSummary.savingsCapacity,
+      activeSummary.currency
+    )}.${
+      totalRemainingInCurrency > 0
+        ? ` Te faltan ${formatMoney(totalRemainingInCurrency, activeSummary.currency)} entre tus metas activas.`
+        : ''
+    }`;
+  }, [selectedPeriod, activeSummary, activeGoals, step, isMonthEnd]);
 
   const handleAddStreamIncome = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -469,10 +495,11 @@ export function AsistenteSection({
         date: getDefaultDateForPeriod(selectedPeriod),
         notes: 'Cargado con Asistente mensual',
       });
+      setFocusedCurrency(incomeCurrency);
       setIncomeAmount('');
       setIncomeNote('');
       pushChat('user', `+${formatMoney(parsed, incomeCurrency)} en ${selectedStream}`);
-      pushChat('assistant', `¡Anotado! Sumé ese ingreso a ${selectedStream}.`);
+      pushChat('assistant', `¡Listo! Sumé ese ingreso en ${selectedStream}.`);
     } catch (err) {
       pushChat('assistant', err instanceof Error ? err.message : 'No pude guardar el ingreso.');
     }
@@ -499,8 +526,9 @@ export function AsistenteSection({
         date: getDefaultDateForPeriod(selectedPeriod),
         notes: 'Cargado con Asistente mensual',
       });
+      setFocusedCurrency(expCurrency);
       pushChat('user', `-${formatMoney(parsed, expCurrency)} (${expDesc.trim()})`);
-      pushChat('assistant', `Listo, resté ese gasto en ${expCat}.`);
+      pushChat('assistant', `Anotado en ${expCat}.`);
       setExpDesc('');
       setExpAmount('');
     } catch (err) {
@@ -509,23 +537,48 @@ export function AsistenteSection({
   };
 
   const handleCreateTemplateGoal = async (tpl: (typeof CORE_GOAL_TEMPLATES)[number]) => {
-    const targetAmount =
-      settings.defaultCurrency === 'ARS' ? tpl.defaultTargetArs : tpl.defaultTargetOther;
+    const cur = focusedCurrency;
+    const targetAmount = cur === 'ARS' ? tpl.defaultTargetArs : tpl.defaultTargetOther;
     try {
       await onCreateGoal({
         name: tpl.name,
         description: tpl.description,
         targetAmount,
         savedAmount: 0,
-        currency: settings.defaultCurrency,
+        currency: cur,
         targetDate: '',
         illustration: tpl.key,
       });
       pushChat('user', `Crear meta "${tpl.name}"`);
-      pushChat(
-        'assistant',
-        `¡Creé tu meta "${tpl.name}"! Ya podés aportarle desde acá o editar su objetivo en Metas.`
-      );
+      pushChat('assistant', `¡Creé tu meta "${tpl.name}"! Ya podés aportarle desde acá.`);
+    } catch (err) {
+      pushChat('assistant', err instanceof Error ? err.message : 'No pude crear la meta.');
+    }
+  };
+
+  const handleCreateOccasionalGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = Number(newGoalTarget.replace(',', '.'));
+    if (!newGoalName.trim() || !Number.isFinite(target) || target <= 0) {
+      pushChat('assistant', 'Completa el nombre y monto objetivo de tu nueva meta.');
+      return;
+    }
+    try {
+      await onCreateGoal({
+        name: newGoalName.trim(),
+        description: 'Meta ocasional agregada desde el asistente',
+        targetAmount: target,
+        savedAmount: 0,
+        currency: newGoalCurrency,
+        targetDate: '',
+        illustration: newGoalIllustration,
+      });
+      setFocusedCurrency(newGoalCurrency);
+      pushChat('user', `Nueva meta "${newGoalName.trim()}"`);
+      pushChat('assistant', `¡Meta "${newGoalName.trim()}" lista! Ya aparece en tu reparto.`);
+      setNewGoalName('');
+      setNewGoalTarget('');
+      setNewGoalOpen(false);
     } catch (err) {
       pushChat('assistant', err instanceof Error ? err.message : 'No pude crear la meta.');
     }
@@ -549,12 +602,42 @@ export function AsistenteSection({
       pushChat('user', `Aportar ${formatMoney(amount, goal.currency)} a ${goal.name}`);
       if (completedNow) {
         onCelebration(goal.name);
-        pushChat('assistant', `¡Increíble! Completaste tu meta "${goal.name}".`);
+        pushChat('assistant', `¡Cumpliste tu meta "${goal.name}"!`);
       } else {
-        pushChat('assistant', `¡Excelente! Apartaste ${formatMoney(amount, goal.currency)} para "${goal.name}".`);
+        pushChat('assistant', `¡Genial! Apartaste ${formatMoney(amount, goal.currency)} para "${goal.name}".`);
       }
     } catch (err) {
       pushChat('assistant', err instanceof Error ? err.message : 'No pude registrar el aporte.');
+    }
+  };
+
+  const handleAutoDistributeSavings = async () => {
+    if (!activeSummary || activeSummary.availableToAllocate <= 0) return;
+    const targets = activeGoals.filter(
+      (g) => g.currency === activeSummary.currency && (suggestedByGoalId[g.id] || 0) > 0
+    );
+    if (targets.length === 0) return;
+    try {
+      let count = 0;
+      for (const g of targets) {
+        const amt = suggestedByGoalId[g.id];
+        if (amt > 0) {
+          const completedNow = await onContributeGoal(
+            g,
+            amt,
+            getDefaultDateForPeriod(selectedPeriod),
+            'Reparto sugerido por Asistente mensual'
+          );
+          count += 1;
+          if (completedNow) onCelebration(g.name);
+        }
+      }
+      if (count > 0) {
+        pushChat('user', `Repartir ahorro entre ${count} meta(s)`);
+        pushChat('assistant', `¡Listo! Distribuí tu ahorro disponible entre tus metas en ${activeSummary.currency}.`);
+      }
+    } catch (err) {
+      pushChat('assistant', err instanceof Error ? err.message : 'No pude repartir el ahorro.');
     }
   };
 
@@ -616,29 +699,50 @@ export function AsistenteSection({
           <IllustrationImg src={ILLUSTRATIONS.estrella} alt="" className="w-9 h-9 sm:w-11 sm:h-11" />
           <div className="min-w-0">
             <h1 className="font-display text-base sm:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
-              <span>Asistente guiado</span>
+              <span>Asistente mensual</span>
               <MessageCircle className="w-4 h-4 text-[#F58E3C] shrink-0 hidden sm:inline" />
             </h1>
             <p className="text-[11px] text-[#7B583E] truncate">
               {isMonthEnd
-                ? 'Cierre de mes paso a paso · Ingresos, gastos, ahorro y metas'
-                : 'Tu guía práctica para ordenar ingresos, gastos y metas'}
+                ? 'Cierre de fin de mes · Te guío paso a paso en tu economía'
+                : 'Ingresos, gastos, ahorro posible y metas en 4 pasos simples'}
             </p>
           </div>
         </div>
 
-        <select
-          aria-label="Mes a revisar"
-          value={selectedPeriod}
-          onChange={(e) => onChangePeriod(e.target.value)}
-          className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1 font-display font-semibold text-xs text-[#4A2E1B] cursor-pointer"
-        >
-          {availablePeriods.map((p) => (
-            <option key={p} value={p}>
-              {getMonthLabelEs(p)}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-1.5">
+          {currencySummaries.length > 1 && (
+            <div className="flex items-center gap-0.5 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+              {currencySummaries.map((c) => (
+                <button
+                  key={c.currency}
+                  type="button"
+                  onClick={() => setFocusedCurrency(c.currency)}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-display font-bold cursor-pointer ${
+                    activeSummary?.currency === c.currency
+                      ? 'bg-[#FCE79C] text-[#4A2E1B]'
+                      : 'text-[#7B583E]'
+                  }`}
+                >
+                  {c.currency}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <select
+            aria-label="Mes a revisar"
+            value={selectedPeriod}
+            onChange={(e) => onChangePeriod(e.target.value)}
+            className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1 font-display font-semibold text-xs text-[#4A2E1B] cursor-pointer"
+          >
+            {availablePeriods.map((p) => (
+              <option key={p} value={p}>
+                {getMonthLabelEs(p)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* 4-Step Guided Progress Bar */}
@@ -673,9 +777,8 @@ export function AsistenteSection({
 
       {/* Conversational Chat Workspace (Zero Scroll) */}
       <div className="flex-1 min-h-0 doodle-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 overflow-hidden">
-        {/* Chat Thread Header: Active Assistant Speech Bubble + Last Confirmation */}
+        {/* Chat Thread Header */}
         <div className="shrink-0 space-y-1.5">
-          {/* Assistant Live Guided Bubble */}
           <div className="flex items-start gap-2">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] flex items-center justify-center shrink-0">
               <IllustrationImg src={ILLUSTRATIONS.estrella} alt="Asistente" className="w-6 h-6" />
@@ -687,7 +790,6 @@ export function AsistenteSection({
             </div>
           </div>
 
-          {/* Latest Action Confirmation Bubble (compact, non-scrolling) */}
           {recentMessages.length > 0 && (
             <div className="flex items-center justify-end gap-1.5">
               {recentMessages.slice(-1).map((msg) => (
@@ -706,7 +808,7 @@ export function AsistenteSection({
           )}
         </div>
 
-        {/* Interactive Reply Area for Current Step */}
+        {/* Interactive Reply Area */}
         <div className="flex-1 min-h-0 flex flex-col justify-center gap-2 overflow-hidden">
           {/* STEP 1: INGRESOS */}
           {step === 1 && (
@@ -726,13 +828,15 @@ export function AsistenteSection({
                           : 'bg-[#FBF5E6] border-[#4A2E1B]/25 hover:border-[#4A2E1B]'
                       }`}
                     >
-                      {st.iconSrc && (
+                      {st.isCustomPhoto ? (
                         <img
                           src={st.iconSrc}
                           alt=""
                           className="w-7 h-7 rounded-full border border-[#4A2E1B]/40 object-cover shrink-0"
                           draggable={false}
                         />
+                      ) : (
+                        <IllustrationImg src={st.iconSrc} alt="" className="w-7 h-7 shrink-0" />
                       )}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-[11px] sm:text-xs text-[#4A2E1B] truncate">
@@ -820,16 +924,16 @@ export function AsistenteSection({
           {/* STEP 2: EGRESOS */}
           {step === 2 && (
             <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
-              {primarySummary && primarySummary.expenseByCategory.length > 0 && (
+              {activeSummary && activeSummary.expenseByCategory.length > 0 && (
                 <div className="shrink-0 flex flex-wrap gap-1.5">
-                  {primarySummary.expenseByCategory.slice(0, 4).map((item) => (
+                  {activeSummary.expenseByCategory.slice(0, 4).map((item) => (
                     <span
                       key={item.category}
                       className="rounded-2xl border border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-0.5 text-[11px] text-[#4A2E1B]"
                     >
                       {item.category}:{' '}
                       <strong className="font-numeric">
-                        {formatMoney(item.amount, primarySummary.currency)}
+                        {formatMoney(item.amount, activeSummary.currency)}
                       </strong>
                     </span>
                   ))}
@@ -928,20 +1032,26 @@ export function AsistenteSection({
                   ))}
                   <button
                     type="button"
-                    onClick={() => onNavigate('metas')}
-                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold cursor-pointer"
+                    onClick={() => {
+                      setNewGoalCurrency(activeSummary?.currency || settings.defaultCurrency);
+                      setNewGoalOpen(true);
+                    }}
+                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
-                    + Otra meta
+                    <Plus className="w-3 h-3" />
+                    <span>Meta ocasional</span>
                   </button>
                 </div>
 
-                {primarySummary && (
-                  <span className="text-[11px] font-semibold text-[#7B583E]">
-                    Disponible:{' '}
-                    <strong className="font-numeric text-[#3C6E29]">
-                      {formatMoney(primarySummary.availableToAllocate, primarySummary.currency)}
-                    </strong>
-                  </span>
+                {activeSummary && activeSummary.availableToAllocate > 0 && activeGoals.some((g) => g.currency === activeSummary.currency) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleAutoDistributeSavings()}
+                    className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-0.5 text-[10.5px] sm:text-[11px] font-display font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Repartir {formatMoney(activeSummary.availableToAllocate, activeSummary.currency)} en metas
+                  </button>
                 )}
               </div>
 
@@ -951,7 +1061,7 @@ export function AsistenteSection({
                     Creá tus metas principales con 1 toque arriba
                   </p>
                   <p className="text-xs text-[#7B583E]">
-                    Viajar, Jubilarme, Mudarme sola o cualquier otro sueño ocasional.
+                    Viajar, Jubilarme, Mudarme sola o agregá cualquier meta ocasional.
                   </p>
                 </div>
               ) : (
@@ -992,7 +1102,7 @@ export function AsistenteSection({
                                   {goal.name}
                                 </p>
                                 <p className="text-[10px] font-numeric text-[#7B583E] truncate">
-                                  Falta:{' '}
+                                  Te falta:{' '}
                                   <strong className="text-[#4A2E1B]">
                                     {formatMoney(remaining, goal.currency)}
                                   </strong>
@@ -1070,37 +1180,37 @@ export function AsistenteSection({
           {/* STEP 4: BALANCE Y CHAT INTELIGENTE */}
           {step === 4 && (
             <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
-              {primarySummary && (
+              {activeSummary && (
                 <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#E8F2DF]/70 px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">Ganado en el mes</p>
+                    <p className="text-[10px] text-[#7B583E]">Ganado ({activeSummary.currency})</p>
                     <p className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29] truncate">
-                      +{formatMoney(primarySummary.income, primarySummary.currency)}
+                      +{formatMoney(activeSummary.income, activeSummary.currency)}
                     </p>
                   </div>
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FAD3CB]/55 px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">Gastado en el mes</p>
+                    <p className="text-[10px] text-[#7B583E]">Gastado ({activeSummary.currency})</p>
                     <p className="font-numeric font-bold text-xs sm:text-sm text-[#C5422D] truncate">
-                      -{formatMoney(primarySummary.expense, primarySummary.currency)}
+                      -{formatMoney(activeSummary.expense, activeSummary.currency)}
                     </p>
                   </div>
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FCE79C]/65 px-2.5 py-1.5">
                     <p className="text-[10px] text-[#7B583E]">Podés ahorrar</p>
                     <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                      {formatMoney(primarySummary.savingsCapacity, primarySummary.currency)} (
-                      {primarySummary.savingsPct}%)
+                      {formatMoney(activeSummary.savingsCapacity, activeSummary.currency)} (
+                      {activeSummary.savingsPct}%)
                     </p>
                   </div>
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">Ya apartado a metas</p>
+                    <p className="text-[10px] text-[#7B583E]">Apartado a metas</p>
                     <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                      {formatMoney(primarySummary.contributedThisMonth, primarySummary.currency)}
+                      {formatMoney(activeSummary.contributedThisMonth, activeSummary.currency)}
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Chat Answer + 1-Tap Quick Prompts */}
+              {/* Automatic Breakdown + AI Chat */}
               <div className="flex-1 min-h-0 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 flex flex-col justify-between gap-1.5 overflow-hidden">
                 <div className="shrink-0 flex flex-wrap items-center gap-1">
                   {QUICK_CHAT_QUESTIONS.map((q) => (
@@ -1120,7 +1230,7 @@ export function AsistenteSection({
                 <div className="flex-1 min-h-0 flex items-center overflow-hidden">
                   {aiLoading ? (
                     <p className="text-xs font-semibold text-[#7B583E] italic">
-                      Pensando tu análisis del mes...
+                      Analizando tu mes...
                     </p>
                   ) : aiError ? (
                     <div className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs font-semibold text-[#4A2E1B]">
@@ -1133,18 +1243,22 @@ export function AsistenteSection({
                       </p>
                     </div>
                   ) : (
-                    <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug">
-                      {primarySummary && primarySummary.prevIncome > 0
-                        ? `El mes pasado ganaste ${formatMoney(
-                            primarySummary.prevIncome,
-                            primarySummary.currency
-                          )} y este mes llevás ${formatMoney(
-                            primarySummary.income,
-                            primarySummary.currency
-                          )}. `
-                        : ''}
-                      Tocá una pregunta sugerida arriba o escribime tu consulta abajo.
-                    </p>
+                    <div className="w-full rounded-2xl border border-[#4A2E1B]/15 bg-[#FFFDF7]/90 px-3 py-2 space-y-0.5">
+                      <p className="text-[11px] sm:text-xs font-semibold text-[#4A2E1B] line-clamp-2">
+                        {activeSummary && activeSummary.incomeByCategory.length > 0
+                          ? `Tus ingresos: ${activeSummary.incomeByCategory
+                              .slice(0, 3)
+                              .map((c) => `${c.category} (${formatMoney(c.amount, activeSummary.currency)})`)
+                              .join(' · ')}.`
+                          : 'Todavía no cargaste ingresos este mes en esta moneda.'}
+                      </p>
+                      <p className="text-[11px] text-[#7B583E] line-clamp-2">
+                        {activeSummary && activeSummary.prevIncome > 0
+                          ? `Mes pasado: +${formatMoney(activeSummary.prevIncome, activeSummary.currency)}. `
+                          : ''}
+                        Tocá una pregunta arriba o escribime abajo para un consejo personalizado.
+                      </p>
+                    </div>
                   )}
                 </div>
 
@@ -1227,6 +1341,111 @@ export function AsistenteSection({
           )}
         </div>
       </div>
+
+      {/* Inline Occasional Goal Creator Modal */}
+      {newGoalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setNewGoalOpen(false);
+          }}
+        >
+          <div className="doodle-card max-w-md w-full p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold text-[#4A2E1B]">
+                Agregar meta ocasional
+              </h3>
+              <button
+                type="button"
+                onClick={() => setNewGoalOpen(false)}
+                aria-label="Cerrar"
+                className="w-8 h-8 rounded-full border-2 border-[#4A2E1B] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateOccasionalGoal(e)} className="space-y-2.5">
+              <input
+                type="text"
+                required
+                maxLength={100}
+                value={newGoalName}
+                onChange={(e) => setNewGoalName(e.target.value)}
+                placeholder="Ej. Autoregalo, Cumpleaños, Curso nuevo"
+                aria-label="Nombre de la meta"
+                className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={newGoalTarget}
+                  onChange={(e) => setNewGoalTarget(e.target.value)}
+                  placeholder="Monto objetivo"
+                  aria-label="Monto objetivo"
+                  className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm font-numeric font-bold"
+                />
+                <div className="grid grid-cols-3 gap-1">
+                  {CURRENCIES.map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      onClick={() => setNewGoalCurrency(c.code)}
+                      className={`rounded-2xl border-2 text-xs font-display font-bold cursor-pointer ${
+                        newGoalCurrency === c.code
+                          ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                          : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E]'
+                      }`}
+                    >
+                      {c.code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {GOAL_ILLUSTRATION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setNewGoalIllustration(opt.key)}
+                    className={`p-1.5 rounded-2xl border-2 cursor-pointer flex items-center gap-1 text-[11px] font-semibold ${
+                      newGoalIllustration === opt.key
+                        ? 'bg-[#FCE79C] border-[#4A2E1B]'
+                        : 'bg-[#FBF5E6] border-[#4A2E1B]/25'
+                    }`}
+                  >
+                    <IllustrationImg src={opt.src} alt={opt.label} className="w-6 h-6" />
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setNewGoalOpen(false)}
+                  className="doodle-pill-btn bg-[#FFFDF7] px-4 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? 'Creando...' : 'Crear meta'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
