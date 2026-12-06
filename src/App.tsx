@@ -743,6 +743,9 @@ function FinanceAppContent() {
               <MetasSection
                 goals={goals}
                 defaultCurrency={settings.defaultCurrency}
+                selectedPeriod={selectedPeriod}
+                transactions={transactions}
+                goalContributions={goalContributions}
                 busy={mutationBusy}
                 onCreateGoal={async (payload: {
                   name: string;

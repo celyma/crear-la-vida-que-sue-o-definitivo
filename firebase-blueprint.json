@@ -113,6 +113,49 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "goalId", "goalName", "amount", "currency", "date", "note", "createdAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Monthly invoice metadata organized by year, month, activity, and studio or client",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "activity": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "pilatesMode": { "type": "string", "enum": ["studio", "freelance", "none"] },
+        "studioOrClient": { "type": "string", "maxLength": 80 },
+        "voucherType": { "type": "string", "enum": ["Factura C", "Factura B", "Factura A", "Factura E", "Recibo", "Otro"] },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "period": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "year": { "type": "string", "pattern": "^\\d{4}$", "maxLength": 4 },
+        "description": { "type": "string", "maxLength": 200 },
+        "fileName": { "type": "string", "maxLength": 140 },
+        "fileMimeType": { "type": "string", "maxLength": 80 },
+        "fileSize": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "activity",
+        "pilatesMode",
+        "studioOrClient",
+        "voucherType",
+        "invoiceNumber",
+        "amount",
+        "currency",
+        "date",
+        "period",
+        "year",
+        "description",
+        "fileName",
+        "fileMimeType",
+        "fileSize",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -143,6 +186,10 @@
     "/users/{userId}/goalContributions/{contributionId}": {
       "schema": { "$ref": "#/entities/GoalContribution" },
       "description": "Owner historical goal contributions"
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Owner monthly invoices organized by year, month, and studio/client"
     }
   }
 }

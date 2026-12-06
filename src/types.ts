@@ -4,6 +4,7 @@ export type SectionId =
   | 'inicio'
   | 'asistente'
   | 'movimientos'
+  | 'facturacion'
   | 'metas'
   | 'presupuesto'
   | 'historial'
@@ -75,6 +76,37 @@ export interface GoalContribution {
   date: string; // YYYY-MM-DD
   note: string;
   createdAt?: unknown;
+}
+
+export type PilatesWorkMode = 'studio' | 'freelance' | 'none';
+
+export type InvoiceVoucherType =
+  | 'Factura C'
+  | 'Factura B'
+  | 'Factura A'
+  | 'Factura E'
+  | 'Recibo'
+  | 'Otro';
+
+export interface Invoice {
+  id: string;
+  ownerId: string;
+  activity: string;
+  pilatesMode: PilatesWorkMode;
+  studioOrClient: string;
+  voucherType: InvoiceVoucherType;
+  invoiceNumber: string;
+  amount: number;
+  currency: CurrencyCode;
+  date: string; // YYYY-MM-DD
+  period: string; // YYYY-MM
+  year: string; // YYYY
+  description: string;
+  fileName: string;
+  fileMimeType: string;
+  fileSize: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface UserSettings {
@@ -158,7 +190,26 @@ export const ILLUSTRATIONS = {
   estrella: '/assets/illustrations/estrella.png',
   profePilates: '/assets/aistudio/profe_de_pilates_5e8d11b2.jpg',
   secretariaVirtual: '/assets/aistudio/image_2513e27a_f8196d28.jpg',
+  facturacion: '/src/assets/images/invoices_folder_icon_1796560024693.jpg',
+  contadoraAvatar: '/src/assets/images/secretary_accountant_avatar_1796560024977.jpg',
 } as const;
+
+export const INVOICE_ACTIVITIES = [
+  'Profesora de Pilates',
+  'Secretaria virtual',
+  'Membresías web',
+  'Productos digitales',
+  'Otros ingresos',
+] as const;
+
+export const INVOICE_VOUCHER_TYPES: InvoiceVoucherType[] = [
+  'Factura C',
+  'Factura E',
+  'Factura B',
+  'Factura A',
+  'Recibo',
+  'Otro',
+];
 
 export const INCOME_CATEGORY_ICONS: Record<string, string> = {
   'Profesora de Pilates': ILLUSTRATIONS.profePilates,
@@ -192,3 +243,54 @@ export const GOAL_ILLUSTRATION_OPTIONS: {
   { key: 'crear_meta', label: 'Proyecto / Meta', src: ILLUSTRATIONS.crearMeta },
   { key: 'metas', label: 'Frasco de ahorros', src: ILLUSTRATIONS.metas },
 ];
+
+export interface ParsedGoalMeta {
+  isMercadoPago: boolean;
+  isFlexibleTarget: boolean;
+  cleanDescription: string;
+}
+
+export function parseGoalMeta(description: string): ParsedGoalMeta {
+  const raw = (description || '').trim();
+  let isMercadoPago = false;
+  let isFlexibleTarget = false;
+  let clean = raw;
+
+  if (clean.startsWith('[MP-LIBRE]')) {
+    isMercadoPago = true;
+    isFlexibleTarget = true;
+    clean = clean.slice('[MP-LIBRE]'.length).trim();
+  } else if (clean.startsWith('[MP]')) {
+    isMercadoPago = true;
+    clean = clean.slice('[MP]'.length).trim();
+  } else if (clean.startsWith('[LIBRE]')) {
+    isFlexibleTarget = true;
+    clean = clean.slice('[LIBRE]'.length).trim();
+  }
+
+  if (clean.toLowerCase().includes('mercado pago')) {
+    isMercadoPago = true;
+  }
+
+  return {
+    isMercadoPago,
+    isFlexibleTarget,
+    cleanDescription: clean,
+  };
+}
+
+export function buildGoalDescription(
+  cleanDescription: string,
+  opts: { isMercadoPago?: boolean; isFlexibleTarget?: boolean }
+): string {
+  const clean = cleanDescription.trim();
+  const prefix =
+    opts.isMercadoPago && opts.isFlexibleTarget
+      ? '[MP-LIBRE] '
+      : opts.isMercadoPago
+      ? '[MP] '
+      : opts.isFlexibleTarget
+      ? '[LIBRE] '
+      : '';
+  return `${prefix}${clean}`.trim().slice(0, 300);
+}

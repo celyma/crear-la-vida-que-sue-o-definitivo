@@ -19,11 +19,15 @@ import type {
   Goal,
   GoalContribution,
   GoalIllustrationKey,
+  Invoice,
+  InvoiceVoucherType,
+  PilatesWorkMode,
   Transaction,
   TransactionType,
   UserSecurity,
   UserSettings,
 } from '../types.ts';
+import { deleteInvoiceFileBlob, saveInvoiceFileBlob } from './invoiceFileStore.ts';
 import { roundMoney } from './currency.ts';
 import { AUTHORIZED_EMAIL, db, handleFirestoreError, OperationType } from './firebase.ts';
 
@@ -240,7 +244,26 @@ export function subscribeGoalContributions(
   );
 }
 
-// Mutations
+export function subscribeInvoices(
+  uid: string,
+  onData: (items: Invoice[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/invoices`;
+  const q = query(collection(db, 'users', uid, 'invoices'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Invoice, 'id'>) }));
+      list.sort((a, b) => b.date.localeCompare(a.date));
+      onData(list);
+    },
+    (err) => {
+      onErrorMsg('Error al cargar tus facturas.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
 
 export interface TransactionInput {
   type: TransactionType;
@@ -306,6 +329,148 @@ export async function updateTransaction(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export interface InvoiceInput {
+  activity: string;
+  pilatesMode: PilatesWorkMode;
+  studioOrClient: string;
+  voucherType: InvoiceVoucherType;
+  invoiceNumber: string;
+  amount: number;
+  currency: CurrencyCode;
+  date: string;
+  description: string;
+  file?: File | null;
+  fileName?: string;
+  fileMimeType?: string;
+  fileSize?: number;
+}
+
+export async function createInvoice(uid: string, input: InvoiceInput): Promise<string> {
+  const id = assertSafeId('inv');
+  const path = `users/${uid}/invoices/${id}`;
+  const activity = clampStr(input.activity, 50);
+  const studioOrClient = clampStr(input.studioOrClient || '', 80);
+  const invoiceNumber = clampStr(input.invoiceNumber || '', 40);
+  const description = clampStr(input.description || '', 200);
+  const amount = roundMoney(input.amount);
+  const date = input.date;
+  if (!activity || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('Revisa la actividad, la fecha y el importe de la factura.');
+  }
+  const period = date.slice(0, 7);
+  const year = date.slice(0, 4);
+
+  const fileName = clampStr(input.file ? input.file.name : input.fileName || '', 140);
+  const fileMimeType = clampStr(
+    input.file ? input.file.type || 'application/octet-stream' : input.fileMimeType || '',
+    80
+  );
+  const fileSize = Math.min(
+    52428800,
+    Math.max(0, Math.round(input.file ? input.file.size : input.fileSize || 0))
+  );
+
+  if (input.file) {
+    await saveInvoiceFileBlob(id, input.file);
+  }
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'invoices', id), {
+      ownerId: uid,
+      activity,
+      pilatesMode: input.pilatesMode,
+      studioOrClient,
+      voucherType: input.voucherType,
+      invoiceNumber,
+      amount,
+      currency: input.currency,
+      date,
+      period,
+      year,
+      description,
+      fileName,
+      fileMimeType,
+      fileSize,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateInvoice(
+  uid: string,
+  id: string,
+  existingInvoice: Invoice,
+  input: InvoiceInput
+): Promise<void> {
+  const path = `users/${uid}/invoices/${id}`;
+  const activity = clampStr(input.activity, 50);
+  const studioOrClient = clampStr(input.studioOrClient || '', 80);
+  const invoiceNumber = clampStr(input.invoiceNumber || '', 40);
+  const description = clampStr(input.description || '', 200);
+  const amount = roundMoney(input.amount);
+  const date = input.date;
+  if (!activity || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('Revisa la actividad, la fecha y el importe de la factura.');
+  }
+  const period = date.slice(0, 7);
+  const year = date.slice(0, 4);
+
+  const fileName = clampStr(
+    input.file ? input.file.name : input.fileName ?? existingInvoice.fileName,
+    140
+  );
+  const fileMimeType = clampStr(
+    input.file
+      ? input.file.type || 'application/octet-stream'
+      : input.fileMimeType ?? existingInvoice.fileMimeType,
+    80
+  );
+  const fileSize = Math.min(
+    52428800,
+    Math.max(0, Math.round(input.file ? input.file.size : input.fileSize ?? existingInvoice.fileSize))
+  );
+
+  if (input.file) {
+    await saveInvoiceFileBlob(id, input.file);
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', uid, 'invoices', id), {
+      activity,
+      pilatesMode: input.pilatesMode,
+      studioOrClient,
+      voucherType: input.voucherType,
+      invoiceNumber,
+      amount,
+      currency: input.currency,
+      date,
+      period,
+      year,
+      description,
+      fileName,
+      fileMimeType,
+      fileSize,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeInvoice(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/invoices/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'invoices', id));
+    await deleteInvoiceFileBlob(id);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

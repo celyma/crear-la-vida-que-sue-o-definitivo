@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
-import { formatMoney, roundMoney } from '../../lib/currency.ts';
+import { formatMoney, getMonthLabelEs, roundMoney, sumMoney } from '../../lib/currency.ts';
 import {
+  buildGoalDescription,
   CURRENCIES,
   GOAL_ILLUSTRATION_OPTIONS,
   ILLUSTRATIONS,
+  parseGoalMeta,
   type CurrencyCode,
   type Goal,
+  type GoalContribution,
   type GoalIllustrationKey,
+  type Transaction,
 } from '../../types.ts';
 import { ContributeModal } from '../ContributeModal.tsx';
 import {
@@ -20,6 +24,9 @@ import {
 interface MetasSectionProps {
   goals: Goal[];
   defaultCurrency: CurrencyCode;
+  selectedPeriod?: string;
+  transactions?: Transaction[];
+  goalContributions?: GoalContribution[];
   busy: boolean;
   onCreateGoal: (payload: {
     name: string;
@@ -49,13 +56,16 @@ interface MetasSectionProps {
 
 function getGoalsPageSize(): number {
   if (typeof window === 'undefined') return 4;
-  if (window.innerWidth < 768) return window.innerHeight < 700 ? 1 : 2;
+  if (window.innerWidth < 768) return window.innerHeight < 760 ? 1 : 2;
   return window.innerHeight < 760 ? 2 : 4;
 }
 
 export function MetasSection({
   goals,
   defaultCurrency,
+  selectedPeriod,
+  transactions = [],
+  goalContributions = [],
   busy,
   onCreateGoal,
   onUpdateGoal,
@@ -72,6 +82,8 @@ export function MetasSection({
   const [currency, setCurrency] = useState<CurrencyCode>(defaultCurrency);
   const [targetDate, setTargetDate] = useState('');
   const [illustration, setIllustration] = useState<GoalIllustrationKey>('vacaciones');
+  const [isMercadoPago, setIsMercadoPago] = useState(false);
+  const [isFlexibleTarget, setIsFlexibleTarget] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   // Filter, Pagination & Contribution modal state
@@ -103,6 +115,63 @@ export function MetasSection({
     return () => window.removeEventListener('keydown', onKey);
   }, [goalModalOpen, celebratingGoalName, busy]);
 
+  // Compute monthly savings capacity and suggested split per goal
+  const monthlyGuidanceByCurrency = useMemo(() => {
+    const map: Record<
+      string,
+      { income: number; expense: number; savingsCapacity: number; availableToAllocate: number }
+    > = {};
+    if (!selectedPeriod) return map;
+
+    const monthTxs = transactions.filter((t) => t.date.startsWith(selectedPeriod));
+    const monthContribs = goalContributions.filter((c) => c.date.startsWith(selectedPeriod));
+    const codes = new Set<CurrencyCode>([defaultCurrency]);
+    monthTxs.forEach((t) => codes.add(t.currency));
+    goals.forEach((g) => codes.add(g.currency));
+
+    for (const code of codes) {
+      const inc = sumMoney(
+        monthTxs.filter((t) => t.currency === code && t.type === 'income').map((t) => t.amount)
+      );
+      const exp = sumMoney(
+        monthTxs.filter((t) => t.currency === code && t.type === 'expense').map((t) => t.amount)
+      );
+      const savingsCapacity = Math.max(0, roundMoney(inc - exp));
+      const contributed = sumMoney(
+        monthContribs.filter((c) => c.currency === code).map((c) => c.amount)
+      );
+      map[code] = {
+        income: inc,
+        expense: exp,
+        savingsCapacity,
+        availableToAllocate: Math.max(0, roundMoney(savingsCapacity - contributed)),
+      };
+    }
+    return map;
+  }, [selectedPeriod, transactions, goalContributions, goals, defaultCurrency]);
+
+  const suggestedByGoalId = useMemo(() => {
+    const map: Record<string, number> = {};
+    const activeGoals = goals.filter((g) => g.status !== 'completed');
+    for (const [currency, info] of Object.entries(monthlyGuidanceByCurrency)) {
+      const matching = activeGoals.filter((g) => g.currency === currency);
+      if (matching.length === 0 || info.availableToAllocate <= 0) continue;
+      const share = roundMoney(info.availableToAllocate / matching.length);
+      for (const g of matching) {
+        const meta = parseGoalMeta(g.description);
+        if (meta.isFlexibleTarget) {
+          map[g.id] = share;
+        } else {
+          const need = Math.max(0, roundMoney(g.targetAmount - g.savedAmount));
+          map[g.id] = Math.min(need, share);
+        }
+      }
+    }
+    return map;
+  }, [goals, monthlyGuidanceByCurrency]);
+
+  const defaultCurrencyGuide = monthlyGuidanceByCurrency[defaultCurrency];
+
   const filteredGoals = useMemo(
     () => goals.filter((g) => (goalFilter === 'all' ? true : g.status === goalFilter)),
     [goals, goalFilter]
@@ -122,6 +191,8 @@ export function MetasSection({
   const openCreateModal = (preset?: {
     illustration: GoalIllustrationKey;
     suggestedName?: string;
+    isMercadoPago?: boolean;
+    isFlexibleTarget?: boolean;
   }) => {
     setEditingGoal(null);
     setName(preset?.suggestedName || '');
@@ -131,19 +202,24 @@ export function MetasSection({
     setCurrency(defaultCurrency);
     setTargetDate('');
     setIllustration(preset?.illustration || 'crear_meta');
+    setIsMercadoPago(Boolean(preset?.isMercadoPago));
+    setIsFlexibleTarget(Boolean(preset?.isFlexibleTarget));
     setFormError(null);
     setGoalModalOpen(true);
   };
 
   const openEditModal = (goal: Goal) => {
+    const meta = parseGoalMeta(goal.description);
     setEditingGoal(goal);
     setName(goal.name);
-    setDescription(goal.description || '');
+    setDescription(meta.cleanDescription);
     setTargetAmountStr(String(goal.targetAmount));
     setSavedAmountStr(String(goal.savedAmount));
     setCurrency(goal.currency);
     setTargetDate(goal.targetDate || '');
     setIllustration(goal.illustration);
+    setIsMercadoPago(meta.isMercadoPago);
+    setIsFlexibleTarget(meta.isFlexibleTarget);
     setFormError(null);
     setGoalModalOpen(true);
   };
@@ -151,23 +227,28 @@ export function MetasSection({
   const handleGoalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    const target = Number(targetAmountStr.replace(',', '.'));
     const saved = Number((savedAmountStr || '0').replace(',', '.'));
     if (!name.trim()) {
-      setFormError('Escribe un nombre para tu meta.');
-      return;
-    }
-    if (!Number.isFinite(target) || target <= 0) {
-      setFormError('El importe objetivo debe ser mayor a cero.');
+      setFormError('Escribe un nombre para tu meta o frasquito.');
       return;
     }
     if (!Number.isFinite(saved) || saved < 0) {
-      setFormError('El importe ahorrado no puede ser negativo.');
+      setFormError('El importe que tenés hasta hoy no puede ser negativo.');
       return;
     }
+
+    let target = Number(targetAmountStr.replace(',', '.'));
+    if (isFlexibleTarget && (!targetAmountStr.trim() || !Number.isFinite(target) || target <= 0)) {
+      const baseRef = currency === 'ARS' ? 500000 : 1000;
+      target = roundMoney(Math.max(saved > 0 ? saved * 2 : baseRef, baseRef));
+    } else if (!Number.isFinite(target) || target <= 0) {
+      setFormError('El importe objetivo debe ser mayor a cero.');
+      return;
+    }
+
     const payload = {
       name: name.trim(),
-      description: description.trim(),
+      description: buildGoalDescription(description, { isMercadoPago, isFlexibleTarget }),
       targetAmount: target,
       savedAmount: saved,
       currency,
@@ -215,10 +296,26 @@ export function MetasSection({
         </button>
       </div>
 
-      {/* Wrapped Quick Starters (NO horizontal scroll) + Status Filter */}
+      {/* Wrapped Quick Starters + Status Filter */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {GOAL_ILLUSTRATION_OPTIONS.map((opt) => (
+          <button
+            type="button"
+            onClick={() =>
+              openCreateModal({
+                illustration: 'metas',
+                suggestedName: 'Frasco Mercado Pago',
+                isMercadoPago: true,
+                isFlexibleTarget: true,
+              })
+            }
+            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer"
+          >
+            <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-5 h-5 shrink-0" />
+            <span className="whitespace-nowrap">+ Frasco Mercado Pago</span>
+          </button>
+
+          {GOAL_ILLUSTRATION_OPTIONS.filter((o) => o.key !== 'metas').map((opt) => (
             <button
               key={opt.key}
               type="button"
@@ -271,6 +368,20 @@ export function MetasSection({
         )}
       </div>
 
+      {/* Monthly Capacity Guidance Strip */}
+      {selectedPeriod && defaultCurrencyGuide && (
+        <div className="shrink-0 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FCE79C]/45 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A2E1B]">
+          <span className="font-semibold truncate">
+            {defaultCurrencyGuide.availableToAllocate > 0
+              ? `En ${getMonthLabelEs(selectedPeriod)} te quedan ${formatMoney(
+                  defaultCurrencyGuide.availableToAllocate,
+                  defaultCurrency
+                )} libres para aportar a tus metas y frasquitos.`
+              : `En ${getMonthLabelEs(selectedPeriod)} no quedó saldo libre extra (${defaultCurrency}) para aportar este mes.`}
+          </span>
+        </div>
+      )}
+
       {/* Goals Grid (Paginated, zero scroll) */}
       {filteredGoals.length === 0 ? (
         <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
@@ -290,12 +401,15 @@ export function MetasSection({
         <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 content-start overflow-hidden">
             {pagedGoals.map((goal) => {
+              const meta = parseGoalMeta(goal.description);
               const pct =
                 goal.targetAmount > 0
                   ? Math.min(100, roundMoney((goal.savedAmount / goal.targetAmount) * 100))
                   : 0;
               const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.savedAmount));
               const isCompleted = goal.status === 'completed';
+              const suggestedThisMonth = suggestedByGoalId[goal.id] || 0;
+              const currencyGuide = monthlyGuidanceByCurrency[goal.currency];
 
               return (
                 <article key={goal.id} className="doodle-card p-3.5 space-y-2 flex flex-col justify-between">
@@ -305,14 +419,25 @@ export function MetasSection({
                         <IllustrationImg
                           src={isCompleted ? ILLUSTRATIONS.exito : getIllustrationSrc(goal.illustration)}
                           alt={goal.name}
-                          className="w-12 h-12 shrink-0"
+                          className="w-11 h-11 shrink-0"
                         />
                         <div className="min-w-0">
-                          <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
-                            {goal.name}
-                          </h2>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
+                              {goal.name}
+                            </h2>
+                            {meta.isMercadoPago && (
+                              <span className="rounded-full border border-[#4A2E1B]/30 bg-[#E8F2DF] px-1.5 py-0 text-[9.5px] font-bold text-[#3C6E29] shrink-0 whitespace-nowrap">
+                                Mercado Pago
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] text-[#7B583E] truncate">
-                            {isCompleted ? 'Meta cumplida' : 'Meta activa'}
+                            {isCompleted
+                              ? 'Meta cumplida'
+                              : meta.isFlexibleTarget
+                              ? 'Frasquito flexible'
+                              : 'Meta activa'}
                             {goal.targetDate ? ` · ${goal.targetDate}` : ''}
                           </p>
                         </div>
@@ -349,30 +474,46 @@ export function MetasSection({
                       )}
                     </div>
 
-                    {goal.description && (
-                      <p className="text-xs text-[#7B583E] truncate">{goal.description}</p>
+                    {meta.cleanDescription && (
+                      <p className="text-xs text-[#7B583E] truncate">{meta.cleanDescription}</p>
                     )}
 
                     <div className="space-y-1.5">
                       <div className="flex items-baseline justify-between text-xs">
                         <span className="font-numeric text-[#7B583E] truncate">
-                          Ahorrado:{' '}
+                          Tenés hoy:{' '}
                           <strong className="text-[#4A2E1B]">
                             {formatMoney(goal.savedAmount, goal.currency)}
                           </strong>
                         </span>
                         <span className="font-display font-bold font-numeric text-[#4A2E1B] shrink-0">
-                          {Math.round(pct)}%
+                          {meta.isFlexibleTarget ? 'Libre' : `${Math.round(pct)}%`}
                         </span>
                       </div>
-                      <IllustratedProgressBar percent={pct} variant="goal" heightClass="h-5" />
-                      <div className="flex items-center justify-between text-[11px] text-[#7B583E] font-numeric">
-                        <span className="truncate">Objetivo: {formatMoney(goal.targetAmount, goal.currency)}</span>
+                      <IllustratedProgressBar
+                        percent={meta.isFlexibleTarget ? Math.max(18, pct) : pct}
+                        variant="goal"
+                        heightClass="h-4"
+                      />
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#7B583E] font-numeric">
                         <span className="truncate">
-                          {isCompleted
-                            ? 'Alcanzado'
+                          {meta.isFlexibleTarget
+                            ? 'Ahorro libre · sin tope'
+                            : isCompleted
+                            ? 'Objetivo alcanzado'
                             : `Falta: ${formatMoney(remaining, goal.currency)}`}
                         </span>
+                        {!isCompleted && currencyGuide && (
+                          <span
+                            className={`truncate font-bold ${
+                              suggestedThisMonth > 0 ? 'text-[#3C6E29]' : 'text-[#B85B14]'
+                            }`}
+                          >
+                            {suggestedThisMonth > 0
+                              ? `Podés poner: ~${formatMoney(suggestedThisMonth, goal.currency)}`
+                              : 'Mes sin margen'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -497,7 +638,7 @@ export function MetasSection({
 
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-name">
-                  Nombre de la meta
+                  Nombre de la meta o frasquito
                 </label>
                 <input
                   id="goal-name"
@@ -506,31 +647,37 @@ export function MetasSection({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Ej. Vacaciones en la playa"
+                  placeholder="Ej. Frasco Mercado Pago, Viajar o Mudarme sola"
                   className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm"
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-2 text-xs font-semibold text-[#4A2E1B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isMercadoPago}
+                    onChange={(e) => setIsMercadoPago(e.target.checked)}
+                    className="w-4 h-4 accent-[#4A2E1B]"
+                  />
+                  <span>Es un frasquito de Mercado Pago</span>
+                </label>
+
+                <label className="flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-2 text-xs font-semibold text-[#4A2E1B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isFlexibleTarget}
+                    onChange={(e) => setIsFlexibleTarget(e.target.checked)}
+                    className="w-4 h-4 accent-[#4A2E1B]"
+                  />
+                  <span>Ahorro libre (sin tope fijo)</span>
+                </label>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-target">
-                    Objetivo
-                  </label>
-                  <input
-                    id="goal-target"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={targetAmountStr}
-                    onChange={(e) => setTargetAmountStr(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric"
-                  />
-                </div>
-                <div className="space-y-1">
                   <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-saved">
-                    Ahorrado actual
+                    ¿Cuánto tenés hasta hoy?
                   </label>
                   <input
                     id="goal-saved"
@@ -539,6 +686,23 @@ export function MetasSection({
                     min="0"
                     value={savedAmountStr}
                     onChange={(e) => setSavedAmountStr(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric font-bold"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-[#7B583E]" htmlFor="goal-target">
+                    {isFlexibleTarget ? 'Meta de referencia (opc.)' : 'Objetivo'}
+                  </label>
+                  <input
+                    id="goal-target"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required={!isFlexibleTarget}
+                    value={targetAmountStr}
+                    onChange={(e) => setTargetAmountStr(e.target.value)}
+                    placeholder={isFlexibleTarget ? 'Opcional' : '0.00'}
                     className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric"
                   />
                 </div>

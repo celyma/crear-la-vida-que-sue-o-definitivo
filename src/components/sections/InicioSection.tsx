@@ -14,6 +14,7 @@ import {
   GOAL_ILLUSTRATION_OPTIONS,
   hasCustomTransactionIcon,
   ILLUSTRATIONS,
+  parseGoalMeta,
   type Budget,
   type CurrencyCode,
   type ExchangeRatesData,
@@ -588,6 +589,7 @@ export function InicioSection({
           ) : (
             <div className="space-y-2 flex-1 min-h-0 flex flex-col justify-center overflow-hidden">
               {visibleGoals.map((goal) => {
+                const meta = parseGoalMeta(goal.description);
                 const pct =
                   goal.targetAmount > 0
                     ? Math.min(100, roundMoney((goal.savedAmount / goal.targetAmount) * 100))
@@ -609,19 +611,35 @@ export function InicioSection({
                           className="w-10 h-10 shrink-0"
                         />
                         <div className="min-w-0">
-                          <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                            {goal.name}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                              {goal.name}
+                            </p>
+                            {meta.isMercadoPago && (
+                              <span className="rounded-full border border-[#3C6E29]/30 bg-[#E8F2DF] px-1.5 py-0 text-[9px] font-bold text-[#3C6E29] shrink-0">
+                                MP
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] text-[#7B583E] font-numeric truncate">
-                            {formatMoney(goal.savedAmount, goal.currency)} /{' '}
-                            {formatMoney(goal.targetAmount, goal.currency)}
-                            {goal.status !== 'completed' &&
-                            goal.targetAmount > goal.savedAmount
-                              ? ` · Falta ${formatMoney(
-                                  roundMoney(goal.targetAmount - goal.savedAmount),
-                                  goal.currency
-                                )}`
-                              : ''}
+                            {meta.isFlexibleTarget ? (
+                              <>
+                                Tenés hoy: {formatMoney(goal.savedAmount, goal.currency)} · Ahorro
+                                libre
+                              </>
+                            ) : (
+                              <>
+                                {formatMoney(goal.savedAmount, goal.currency)} /{' '}
+                                {formatMoney(goal.targetAmount, goal.currency)}
+                                {goal.status !== 'completed' &&
+                                goal.targetAmount > goal.savedAmount
+                                  ? ` · Falta ${formatMoney(
+                                      roundMoney(goal.targetAmount - goal.savedAmount),
+                                      goal.currency
+                                    )}`
+                                  : ''}
+                              </>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -637,11 +655,15 @@ export function InicioSection({
                           </button>
                         )}
                         <span className="font-display font-bold text-xs sm:text-sm font-numeric text-[#4A2E1B]">
-                          {Math.round(pct)}%
+                          {meta.isFlexibleTarget ? 'Libre' : `${Math.round(pct)}%`}
                         </span>
                       </div>
                     </div>
-                    <IllustratedProgressBar percent={pct} variant="goal" heightClass="h-4" />
+                    <IllustratedProgressBar
+                      percent={meta.isFlexibleTarget ? Math.max(18, pct) : pct}
+                      variant="goal"
+                      heightClass="h-4"
+                    />
                   </div>
                 );
               })}

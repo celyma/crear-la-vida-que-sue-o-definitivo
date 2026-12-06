@@ -10,6 +10,7 @@
 7. `GoalContribution` records are immutable after creation to preserve financial history integrity.
 8. `createdAt` and `updatedAt` must match `request.time` on creation/update; `createdAt` and `ownerId` are immutable.
 9. `UserSecurity` never stores a plaintext PIN—only a salted `scrypt` hash and salt.
+10. `Invoice` documents require strictly valid `date` (`YYYY-MM-DD`), `period` (`YYYY-MM`), `year` (`YYYY`), bounded string lengths, and `amount > 0`.
 
 ## 2. Adversarial Payloads ("Dirty Dozen")
 1. Unauthenticated read on `/users/{uid}/transactions/tx1` -> `PERMISSION_DENIED`.

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { formatMoney, getTodayDateStr, roundMoney } from '../lib/currency.ts';
-import { ILLUSTRATIONS, type Goal } from '../types.ts';
+import { ILLUSTRATIONS, parseGoalMeta, type Goal } from '../types.ts';
 import { IllustrationImg } from './DoodleChrome.tsx';
 
 interface ContributeModalProps {
@@ -45,6 +45,7 @@ export function ContributeModal({
 
   if (!goal) return null;
 
+  const meta = parseGoalMeta(goal.description);
   const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.savedAmount));
   const quickPresets =
     goal.currency === 'ARS' ? [1000, 5000, 10000] : [20, 50, 100];
@@ -88,7 +89,10 @@ export function ContributeModal({
                 Registrar aporte
               </h2>
               <p className="text-xs text-[#7B583E] truncate">
-                {goal.name} · Falta {formatMoney(remaining, goal.currency)}
+                {goal.name} ·{' '}
+                {meta.isFlexibleTarget
+                  ? `Tenés hoy ${formatMoney(goal.savedAmount, goal.currency)} · Ahorro libre`
+                  : `Falta ${formatMoney(remaining, goal.currency)}`}
               </p>
             </div>
           </div>
@@ -121,7 +125,7 @@ export function ContributeModal({
                 +{formatMoney(preset, goal.currency)}
               </button>
             ))}
-            {remaining > 0 && (
+            {!meta.isFlexibleTarget && remaining > 0 && (
               <button
                 type="button"
                 onClick={() => setAmountStr(String(remaining))}

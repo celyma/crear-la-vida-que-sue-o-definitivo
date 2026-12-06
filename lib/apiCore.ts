@@ -409,6 +409,7 @@ export async function fetchLiveExchangeRates(forceRefresh = false): Promise<{
 export interface AssistantSummaryPayload {
   periodLabel: string;
   question?: string;
+  history?: { sender: 'user' | 'assistant'; text: string }[];
   currencies: {
     currency: string;
     income: number;
@@ -425,7 +426,22 @@ export interface AssistantSummaryPayload {
     targetAmount: number;
     remaining: number;
     status: string;
+    isMercadoPago?: boolean;
+    isFlexibleTarget?: boolean;
   }[];
+  invoicing?: {
+    monotributoCategory: string;
+    monthBilledArs: number;
+    last12MonthsBilledArs: number;
+    monthInvoicesCount: number;
+    byActivity: {
+      activity: string;
+      detail: string;
+      amount: number;
+      currency: string;
+      count: number;
+    }[];
+  };
 }
 
 export async function generateMonthlyAssistantAdvice(
@@ -450,20 +466,44 @@ export async function generateMonthlyAssistantAdvice(
     },
   });
 
-  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 400) : '';
+  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 500) : '';
+  const cleanHistory = Array.isArray(payload.history)
+    ? payload.history
+        .filter(
+          (m) =>
+            m &&
+            (m.sender === 'user' || m.sender === 'assistant') &&
+            typeof m.text === 'string' &&
+            m.text.trim().length > 0
+        )
+        .slice(-6)
+        .map((m) => ({
+          rol: m.sender === 'user' ? 'usuaria' : 'contadora',
+          mensaje: m.text.trim().slice(0, 450),
+        }))
+    : [];
+
   const systemInstruction = [
-    'Eres una asistente financiera personal cálida, práctica y clara en español rioplatense/neutro.',
-    'Ayudas a una usuaria que trabaja como profesora de Pilates, secretaria virtual y genera ingresos con membresías web y productos digitales.',
-    'Responde en máximo 4 puntos breves o 1 párrafo corto + 3 bullets concretos.',
-    'Analiza sus números reales del mes (ingresos por fuente, egresos, capacidad de ahorro y cuánto le falta para sus metas como viajar, jubilarse, mudarse sola u otras).',
-    'No inventes cifras ni menciones correos electrónicos, cuentas ni aspectos técnicos.',
+    'Eres la contadora pública argentina experta, secretaria contable y asesora financiera personal de la usuaria.',
+    'Hablas en español rioplatense cálido, claro, cercano y sin tecnicismos innecesarios.',
+    'Perfil de tu clienta: es Monotributista en la categoría menor (Categoría A, ARCA / ex AFIP) en Argentina.',
+    'Sus fuentes de ingresos son: Profesora de Pilates (a veces facturando a estudios de Pilates y otras de forma freelance/independiente), Secretaria virtual, Membresías web y Productos digitales.',
+    'También maneja metas de ahorro (viajar, jubilarme, mudarme sola, etc.) y frasquitos de ahorro en Mercado Pago donde va agregando de a poco si el saldo mensual lo permite.',
+    'Asesórala sobre todo lo que te pregunte: cierre mensual de ingresos/gastos, cuánto puede ahorrar en sus metas o frasquitos, organización de facturas mensuales, emisión de Factura C (local) o Factura E (exportación de servicios/digitales si cobra del exterior), control del acumulado de últimos 12 meses para mantenerse en Categoría A, vencimiento mensual del Monotributo y recategorizaciones semestrales.',
+    'Cuando hables de topes vigentes en pesos del Monotributo ARCA, usa sus montos facturados reales incluidos en el contexto y aclara con criterio profesional que siempre conviene chequear la escala actualizada vigente en el portal de ARCA al recategorizar, sin inventar escalas inciertas.',
+    'Responde de forma ordenada, práctica y concisa (ideal para leer rápido en un chat: máximo 1 párrafo breve + 3 o 4 viñetas concretas, o respuesta directa a su duda).',
+    'No inventes cifras fuera de los datos reales recibidos y nunca menciones correos electrónicos ni detalles técnicos.',
   ].join(' ');
 
   const summaryText = JSON.stringify({
-    mes: payload.periodLabel,
+    mesActivo: payload.periodLabel,
     monedas: payload.currencies.slice(0, 3),
-    metas: payload.goals.slice(0, 10),
-    consulta: cleanQuestion || 'Dame un diagnóstico práctico de mi mes y cómo repartir mi ahorro entre mis metas.',
+    metasYFrasquitos: payload.goals.slice(0, 12),
+    facturacionYMonotributo: payload.invoicing || null,
+    historialReciente: cleanHistory,
+    consultaActual:
+      cleanQuestion ||
+      'Dame un diagnóstico contable y financiero de mi mes, cómo vengo con mi Monotributo Categoría A y cuánto puedo poner en cada meta o frasquito.',
   });
 
   try {

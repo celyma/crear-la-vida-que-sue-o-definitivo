@@ -28,8 +28,10 @@ export default async function handler(req: Request, res: Response) {
   const result = await generateMonthlyAssistantAdvice({
     periodLabel: body.periodLabel,
     question: typeof body.question === 'string' ? body.question : '',
+    history: Array.isArray(body.history) ? body.history : undefined,
     currencies: body.currencies,
     goals: body.goals,
+    invoicing: body.invoicing,
   });
 
   if (result.ok === false) {

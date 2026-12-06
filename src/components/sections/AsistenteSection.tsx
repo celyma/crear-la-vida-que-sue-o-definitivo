@@ -19,11 +19,13 @@ import {
   sumMoney,
 } from '../../lib/currency.ts';
 import {
+  buildGoalDescription,
   CURRENCIES,
   EXPENSE_CATEGORIES,
   GOAL_ILLUSTRATION_OPTIONS,
   ILLUSTRATIONS,
   INCOME_CATEGORY_ICONS,
+  parseGoalMeta,
   type CurrencyCode,
   type Goal,
   type GoalContribution,
@@ -54,6 +56,8 @@ interface AssistantRequestSummary {
     targetAmount: number;
     remaining: number;
     status: string;
+    isMercadoPago?: boolean;
+    isFlexibleTarget?: boolean;
   }[];
 }
 
@@ -243,8 +247,11 @@ export function AsistenteSection({
   const [newGoalOpen, setNewGoalOpen] = useState(false);
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
+  const [newGoalSaved, setNewGoalSaved] = useState('0');
   const [newGoalCurrency, setNewGoalCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
   const [newGoalIllustration, setNewGoalIllustration] = useState<GoalIllustrationKey>('autoregalo');
+  const [newGoalIsMP, setNewGoalIsMP] = useState(false);
+  const [newGoalFlexible, setNewGoalFlexible] = useState(false);
 
   // Step 4: Conversational AI advisor
   const [aiQuestion, setAiQuestion] = useState('');
@@ -391,8 +398,13 @@ export function AsistenteSection({
       if (matchingGoals.length === 0 || s.availableToAllocate <= 0) continue;
       const evenShare = roundMoney(s.availableToAllocate / matchingGoals.length);
       for (const g of matchingGoals) {
-        const remainingNeed = Math.max(0, roundMoney(g.targetAmount - g.savedAmount));
-        map[g.id] = Math.min(remainingNeed, evenShare);
+        const meta = parseGoalMeta(g.description);
+        if (meta.isFlexibleTarget) {
+          map[g.id] = evenShare;
+        } else {
+          const remainingNeed = Math.max(0, roundMoney(g.targetAmount - g.savedAmount));
+          map[g.id] = Math.min(remainingNeed, evenShare);
+        }
       }
     }
     return map;
@@ -447,15 +459,17 @@ export function AsistenteSection({
         )} (${activeSummary.savingsPct}%). Te quedan ${formatMoney(
           activeSummary.availableToAllocate,
           activeSummary.currency
-        )} para repartir entre tus metas:`;
+        )} para poner en tus metas y frasquitos:`;
       }
-      return `En ${activeSummary.currency} tus gastos igualan o superan tus ingresos este mes. Mirá abajo cuánto te falta en cada meta o sumá una nueva.`;
+      return `En ${activeSummary.currency} tus gastos igualan o superan tus ingresos este mes. Mirá abajo cuánto tenés hoy en cada meta o frasquito.`;
     }
 
     // Step 4
     const totalRemainingInCurrency = sumMoney(
       activeGoals
-        .filter((g) => g.currency === activeSummary.currency)
+        .filter(
+          (g) => g.currency === activeSummary.currency && !parseGoalMeta(g.description).isFlexibleTarget
+        )
         .map((g) => Math.max(0, roundMoney(g.targetAmount - g.savedAmount)))
     );
     return `Balance de ${periodName} (${activeSummary.currency}): ganaste +${formatMoney(
@@ -469,7 +483,7 @@ export function AsistenteSection({
       activeSummary.currency
     )}.${
       totalRemainingInCurrency > 0
-        ? ` Te faltan ${formatMoney(totalRemainingInCurrency, activeSummary.currency)} entre tus metas activas.`
+        ? ` Te faltan ${formatMoney(totalRemainingInCurrency, activeSummary.currency)} en tus metas con objetivo fijo.`
         : ''
     }`;
   }, [selectedPeriod, activeSummary, activeGoals, step, isMonthEnd]);
@@ -558,26 +572,59 @@ export function AsistenteSection({
 
   const handleCreateOccasionalGoal = async (e: React.FormEvent) => {
     e.preventDefault();
-    const target = Number(newGoalTarget.replace(',', '.'));
-    if (!newGoalName.trim() || !Number.isFinite(target) || target <= 0) {
-      pushChat('assistant', 'Completa el nombre y monto objetivo de tu nueva meta.');
+    const savedAmt = Number((newGoalSaved || '0').replace(',', '.'));
+    if (!newGoalName.trim()) {
+      pushChat('assistant', 'Escribí un nombre para tu meta o frasquito.');
       return;
     }
+    if (!Number.isFinite(savedAmt) || savedAmt < 0) {
+      pushChat('assistant', 'El saldo inicial de hoy debe ser cero o mayor.');
+      return;
+    }
+
+    const rawTarget = Number(newGoalTarget.replace(',', '.'));
+    let target = rawTarget;
+    if (newGoalFlexible && (!newGoalTarget.trim() || !Number.isFinite(rawTarget) || rawTarget <= 0)) {
+      const baseFloor = newGoalCurrency === 'ARS' ? 100000 : 500;
+      target = Math.max(baseFloor, savedAmt > 0 ? roundMoney(savedAmt * 2) : baseFloor);
+    }
+
+    if (!Number.isFinite(target) || target <= 0) {
+      pushChat('assistant', 'Ingresá un monto objetivo o activá ahorro libre sin tope.');
+      return;
+    }
+
     try {
       await onCreateGoal({
         name: newGoalName.trim(),
-        description: 'Meta ocasional agregada desde el asistente',
-        targetAmount: target,
-        savedAmount: 0,
+        description: buildGoalDescription(
+          newGoalIsMP
+            ? 'Frasco de ahorro en Mercado Pago'
+            : 'Meta ocasional agregada desde el asistente',
+          { isMercadoPago: newGoalIsMP, isFlexibleTarget: newGoalFlexible }
+        ),
+        targetAmount: roundMoney(target),
+        savedAmount: roundMoney(savedAmt),
         currency: newGoalCurrency,
         targetDate: '',
         illustration: newGoalIllustration,
       });
       setFocusedCurrency(newGoalCurrency);
-      pushChat('user', `Nueva meta "${newGoalName.trim()}"`);
-      pushChat('assistant', `¡Meta "${newGoalName.trim()}" lista! Ya aparece en tu reparto.`);
+      pushChat(
+        'user',
+        `${newGoalIsMP ? 'Nuevo frasquito' : 'Nueva meta'} "${newGoalName.trim()}"`
+      );
+      pushChat(
+        'assistant',
+        savedAmt > 0
+          ? `¡Listo! Guardé "${newGoalName.trim()}" con ${formatMoney(savedAmt, newGoalCurrency)} acumulados hasta hoy.`
+          : `¡"${newGoalName.trim()}" listo! Ya te digo cuánto podés poner este mes.`
+      );
       setNewGoalName('');
       setNewGoalTarget('');
+      setNewGoalSaved('0');
+      setNewGoalIsMP(false);
+      setNewGoalFlexible(false);
       setNewGoalOpen(false);
     } catch (err) {
       pushChat('assistant', err instanceof Error ? err.message : 'No pude crear la meta.');
@@ -668,14 +715,21 @@ export function AsistenteSection({
           incomeByCategory: s.incomeByCategory,
           expenseByCategory: s.expenseByCategory,
         })),
-        goals: goals.map((g) => ({
-          name: g.name,
-          currency: g.currency,
-          savedAmount: g.savedAmount,
-          targetAmount: g.targetAmount,
-          remaining: Math.max(0, roundMoney(g.targetAmount - g.savedAmount)),
-          status: g.status,
-        })),
+        goals: goals.map((g) => {
+          const meta = parseGoalMeta(g.description);
+          return {
+            name: g.name,
+            currency: g.currency,
+            savedAmount: g.savedAmount,
+            targetAmount: g.targetAmount,
+            remaining: meta.isFlexibleTarget
+              ? 0
+              : Math.max(0, roundMoney(g.targetAmount - g.savedAmount)),
+            status: g.status,
+            isMercadoPago: meta.isMercadoPago,
+            isFlexibleTarget: meta.isFlexibleTarget,
+          };
+        }),
       });
       setAiReply(reply);
       if (typeof presetOrEvent !== 'string') {
@@ -1033,6 +1087,29 @@ export function AsistenteSection({
                   <button
                     type="button"
                     onClick={() => {
+                      setNewGoalName('Frasco Mercado Pago');
+                      setNewGoalTarget('');
+                      setNewGoalSaved('');
+                      setNewGoalIsMP(true);
+                      setNewGoalFlexible(true);
+                      setNewGoalIllustration('metas');
+                      setNewGoalCurrency(activeSummary?.currency || settings.defaultCurrency);
+                      setNewGoalOpen(true);
+                    }}
+                    className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-0.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Frasco Mercado Pago</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewGoalName('');
+                      setNewGoalTarget('');
+                      setNewGoalSaved('0');
+                      setNewGoalIsMP(false);
+                      setNewGoalFlexible(false);
+                      setNewGoalIllustration('autoregalo');
                       setNewGoalCurrency(activeSummary?.currency || settings.defaultCurrency);
                       setNewGoalOpen(true);
                     }}
@@ -1058,16 +1135,17 @@ export function AsistenteSection({
               {activeGoals.length === 0 ? (
                 <div className="my-auto text-center space-y-2 p-3">
                   <p className="font-display font-bold text-sm text-[#4A2E1B]">
-                    Creá tus metas principales con 1 toque arriba
+                    Creá tus metas o frasquitos con 1 toque arriba
                   </p>
                   <p className="text-xs text-[#7B583E]">
-                    Viajar, Jubilarme, Mudarme sola o agregá cualquier meta ocasional.
+                    Viajar, Jubilarme, Mudarme sola, frascos de Mercado Pago o metas ocasionales.
                   </p>
                 </div>
               ) : (
                 <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 content-start overflow-hidden">
                     {pagedGoals.map((goal) => {
+                      const meta = parseGoalMeta(goal.description);
                       const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.savedAmount));
                       const pct =
                         goal.targetAmount > 0
@@ -1079,11 +1157,7 @@ export function AsistenteSection({
                       const matchingCurrencySummary = currencySummaries.find(
                         (s) => s.currency === goal.currency
                       );
-                      const monthlyPace = matchingCurrencySummary?.savingsCapacity || 0;
-                      const estMonths =
-                        monthlyPace > 0 && remaining > 0
-                          ? Math.ceil(remaining / Math.max(1, suggested || monthlyPace))
-                          : null;
+                      const hasMarginThisMonth = (matchingCurrencySummary?.availableToAllocate || 0) > 0;
 
                       return (
                         <div
@@ -1098,24 +1172,49 @@ export function AsistenteSection({
                                 className="w-8 h-8 shrink-0"
                               />
                               <div className="min-w-0">
-                                <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                                  {goal.name}
-                                </p>
+                                <div className="flex items-center gap-1 min-w-0">
+                                  <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                                    {goal.name}
+                                  </p>
+                                  {meta.isMercadoPago && (
+                                    <span className="rounded-full border border-[#3C6E29]/30 bg-[#E8F2DF] px-1.5 py-0 text-[9px] font-bold text-[#3C6E29] shrink-0">
+                                      MP
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-[10px] font-numeric text-[#7B583E] truncate">
-                                  Te falta:{' '}
+                                  Hoy:{' '}
                                   <strong className="text-[#4A2E1B]">
-                                    {formatMoney(remaining, goal.currency)}
+                                    {formatMoney(goal.savedAmount, goal.currency)}
                                   </strong>
-                                  {estMonths ? ` · ~${estMonths} mes(es)` : ''}
+                                  {meta.isFlexibleTarget
+                                    ? ' · Libre'
+                                    : ` · Falta ${formatMoney(remaining, goal.currency)}`}
                                 </p>
                               </div>
                             </div>
-                            <span className="font-numeric font-bold text-xs text-[#4A2E1B] shrink-0">
-                              {Math.round(pct)}%
+                            <span className="font-numeric font-bold text-[11px] text-[#4A2E1B] shrink-0">
+                              {meta.isFlexibleTarget ? 'Libre' : `${Math.round(pct)}%`}
                             </span>
                           </div>
 
-                          <IllustratedProgressBar percent={pct} variant="goal" heightClass="h-3.5" />
+                          <IllustratedProgressBar
+                            percent={meta.isFlexibleTarget ? Math.max(18, pct) : pct}
+                            variant="goal"
+                            heightClass="h-3.5"
+                          />
+
+                          <p
+                            className={`text-[10px] font-numeric font-bold truncate ${
+                              suggested > 0 && hasMarginThisMonth
+                                ? 'text-[#3C6E29]'
+                                : 'text-[#B85B14]'
+                            }`}
+                          >
+                            {suggested > 0 && hasMarginThisMonth
+                              ? `Podés poner este mes: ~${formatMoney(suggested, goal.currency)}`
+                              : 'Mes ajustado: sin margen libre'}
+                          </p>
 
                           <div className="flex items-center gap-1.5 pt-0.5">
                             <input
@@ -1342,7 +1441,7 @@ export function AsistenteSection({
         </div>
       </div>
 
-      {/* Inline Occasional Goal Creator Modal */}
+      {/* Inline Occasional Goal / Mercado Pago Jar Creator Modal */}
       {newGoalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
@@ -1355,7 +1454,7 @@ export function AsistenteSection({
           <div className="doodle-card max-w-md w-full p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-[#4A2E1B]">
-                Agregar meta ocasional
+                {newGoalIsMP ? 'Nuevo frasquito Mercado Pago' : 'Agregar meta o frasquito'}
               </h3>
               <button
                 type="button"
@@ -1374,38 +1473,81 @@ export function AsistenteSection({
                 maxLength={100}
                 value={newGoalName}
                 onChange={(e) => setNewGoalName(e.target.value)}
-                placeholder="Ej. Autoregalo, Cumpleaños, Curso nuevo"
+                placeholder="Ej. Frasco Mercado Pago, Autoregalo, Curso"
                 aria-label="Nombre de la meta"
                 className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm"
               />
+
+              <div className="flex flex-wrap gap-2">
+                <label className="flex-1 min-w-[165px] flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newGoalIsMP}
+                    onChange={(e) => setNewGoalIsMP(e.target.checked)}
+                    className="accent-[#3C6E29]"
+                  />
+                  <span>Es frasco de Mercado Pago</span>
+                </label>
+                <label className="flex-1 min-w-[165px] flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newGoalFlexible}
+                    onChange={(e) => setNewGoalFlexible(e.target.checked)}
+                    className="accent-[#3C6E29]"
+                  />
+                  <span>Ahorro libre (sin tope)</span>
+                </label>
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={newGoalTarget}
-                  onChange={(e) => setNewGoalTarget(e.target.value)}
-                  placeholder="Monto objetivo"
-                  aria-label="Monto objetivo"
-                  className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-sm font-numeric font-bold"
-                />
-                <div className="grid grid-cols-3 gap-1">
-                  {CURRENCIES.map((c) => (
-                    <button
-                      key={c.code}
-                      type="button"
-                      onClick={() => setNewGoalCurrency(c.code)}
-                      className={`rounded-2xl border-2 text-xs font-display font-bold cursor-pointer ${
-                        newGoalCurrency === c.code
-                          ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
-                          : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E]'
-                      }`}
-                    >
-                      {c.code}
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-[10.5px] font-bold text-[#7B583E] mb-0.5">
+                    ¿Cuánto tenés hasta hoy?
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={newGoalSaved}
+                    onChange={(e) => setNewGoalSaved(e.target.value)}
+                    placeholder="0"
+                    aria-label="¿Cuánto tenés hasta hoy?"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric font-bold"
+                  />
                 </div>
+                <div>
+                  <label className="block text-[10.5px] font-bold text-[#7B583E] mb-0.5">
+                    {newGoalFlexible ? 'Objetivo (opcional)' : 'Monto objetivo'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required={!newGoalFlexible}
+                    value={newGoalTarget}
+                    onChange={(e) => setNewGoalTarget(e.target.value)}
+                    placeholder={newGoalFlexible ? 'Sin tope' : 'Meta final'}
+                    aria-label="Monto objetivo"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {CURRENCIES.map((c) => (
+                  <button
+                    key={c.code}
+                    type="button"
+                    onClick={() => setNewGoalCurrency(c.code)}
+                    className={`rounded-2xl border-2 py-1 text-xs font-display font-bold cursor-pointer ${
+                      newGoalCurrency === c.code
+                        ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                        : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E]'
+                    }`}
+                  >
+                    {c.code}
+                  </button>
+                ))}
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -1439,7 +1581,7 @@ export function AsistenteSection({
                   disabled={busy}
                   className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {busy ? 'Creando...' : 'Crear meta'}
+                  {busy ? 'Guardando...' : newGoalIsMP ? 'Guardar frasquito' : 'Crear meta'}
                 </button>
               </div>
             </form>

@@ -46,6 +46,10 @@ service cloud.firestore {
       return p is string && p.size() == 7 && p.matches('^\\d{4}-\\d{2}$');
     }
 
+    function isValidYearStr(y) {
+      return y is string && y.size() == 4 && y.matches('^\\d{4}$');
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
@@ -137,6 +141,28 @@ service cloud.firestore {
         && isValidDateStr(data.date)
         && data.note is string && data.note.size() <= 200
         && data.createdAt is timestamp;
+    }
+
+    function isValidInvoice(data, userId) {
+      return data.keys().hasAll(['ownerId', 'activity', 'pilatesMode', 'studioOrClient', 'voucherType', 'invoiceNumber', 'amount', 'currency', 'date', 'period', 'year', 'description', 'fileName', 'fileMimeType', 'fileSize', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'activity', 'pilatesMode', 'studioOrClient', 'voucherType', 'invoiceNumber', 'amount', 'currency', 'date', 'period', 'year', 'description', 'fileName', 'fileMimeType', 'fileSize', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.activity is string && data.activity.size() >= 1 && data.activity.size() <= 50
+        && data.pilatesMode is string && data.pilatesMode in ['studio', 'freelance', 'none']
+        && data.studioOrClient is string && data.studioOrClient.size() <= 80
+        && data.voucherType is string && data.voucherType in ['Factura C', 'Factura B', 'Factura A', 'Factura E', 'Recibo', 'Otro']
+        && data.invoiceNumber is string && data.invoiceNumber.size() <= 40
+        && data.amount is number && data.amount > 0 && data.amount <= 999999999999
+        && isValidCurrency(data.currency)
+        && isValidDateStr(data.date)
+        && isValidPeriodStr(data.period)
+        && isValidYearStr(data.year)
+        && data.description is string && data.description.size() <= 200
+        && data.fileName is string && data.fileName.size() <= 140
+        && data.fileMimeType is string && data.fileMimeType.size() <= 80
+        && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 52428800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     match /users/{userId} {
@@ -291,6 +317,32 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/users/$(userId)/goals/$(incoming().goalId));
         allow update: if false;
         allow delete: if false;
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(userId) && isValidId(invoiceId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(invoiceId)
+          && isAuthorizedOwner(userId)
+          && isValidInvoice(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(invoiceId)
+          && isAuthorizedOwner(userId)
+          && isValidInvoice(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['activity', 'pilatesMode', 'studioOrClient', 'voucherType', 'invoiceNumber', 'amount', 'currency', 'date', 'period', 'year', 'description', 'fileName', 'fileMimeType', 'fileSize', 'updatedAt'])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(invoiceId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
       }
     }
   }
