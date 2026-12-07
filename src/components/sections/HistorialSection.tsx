@@ -47,7 +47,8 @@ function getEventsPageSize(showFilters: boolean): number {
   const h = window.innerHeight;
   const w = window.innerWidth;
   if (w < 640) {
-    if (h < 700) return showFilters ? 2 : 3;
+    if (h < 680) return showFilters ? 1 : 2;
+    if (h < 760) return showFilters ? 2 : 3;
     return showFilters ? 3 : 4;
   }
   if (h < 760) return showFilters ? 4 : 5;
@@ -56,7 +57,10 @@ function getEventsPageSize(showFilters: boolean): number {
 
 function getPeriodsPageSize(): number {
   if (typeof window === 'undefined') return 2;
-  return window.innerHeight < 760 ? 2 : 3;
+  const h = window.innerHeight;
+  const w = window.innerWidth;
+  if (w < 640 && h < 740) return 1;
+  return h < 760 ? 2 : 3;
 }
 
 export function HistorialSection({
@@ -273,30 +277,30 @@ export function HistorialSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header */}
-      <div className="shrink-0 flex items-center gap-2.5">
-        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+      <div className="shrink-0 flex items-center gap-2">
+        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
         <div className="min-w-0">
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
             Historial
           </h1>
-          <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+          <p className="hidden sm:block text-xs text-[#7B583E] truncate">
             Archivo cronológico de ingresos, gastos, balances y metas
           </p>
         </div>
       </div>
 
       {/* Compact Native Filter Bar */}
-      <div className="shrink-0 doodle-card p-2.5 space-y-2">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+      <div className="shrink-0 doodle-card p-2 sm:p-2.5 space-y-1.5 sm:space-y-2">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
           <select
             aria-label="Filtrar por tipo de registro"
             value={kindFilter}
             onChange={(e) => setKindFilter(e.target.value as HistoryEventType)}
-            className="flex-1 min-w-[130px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1 text-xs font-semibold"
+            className="flex-1 min-w-[96px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-[11px] sm:text-xs font-semibold"
           >
-            <option value="all">Toda la actividad</option>
+            <option value="all">Todo</option>
             <option value="income">Ingresos</option>
             <option value="expense">Gastos</option>
             <option value="contribution">Aportes a metas</option>
@@ -307,9 +311,9 @@ export function HistorialSection({
             aria-label="Filtrar por mes"
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="flex-1 min-w-[130px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1 text-xs font-semibold"
+            className="flex-1 min-w-[96px] rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-[11px] sm:text-xs font-semibold"
           >
-            <option value="ALL">Todos los meses</option>
+            <option value="ALL">Meses</option>
             {availableMonths.map((m) => (
               <option key={m} value={m}>
                 {getMonthLabelEs(m)}
@@ -320,7 +324,7 @@ export function HistorialSection({
           <button
             type="button"
             onClick={() => setShowFilters((v) => !v)}
-            className={`doodle-pill-btn px-2.5 py-1 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer ${
+            className={`doodle-pill-btn px-2.5 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 ${
               showFilters ||
               categoryFilter !== 'ALL' ||
               yearFilter !== 'ALL' ||
@@ -456,16 +460,16 @@ export function HistorialSection({
             aria-labelledby="hist-balances-heading"
             className={`${
               mobileView === 'balances' ? 'flex' : 'hidden lg:flex'
-            } lg:col-span-5 doodle-card p-3.5 flex-col justify-between space-y-2 min-h-0 overflow-hidden`}
+            } lg:col-span-5 doodle-card p-2.5 sm:p-3.5 flex-col justify-between space-y-2 min-h-0 overflow-hidden`}
           >
             <h2 id="hist-balances-heading" className="shrink-0 font-display text-sm sm:text-base font-bold text-[#4A2E1B]">
               Balances y presupuestos
             </h2>
-            <div className="space-y-2 flex-1 min-h-0 overflow-hidden">
+            <div className="space-y-1.5 sm:space-y-2 flex-1 min-h-0 overflow-hidden">
               {pagedPeriods.map((p) => (
                 <div
                   key={p.period}
-                  className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2.5 space-y-1.5"
+                  className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2 sm:p-2.5 space-y-1"
                 >
                   <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B]">
                     {getMonthLabelEs(p.period)}
@@ -474,7 +478,7 @@ export function HistorialSection({
                     {p.currencies.slice(0, 2).map((c) => (
                       <div
                         key={c.currency}
-                        className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] p-2 text-[11px] space-y-0.5"
+                        className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] p-1.5 sm:p-2 text-[11px] space-y-0.5"
                       >
                         <div className="flex justify-between font-bold">
                           <span>{c.currency}</span>
@@ -552,34 +556,34 @@ export function HistorialSection({
               aria-labelledby="hist-log-heading"
               className="flex-1 min-h-0 doodle-card flex flex-col justify-between overflow-hidden"
             >
-              <div className="shrink-0 px-3.5 py-2 border-b-2 border-[#4A2E1B]/15 bg-[#FCE79C]/40 flex items-center justify-between">
-                <h2 id="hist-log-heading" className="font-display font-bold text-sm sm:text-base text-[#4A2E1B]">
+              <div className="shrink-0 px-2.5 sm:px-3.5 py-1.5 sm:py-2 border-b-2 border-[#4A2E1B]/15 bg-[#FCE79C]/40 flex items-center justify-between">
+                <h2 id="hist-log-heading" className="font-display font-bold text-xs sm:text-base text-[#4A2E1B]">
                   Registro cronológico ({filteredEvents.length})
                 </h2>
-                <span className="text-[11px] text-[#7B583E]">Solo lectura</span>
+                <span className="text-[10.5px] sm:text-[11px] text-[#7B583E]">Solo lectura</span>
               </div>
               <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-hidden">
                 {pagedEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="px-3.5 py-2 flex items-center justify-between gap-2.5"
+                    className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex items-center justify-between gap-2"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       {Object.values(INCOME_CATEGORY_ICONS).includes(ev.iconSrc) ? (
                         <img
                           src={ev.iconSrc}
                           alt=""
-                          className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] object-cover shrink-0"
+                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
                           draggable={false}
                         />
                       ) : (
-                        <IllustrationImg src={ev.iconSrc} alt="" className="w-9 h-9 shrink-0" />
+                        <IllustrationImg src={ev.iconSrc} alt="" className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
                       )}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                           {ev.title}
                         </p>
-                        <p className="text-[11px] text-[#7B583E] truncate">
+                        <p className="text-[10.5px] sm:text-[11px] text-[#7B583E] truncate">
                           {ev.date} · {ev.subtitle}
                         </p>
                       </div>

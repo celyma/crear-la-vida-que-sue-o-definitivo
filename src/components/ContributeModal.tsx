@@ -79,13 +79,13 @@ export function ContributeModal({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="doodle-card w-full sm:max-w-md rounded-b-none sm:rounded-[26px] p-5 sm:p-6 space-y-4">
-        <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-1 sm:hidden" aria-hidden="true" />
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <IllustrationImg src={ILLUSTRATIONS.agregarAhorro} alt="" className="w-14 h-14 shrink-0" />
+      <div className="doodle-card w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-4 sm:p-6 space-y-2.5 sm:space-y-4">
+        <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-0.5 sm:hidden" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <IllustrationImg src={ILLUSTRATIONS.agregarAhorro} alt="" className="w-11 h-11 sm:w-14 sm:h-14 shrink-0" />
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold text-[#4A2E1B]">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
                 Registrar aporte
               </h2>
               <p className="text-xs text-[#7B583E] truncate">

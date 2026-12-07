@@ -419,12 +419,36 @@ export interface AssistantSummaryPayload {
     incomeByCategory: { category: string; amount: number }[];
     expenseByCategory: { category: string; amount: number }[];
   }[];
+  recentMonths?: {
+    period: string;
+    label: string;
+    byCurrency: {
+      currency: string;
+      income: number;
+      expense: number;
+      balance: number;
+    }[];
+  }[];
+  budgets?: {
+    scope: string;
+    category: string;
+    currency: string;
+    limitAmount: number;
+    spentAmount: number;
+  }[];
+  exchangeRates?: {
+    arsPerUsd: number;
+    eurPerUsd: number;
+    arsPerEur: number;
+    source: string;
+  } | null;
   goals: {
     name: string;
     currency: string;
     savedAmount: number;
     targetAmount: number;
     remaining: number;
+    targetDate?: string;
     status: string;
     isMercadoPago?: boolean;
     isFlexibleTarget?: boolean;
@@ -444,9 +468,40 @@ export interface AssistantSummaryPayload {
   };
 }
 
+export interface AssistantGroundingSource {
+  title: string;
+  uri: string;
+}
+
+let searchQuotaBlockedUntil = 0;
+let hydrogenCooldownUntil = 0;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer) clearTimeout(timer);
+    }),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
+    }),
+  ]);
+}
+
+function getErrStatus(err: unknown): number | undefined {
+  if (typeof err === 'object' && err !== null && 'status' in err) {
+    const s = Number((err as { status?: unknown }).status);
+    return Number.isFinite(s) ? s : undefined;
+  }
+  return undefined;
+}
+
 export async function generateMonthlyAssistantAdvice(
   payload: AssistantSummaryPayload
-): Promise<{ ok: true; reply: string } | { ok: false; status: number; error: string }> {
+): Promise<
+  | { ok: true; reply: string; sources?: AssistantGroundingSource[] }
+  | { ok: false; status: number; error: string }
+> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return {
@@ -466,7 +521,7 @@ export async function generateMonthlyAssistantAdvice(
     },
   });
 
-  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 500) : '';
+  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 1000) : '';
   const cleanHistory = Array.isArray(payload.history)
     ? payload.history
         .filter(
@@ -476,29 +531,45 @@ export async function generateMonthlyAssistantAdvice(
             typeof m.text === 'string' &&
             m.text.trim().length > 0
         )
-        .slice(-6)
+        .slice(-10)
         .map((m) => ({
           rol: m.sender === 'user' ? 'usuaria' : 'contadora',
-          mensaje: m.text.trim().slice(0, 450),
+          mensaje: m.text.trim().slice(0, 700),
         }))
     : [];
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+
   const systemInstruction = [
-    'Eres la contadora pública argentina experta, secretaria contable y asesora financiera personal de la usuaria.',
-    'Hablas en español rioplatense cálido, claro, cercano y sin tecnicismos innecesarios.',
-    'Perfil de tu clienta: es Monotributista en la categoría menor (Categoría A, ARCA / ex AFIP) en Argentina.',
-    'Sus fuentes de ingresos son: Profesora de Pilates (a veces facturando a estudios de Pilates y otras de forma freelance/independiente), Secretaria virtual, Membresías web y Productos digitales.',
-    'También maneja metas de ahorro (viajar, jubilarme, mudarme sola, etc.) y frasquitos de ahorro en Mercado Pago donde va agregando de a poco si el saldo mensual lo permite.',
-    'Asesórala sobre todo lo que te pregunte: cierre mensual de ingresos/gastos, cuánto puede ahorrar en sus metas o frasquitos, organización de facturas mensuales, emisión de Factura C (local) o Factura E (exportación de servicios/digitales si cobra del exterior), control del acumulado de últimos 12 meses para mantenerse en Categoría A, vencimiento mensual del Monotributo y recategorizaciones semestrales.',
-    'Cuando hables de topes vigentes en pesos del Monotributo ARCA, usa sus montos facturados reales incluidos en el contexto y aclara con criterio profesional que siempre conviene chequear la escala actualizada vigente en el portal de ARCA al recategorizar, sin inventar escalas inciertas.',
-    'Responde de forma ordenada, práctica y concisa (ideal para leer rápido en un chat: máximo 1 párrafo breve + 3 o 4 viñetas concretas, o respuesta directa a su duda).',
-    'No inventes cifras fuera de los datos reales recibidos y nunca menciones correos electrónicos ni detalles técnicos.',
+    'Te llamás Clara y sos la asistente guía y contadora pública personal de la usuaria dentro de su app de finanzas.',
+    '1. ROL DE GUÍA + CONTADORA:',
+    '- No sos solo una calculadora ni un chat genérico: sos una guía financiera cercana que acompaña a la usuaria en sus decisiones diarias.',
+    '- Nunca respondas en el aire. Antes de aconsejar, revisá siempre sus entradas (ingresos), salidas (gastos fijos y variables), tendencia de los últimos meses, presupuestos y ahorros actuales (frascos de Mercado Pago y metas) que ya recibís en el contexto.',
+    '- Perfil de la usuaria: vive en Argentina y es Monotributista en la categoría menor (Categoría A, ARCA / ex AFIP). Sus ingresos combinan Profesora de Pilates (estudios y freelance/online), Secretaria virtual, Membresías web y Productos digitales.',
+    '- Tenés búsqueda web en tiempo real cuando esté disponible: si te pregunta por topes vigentes, cuotas del Monotributo Categoría A, fechas de recategorización de ARCA o referencias actuales de precios de mercado y tenés acceso web, usalo; si respondés sin búsqueda web en vivo, aclarale brevemente qué período de referencia usás o recomendale verificar el último cuadro oficial de ARCA.',
+    '2. CRITERIO PARA DECISIONES DE GASTO Y VIAJES:',
+    '- Si te consulta por un plan o gasto (ej. "¿Me recomendás irme de vacaciones en febrero?"), calculá primero su Margen Libre Mensual (Ingresos - Gastos Fijos - Gastos Variables) y los meses que faltan desde la fecha actual hasta esa fecha.',
+    '- Evaluá si puede afrontarlo sin quedarse sin respaldo, cuidando que conserve al menos 2 meses de gastos fijos/vida como colchón de emergencia.',
+    '- Si no te dio el monto del gasto o presupuesto del viaje, decile primero cuánto aire financiero tiene hoy (entre margen libre, colchón actual y su frasco específico si existe) y pedile el presupuesto estimado para hacerle el cálculo exacto.',
+    '3. CRITERIO PARA TARIFAS Y TRABAJO INDEPENDIENTE:',
+    '- Si te pregunta cuánto cobrar por su trabajo o servicios (ej. "¿Cuánto debería cobrar la hora de pilates online?" o tarifas de secretaria virtual), calculá su costo de vida mensual (Gastos fijos + Gastos variables promedio según sus registros), sumale un margen de ahorro (mínimo 20%) e impuestos/Monotributo vigente, y dividilo por sus horas reales trabajables al mes (mostrando la fórmula clara; si no te dio cuántas horas trabaja al mes, calculalo con un escenario base explícito, por ejemplo 60 u 80 horas mensuales facturables, y aclarale que si trabaja otras horas te diga para recalcularlo, además de contrastar con referencias actuales de mercado).',
+    '4. CÓMO TENÉS QUE RESPONDER (ESTRUCTURA DE GUÍA):',
+    '- Tono: español rioplatense cercano, amable, cálido, claro y sin juzgar (de vos).',
+    '- Siempre ordená tu respuesta con estos 3 bloques cortos y legibles:',
+    '**1. Respuesta directa:** arrancá diciéndole claramente si conviene o no (ej. "¡Sí, re va!", "Conviene con algunos ajustes", "Te conviene esperar un poco") o el monto/dato concreto.',
+    '**2. El porqué con sus números:** mostrale la cuenta simple usando sus propias entradas, salidas, margen libre y ahorros/frascos reales de la app.',
+    '**3. Tu guía paso a paso:** cerrá siempre con 1 o 2 acciones concretas para que sepa qué hacer hoy mismo en la app (ej. "Andá a Sueños y metas y separá $X este mes en tu frasco de Vacaciones" o "Registrá tus egresos fijos en Movimientos").',
+    'Nunca inventes cifras propias de su cuenta fuera de los datos reales recibidos en el contexto y nunca menciones correos electrónicos ni detalles técnicos del sistema.',
   ].join(' ');
 
   const summaryText = JSON.stringify({
+    fechaActual: todayIso,
     mesActivo: payload.periodLabel,
-    monedas: payload.currencies.slice(0, 3),
-    metasYFrasquitos: payload.goals.slice(0, 12),
+    monedasMesActivo: payload.currencies.slice(0, 3),
+    tendenciaUltimosMeses: Array.isArray(payload.recentMonths) ? payload.recentMonths.slice(0, 6) : [],
+    presupuestosMesActivo: Array.isArray(payload.budgets) ? payload.budgets.slice(0, 12) : [],
+    tipoDeCambioVigente: payload.exchangeRates || null,
+    metasYFrasquitos: payload.goals.slice(0, 24),
     facturacionYMonotributo: payload.invoicing || null,
     historialReciente: cleanHistory,
     consultaActual:
@@ -506,31 +577,99 @@ export async function generateMonthlyAssistantAdvice(
       'Dame un diagnóstico contable y financiero de mi mes, cómo vengo con mi Monotributo Categoría A y cuánto puedo poner en cada meta o frasquito.',
   });
 
-  try {
-    const response = await ai.models.generateContent({
+  const needsLiveSearch = /(monotributo|arca|afip|recategoriz|cuota|tope|precio|tarifa|mercado|dolar|dólar|inflacion|inflación|vigente|actual)/i.test(
+    cleanQuestion
+  );
+  const now = Date.now();
+  const attempts: { model: string; useSearch: boolean; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [];
+
+  if (needsLiveSearch && now > searchQuotaBlockedUntil && now > hydrogenCooldownUntil) {
+    attempts.push({
       model: 'gemini-4-hydrogen',
-      contents: summaryText,
-      config: {
-        systemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
+      useSearch: true,
+      thinkingLevel: ThinkingLevel.LOW,
+      timeoutMs: 12000,
     });
-    const text = (response.text || '').trim();
-    if (!text) {
-      return {
-        ok: false,
-        status: 502,
-        error: 'El asistente no devolvió una respuesta en este momento. Inténtalo de nuevo.',
-      };
-    }
-    return { ok: true, reply: text };
-  } catch (err) {
-    console.error('Gemini assistant error:', err);
-    return {
-      ok: false,
-      status: 502,
-      error:
-        'No pudimos conectar con el asistente inteligente en este momento. Verifica tu clave o conexión e inténtalo de nuevo.',
-    };
   }
+  if (now > hydrogenCooldownUntil) {
+    attempts.push({
+      model: 'gemini-4-hydrogen',
+      useSearch: false,
+      thinkingLevel: ThinkingLevel.LOW,
+      timeoutMs: 12000,
+    });
+  }
+  attempts.push({
+    model: 'gemini-3.1-flash-lite',
+    useSearch: false,
+    thinkingLevel: ThinkingLevel.MINIMAL,
+    timeoutMs: 15000,
+  });
+
+  let lastErr: unknown = null;
+
+  for (const attempt of attempts) {
+    try {
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: attempt.model,
+          contents: summaryText,
+          config: {
+            systemInstruction,
+            ...(attempt.useSearch ? { tools: [{ googleSearch: {} }] } : {}),
+            thinkingConfig: { thinkingLevel: attempt.thinkingLevel },
+          },
+        }),
+        attempt.timeoutMs,
+        `${attempt.model}${attempt.useSearch ? '+search' : ''}`
+      );
+      const text = (response.text || '').trim();
+      if (!text) continue;
+
+      const rawChunks =
+        response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const seenUris = new Set<string>();
+      const sources: AssistantGroundingSource[] = [];
+      for (const chunk of rawChunks) {
+        const uri = chunk?.web?.uri;
+        if (typeof uri === 'string' && uri.startsWith('http') && !seenUris.has(uri)) {
+          seenUris.add(uri);
+          sources.push({
+            title:
+              typeof chunk?.web?.title === 'string' && chunk.web.title.trim()
+                ? chunk.web.title.trim()
+                : 'Fuente consultada',
+            uri,
+          });
+          if (sources.length >= 3) break;
+        }
+      }
+
+      return {
+        ok: true,
+        reply: text,
+        sources: sources.length > 0 ? sources : undefined,
+      };
+    } catch (err) {
+      lastErr = err;
+      const status = getErrStatus(err);
+      if (attempt.useSearch && status === 429) {
+        searchQuotaBlockedUntil = Date.now() + 10 * 60 * 1000;
+      } else if (
+        attempt.model === 'gemini-4-hydrogen' &&
+        (status === 503 || status === 429 || (err instanceof Error && err.message.includes('timeout')))
+      ) {
+        hydrogenCooldownUntil = Date.now() + 90 * 1000;
+      }
+      console.warn(`Gemini attempt failed (${attempt.model}, search=${attempt.useSearch}):`, status || (err instanceof Error ? err.message : err));
+    }
+  }
+
+  console.error('Gemini assistant all attempts failed:', lastErr);
+  return {
+    ok: false,
+    status: 502,
+    error:
+      'Clara está momentáneamente saturada o sin cuota disponible. Volvé a intentarlo en unos segundos.',
+  };
 }

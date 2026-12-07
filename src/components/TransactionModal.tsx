@@ -34,6 +34,9 @@ interface TransactionModalProps {
 }
 
 const QUICK_EXPENSE_CATS = [
+  'Papá',
+  'Monotributo',
+  'Wifi',
   'Supermercado',
   'Café y salidas',
   'Transporte',
@@ -154,33 +157,33 @@ export function TransactionModal({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="doodle-card w-full sm:max-w-lg max-h-[94dvh] overflow-hidden rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
-        <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-1 sm:hidden" aria-hidden="true" />
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+      <div className="doodle-card w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-3.5 sm:p-5 space-y-2 sm:space-y-3">
+        <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-0.5 sm:hidden" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             {hasCustomTransactionIcon(type, category) ? (
               <img
                 src={getTransactionIconSrc(type, category)}
                 alt=""
-                className="w-11 h-11 rounded-full border-2 border-[#4A2E1B] object-cover shrink-0"
+                className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
                 draggable={false}
               />
             ) : (
               <IllustrationImg
                 src={getTransactionIconSrc(type, category)}
                 alt=""
-                className="w-11 h-11"
+                className="w-9 h-9 sm:w-11 sm:h-11"
               />
             )}
-            <div>
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#4A2E1B]">
+            <div className="min-w-0">
+              <h2 className="font-display text-base sm:text-xl font-bold text-[#4A2E1B] truncate">
                 {editingTransaction
                   ? 'Editar movimiento'
                   : type === 'income'
                   ? 'Agregar ingreso'
                   : 'Agregar gasto'}
               </h2>
-              <p className="text-[11px] text-[#7B583E]">
+              <p className="text-[10.5px] sm:text-[11px] text-[#7B583E] truncate">
                 Se guarda en su moneda original ({currency})
               </p>
             </div>
@@ -189,48 +192,48 @@ export function TransactionModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar ventana"
-            className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6]">
+        <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-2 sm:space-y-2.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6]">
             <button
               type="button"
               onClick={() => handleTypeChange('expense')}
-              className={`py-2 px-3 rounded-full text-sm font-display font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              className={`py-1.5 sm:py-2 px-3 rounded-full text-xs sm:text-sm font-display font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 type === 'expense'
                   ? 'bg-[#F58E3C] text-white border-2 border-[#4A2E1B]'
                   : 'text-[#7B583E] border-2 border-transparent'
               }`}
             >
-              <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-6 h-6" />
+              <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
               Gasto
             </button>
             <button
               type="button"
               onClick={() => handleTypeChange('income')}
-              className={`py-2 px-3 rounded-full text-sm font-display font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              className={`py-1.5 sm:py-2 px-3 rounded-full text-xs sm:text-sm font-display font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 type === 'income'
                   ? 'bg-[#A5C48D] text-[#4A2E1B] border-2 border-[#4A2E1B]'
                   : 'text-[#7B583E] border-2 border-transparent'
               }`}
             >
-              <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-6 h-6" />
+              <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
               Ingreso
             </button>
           </div>
 
           {error && (
-            <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3.5 py-2 text-sm font-semibold text-[#4A2E1B]">
+            <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs sm:text-sm font-semibold text-[#4A2E1B]">
               {error}
             </div>
           )}
 
-          <div className="space-y-1">
-            <label className="block text-xs font-bold text-[#7B583E]" htmlFor="tx-desc">
+          <div className="space-y-0.5 sm:space-y-1">
+            <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-desc">
               ¿Qué fue? (Descripción)
             </label>
             <input
@@ -242,13 +245,13 @@ export function TransactionModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={type === 'income' ? 'Ej. Sueldo mensual o proyecto' : 'Ej. Despensa del súper'}
-              className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2.5 text-sm text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+              className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 sm:py-2.5 text-xs sm:text-sm text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#7B583E]" htmlFor="tx-amount">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
+            <div className="space-y-0.5 sm:space-y-1">
+              <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-amount">
                 Importe
               </label>
               <input
@@ -260,19 +263,19 @@ export function TransactionModal({
                 value={amountStr}
                 onChange={(e) => setAmountStr(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-base font-numeric font-bold text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+                className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 sm:py-2 text-sm sm:text-base font-numeric font-bold text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
               />
             </div>
 
-            <div className="space-y-1">
-              <span className="block text-xs font-bold text-[#7B583E]">Moneda (1 toque)</span>
+            <div className="space-y-0.5 sm:space-y-1">
+              <span className="block text-[11px] sm:text-xs font-bold text-[#7B583E]">Moneda (1 toque)</span>
               <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Moneda">
                 {CURRENCIES.map((c) => (
                   <button
                     key={c.code}
                     type="button"
                     onClick={() => setCurrency(c.code)}
-                    className={`py-2 rounded-2xl border-2 font-display font-bold text-xs sm:text-sm transition-colors cursor-pointer ${
+                    className={`py-1.5 sm:py-2 rounded-2xl border-2 font-display font-bold text-xs sm:text-sm transition-colors cursor-pointer ${
                       currency === c.code
                         ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
                         : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E] hover:border-[#4A2E1B]'
@@ -285,17 +288,17 @@ export function TransactionModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#7B583E]" htmlFor="tx-category">
+          <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <div className="space-y-0.5 sm:space-y-1">
+                <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-category">
                   Categoría
                 </label>
                 <select
                   id="tx-category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm font-semibold text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
                 >
                   {categories.map((cat) => (
                     <option key={cat} value={cat}>
@@ -305,8 +308,8 @@ export function TransactionModal({
                 </select>
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#7B583E]" htmlFor="tx-date">
+              <div className="space-y-0.5 sm:space-y-1">
+                <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-date">
                   Fecha
                 </label>
                 <input
@@ -315,19 +318,19 @@ export function TransactionModal({
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm font-numeric text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-numeric text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
                 />
               </div>
             </div>
 
             {/* 1-Tap Quick Categories */}
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
+            <div className="flex flex-wrap gap-1 pt-0.5">
               {quickCats.map((q) => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => setCategory(q)}
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full border text-[10.5px] sm:text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 ${
                     category === q
                       ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B] font-bold'
                       : 'bg-[#FBF5E6] border-[#4A2E1B]/25 text-[#7B583E] hover:border-[#4A2E1B]'
@@ -337,7 +340,7 @@ export function TransactionModal({
                     <img
                       src={INCOME_CATEGORY_ICONS[q]}
                       alt=""
-                      className="w-4 h-4 rounded-full object-cover shrink-0"
+                      className="w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-md object-contain p-0.5 bg-[#FAF4E4] shrink-0"
                       draggable={false}
                     />
                   )}
@@ -347,8 +350,8 @@ export function TransactionModal({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-xs font-bold text-[#7B583E]" htmlFor="tx-notes">
+          <div className="space-y-0.5 sm:space-y-1">
+            <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-notes">
               Notas opcionales
             </label>
             <input
@@ -358,22 +361,22 @@ export function TransactionModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Detalles adicionales (opcional)"
-              className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 py-2 text-sm text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+              className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 sm:py-2 text-xs sm:text-sm text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex items-center justify-end gap-2 sm:gap-3 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-5 py-2 text-sm font-semibold cursor-pointer"
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-6 py-2 text-sm font-display font-bold cursor-pointer disabled:opacity-50"
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 sm:px-6 py-1.5 sm:py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50"
             >
               {busy ? 'Guardando...' : editingTransaction ? 'Guardar cambios' : 'Guardar'}
             </button>

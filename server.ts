@@ -49,7 +49,7 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -142,13 +142,16 @@ async function startServer() {
       question: typeof body.question === 'string' ? body.question : '',
       history: Array.isArray(body.history) ? body.history : undefined,
       currencies: body.currencies,
+      recentMonths: Array.isArray(body.recentMonths) ? body.recentMonths : undefined,
+      budgets: Array.isArray(body.budgets) ? body.budgets : undefined,
+      exchangeRates: body.exchangeRates ?? null,
       goals: body.goals,
       invoicing: body.invoicing,
     });
     if (result.ok === false) {
       return res.status(result.status).json({ error: result.error });
     }
-    return res.json({ reply: result.reply });
+    return res.json({ reply: result.reply, sources: result.sources });
   });
 
   app.get('/api/export-project', requireOwnerAuth, async (_req: AuthenticatedRequest, res: Response) => {
@@ -199,6 +202,22 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Ruta de API no encontrada.' });
+  });
+
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status =
+      typeof err === 'object' && err !== null && 'status' in err
+        ? Number((err as { status?: unknown }).status) || 500
+        : 500;
+    const message =
+      status === 413
+        ? 'La consulta es demasiado extensa para procesarse junta.'
+        : err instanceof Error && err.message
+        ? err.message
+        : 'Error interno del servidor.';
+    if (!res.headersSent) {
+      res.status(status).json({ error: message });
+    }
   });
 
   if (process.env.NODE_ENV !== 'production') {

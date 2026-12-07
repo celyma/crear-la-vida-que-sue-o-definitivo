@@ -48,16 +48,30 @@
 /* Hand-drawn organic card border and warm elevation */
 .doodle-card {
   background-color: #fffdf7;
-  border: 2.5px solid #4a2e1b;
-  border-radius: 26px;
-  box-shadow: 0 5px 0 #eadcc0;
+  border: 2px solid #4a2e1b;
+  border-radius: 18px;
+  box-shadow: 0 3px 0 #eadcc0;
 }
 
 .doodle-card-orange {
   background-color: #f58e3c;
-  border: 2.5px solid #4a2e1b;
-  border-radius: 26px;
-  box-shadow: 0 5px 0 #d9782b;
+  border: 2px solid #4a2e1b;
+  border-radius: 18px;
+  box-shadow: 0 3px 0 #d9782b;
+}
+
+@media (min-width: 640px) {
+  .doodle-card {
+    border-width: 2.5px;
+    border-radius: 26px;
+    box-shadow: 0 5px 0 #eadcc0;
+  }
+
+  .doodle-card-orange {
+    border-width: 2.5px;
+    border-radius: 26px;
+    box-shadow: 0 5px 0 #d9782b;
+  }
 }
 
 .doodle-pill-btn {
@@ -71,7 +85,7 @@
 }
 
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -9,6 +9,7 @@ export interface NavItem {
   label: string;
   shortLabel: string;
   iconSrc: string;
+  isPhotoIcon?: boolean;
   group: 'main' | 'planning' | 'system';
 }
 
@@ -16,9 +17,10 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'inicio', label: 'Inicio', shortLabel: 'Inicio', iconSrc: ILLUSTRATIONS.inicio, group: 'main' },
   {
     id: 'asistente',
-    label: 'Asistente guía',
-    shortLabel: 'Asist.',
-    iconSrc: ILLUSTRATIONS.estrella,
+    label: 'Clara · Asistente',
+    shortLabel: 'Clara',
+    iconSrc: ILLUSTRATIONS.contadoraAvatar,
+    isPhotoIcon: true,
     group: 'main',
   },
   {
@@ -29,11 +31,19 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'main',
   },
   {
+    id: 'facturacion',
+    label: 'Facturación',
+    shortLabel: 'Facturas',
+    iconSrc: ILLUSTRATIONS.facturacion,
+    isPhotoIcon: true,
+    group: 'main',
+  },
+  {
     id: 'metas',
     label: 'Sueños y metas',
     shortLabel: 'Metas',
     iconSrc: ILLUSTRATIONS.metas,
-    group: 'main',
+    group: 'planning',
   },
   {
     id: 'presupuesto',
@@ -94,7 +104,7 @@ export function Navigation({
         type="button"
         onClick={() => onSelect(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-2xl text-left transition-all duration-150 active:scale-[0.98] cursor-pointer border-2 ${
+        className={`w-full flex items-center gap-3 px-2.5 py-1.5 rounded-2xl text-left transition-all duration-150 active:scale-[0.98] cursor-pointer border-2 ${
           active
             ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D] font-bold text-[#4A2E1B]'
             : isAssistant
@@ -102,34 +112,47 @@ export function Navigation({
             : 'bg-transparent border-transparent hover:bg-[#FBF5E6] hover:border-[#4A2E1B]/20 font-semibold text-[#4A2E1B]'
         }`}
       >
-        <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7 shrink-0" />
-        <span className="font-display text-[13px] lg:text-sm whitespace-nowrap truncate">
+        {item.isPhotoIcon ? (
+          <img
+            src={item.iconSrc}
+            alt=""
+            className="w-9 h-9 lg:w-10 lg:h-10 rounded-xl border border-[#4A2E1B]/45 object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
+            draggable={false}
+          />
+        ) : (
+          <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10 shrink-0" />
+        )}
+        <span className="font-display text-[13.5px] lg:text-sm whitespace-nowrap truncate">
           {item.label}
         </span>
       </button>
     );
   };
 
+  const mobileTabs = NAV_ITEMS.filter((i) =>
+    ['inicio', 'asistente', 'movimientos', 'facturacion', 'metas'].includes(i.id)
+  );
+
   return (
     <>
-      {/* Desktop & Tablet Native App Sidebar */}
+      {/* Desktop Native App Sidebar (PC & Landscape Large Tablets >= 1024px) */}
       <aside
         aria-label="Navegación principal"
-        className="hidden md:flex md:flex-col md:w-56 lg:w-64 shrink-0 h-full px-3 py-3 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
+        className="hidden lg:flex lg:flex-col lg:w-[272px] shrink-0 h-full px-3 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
       >
-        <div className="space-y-3 min-h-0">
+        <div className="space-y-2 min-h-0">
           {/* Native App Brand Header */}
           <div className="flex items-center gap-2.5 px-1">
             <IllustrationImg
               src={ILLUSTRATIONS.inicio}
               alt="Frasquito de ahorros"
-              className="w-11 h-11 lg:w-12 lg:h-12 shrink-0"
+              className="w-12 h-12 shrink-0"
             />
             <div className="min-w-0">
-              <p className="font-display font-bold text-xs lg:text-sm text-[#4A2E1B] leading-tight truncate">
+              <p className="font-display font-bold text-base text-[#4A2E1B] leading-tight truncate">
                 Creando la vida
               </p>
-              <p className="text-[10px] font-semibold text-[#7B583E] truncate">
+              <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
                 Espacio privado
               </p>
             </div>
@@ -140,23 +163,23 @@ export function Navigation({
             <button
               type="button"
               onClick={() => onQuickAddTransaction('income')}
-              className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2 py-1.5 flex items-center justify-center gap-1 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+              className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2 py-1.5 flex items-center justify-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
             >
-              <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-4 h-4" />
+              <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
               <span>+ Ingreso</span>
             </button>
             <button
               type="button"
               onClick={() => onQuickAddTransaction('expense')}
-              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2 py-1.5 flex items-center justify-center gap-1 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2 py-1.5 flex items-center justify-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
             >
-              <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-4 h-4" />
+              <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
               <span>+ Gasto</span>
             </button>
           </div>
 
           {/* Grouped Native Navigation */}
-          <nav className="space-y-2.5">
+          <nav className="space-y-1.5">
             <div className="space-y-0.5">
               <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
                 Principal
@@ -183,7 +206,7 @@ export function Navigation({
         {/* Docked Account & Sync Status Footer */}
         <div className="space-y-1.5 pt-2 border-t-2 border-[#4A2E1B]/10 shrink-0">
           <div
-            className={`px-2.5 py-1.5 rounded-2xl border flex items-center gap-2 text-[11px] font-semibold ${
+            className={`px-2.5 py-1 rounded-2xl border flex items-center gap-2 text-[11px] font-semibold ${
               !isOnline
                 ? 'bg-[#FCE79C]/60 border-[#4A2E1B]/30 text-[#4A2E1B]'
                 : syncError
@@ -244,13 +267,13 @@ export function Navigation({
         </div>
       </aside>
 
-      {/* Mobile Native Bottom Tab Bar (docked in flex column) */}
+      {/* Mobile & Tablet Spacious Bottom Tab Bar (5 Core Destinations + Full Hub in Inicio) */}
       <nav
-        aria-label="Navegación móvil"
-        className="md:hidden order-2 shrink-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t-2 border-[#4A2E1B] pb-safe shadow-[0_-4px_16px_rgba(74,46,27,0.08)]"
+        aria-label="Navegación móvil y tablet"
+        className="lg:hidden order-2 shrink-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t-2 border-[#4A2E1B] pb-safe shadow-[0_-4px_16px_rgba(74,46,27,0.08)]"
       >
-        <div className="grid grid-cols-7 items-center h-[58px] px-0.5 gap-0.5">
-          {NAV_ITEMS.map((item) => {
+        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[52px] sm:h-[58px] px-1 sm:px-1.5 gap-0.5 sm:gap-1">
+          {mobileTabs.map((item) => {
             const active = activeSection === item.id;
             const isAssistant = item.id === 'asistente';
             return (
@@ -259,7 +282,7 @@ export function Navigation({
                 type="button"
                 onClick={() => onSelect(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[48px] min-w-0 ${
+                className={`relative flex flex-col items-center justify-center py-0.5 sm:py-1 px-0.5 sm:px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] sm:min-h-[48px] min-w-0 ${
                   active
                     ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
                     : isAssistant
@@ -267,9 +290,18 @@ export function Navigation({
                     : 'bg-transparent border-2 border-transparent'
                 }`}
               >
-                <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6 shrink-0" />
+                {item.isPhotoIcon ? (
+                  <img
+                    src={item.iconSrc}
+                    alt=""
+                    className="w-5 h-5 sm:w-7 sm:h-7 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
+                    draggable={false}
+                  />
+                ) : (
+                  <IllustrationImg src={item.iconSrc} alt="" className="w-5 h-5 sm:w-7 sm:h-7 shrink-0" />
+                )}
                 <span
-                  className={`text-[9.5px] leading-tight mt-0.5 truncate max-w-full ${
+                  className={`text-[9.5px] sm:text-[11px] leading-tight mt-0.5 truncate max-w-full ${
                     active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
                   }`}
                 >

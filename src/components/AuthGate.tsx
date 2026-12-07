@@ -36,15 +36,41 @@ export function AuthGate({
   useEffect(() => {
     if (mode !== 'signin') return;
     let cancelled = false;
+
+    const hasOfflinePinCached = () => {
+      try {
+        return Boolean(
+          typeof window !== 'undefined' && window.localStorage.getItem('cely_offline_pin_v1')
+        );
+      } catch {
+        return false;
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setPinConfigured(hasOfflinePinCached());
+      return () => {
+        cancelled = true;
+      };
+    }
+
     fetch('/api/security/pin/status')
-      .then((r) => (r.ok ? r.json() : { configured: false }))
+      .then(async (r) => {
+        if (!r.ok) return { configured: hasOfflinePinCached() };
+        const txt = await r.text();
+        try {
+          return JSON.parse(txt) as { configured?: boolean };
+        } catch {
+          return { configured: hasOfflinePinCached() };
+        }
+      })
       .then((data: { configured?: boolean }) => {
         if (!cancelled) {
           setPinConfigured(Boolean(data.configured));
         }
       })
       .catch(() => {
-        if (!cancelled) setPinConfigured(false);
+        if (!cancelled) setPinConfigured(hasOfflinePinCached());
       });
     return () => {
       cancelled = true;
@@ -70,31 +96,31 @@ export function AuthGate({
   };
 
   return (
-    <div className="h-[100dvh] w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-3 sm:p-5">
+    <div className="h-[100dvh] w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-2.5 sm:p-5">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 bottom-0 h-36 bg-[#FCE79C]/55 rounded-t-[60%]"
       />
 
-      <div className="doodle-card relative z-10 max-w-md w-full p-5 sm:p-6 space-y-3.5 text-center">
-        <div className="flex items-center justify-center gap-3">
-          <SparkleAccent className="w-4 h-4" />
+      <div className="doodle-card relative z-10 max-w-md w-full max-h-[94dvh] overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-2.5 sm:space-y-3.5 text-center">
+        <div className="flex items-center justify-center gap-2.5 sm:gap-3">
+          <SparkleAccent className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           <IllustrationImg
             src={mode === 'pin' || tab === 'pin' ? ILLUSTRATIONS.configuracion : ILLUSTRATIONS.inicio}
             alt="Creando la vida que sueño"
-            className="w-20 h-20 sm:w-24 sm:h-24"
+            className="w-16 h-16 sm:w-24 sm:h-24"
           />
-          <SparkleAccent className="w-4 h-4" color="#F58E3C" />
+          <SparkleAccent className="w-3.5 h-3.5 sm:w-4 sm:h-4" color="#F58E3C" />
         </div>
 
-        <div className="space-y-1">
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] text-balance">
+        <div className="space-y-0.5 sm:space-y-1">
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] text-balance">
             Creando la vida que sueño
           </h1>
           <p className="text-xs sm:text-sm font-bold text-[#4A2E1B]">
             Esta web es privada.
           </p>
-          <p className="text-xs text-[#7B583E] leading-snug">
+          <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug">
             {mode === 'signin'
               ? 'Acceso exclusivo para la titular. Elige cómo deseas ingresar:'
               : 'Tu sesión está protegida. Ingresa tu PIN secreto para entrar.'}

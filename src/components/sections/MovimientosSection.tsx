@@ -27,7 +27,7 @@ function getMovementsPageSize(hasFilterPanel: boolean): number {
   const h = window.innerHeight;
   const w = window.innerWidth;
   if (w < 640) {
-    if (h < 700) return hasFilterPanel ? 2 : 3;
+    if (h < 740) return hasFilterPanel ? 2 : 3;
     return hasFilterPanel ? 3 : 4;
   }
   if (h < 760) return hasFilterPanel ? 4 : 5;
@@ -128,16 +128,16 @@ export function MovimientosSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.movimientos} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+        <div className="flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.movimientos} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
           <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Movimientos
             </h1>
-            <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
               Ingresos y gastos separados por moneda original
             </p>
           </div>
@@ -147,17 +147,17 @@ export function MovimientosSection({
           <button
             type="button"
             onClick={() => onOpenNew('income')}
-            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 sm:px-3 py-1 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
           >
-            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-6 h-6" />
+            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
             <span>+ Ingreso</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenNew('expense')}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
           >
-            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-6 h-6" />
+            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
             <span>+ Gasto</span>
           </button>
         </div>
@@ -326,15 +326,19 @@ export function MovimientosSection({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 overflow-hidden ${
-                      tx.type === 'income' ? 'bg-[#E8F2DF]' : 'bg-[#FCE79C]'
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
+                      hasCustomTransactionIcon(tx.type, tx.category)
+                        ? 'bg-[#FAF4E4]'
+                        : tx.type === 'income'
+                        ? 'bg-[#E8F2DF]'
+                        : 'bg-[#FCE79C]'
                     }`}
                   >
                     {hasCustomTransactionIcon(tx.type, tx.category) ? (
                       <img
                         src={getTransactionIconSrc(tx.type, tx.category)}
                         alt={`Ingreso ${tx.category}`}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain rounded-lg"
                         draggable={false}
                       />
                     ) : (
@@ -441,7 +445,7 @@ export function MovimientosSection({
                   <img
                     src={getTransactionIconSrc(detailTx.type, detailTx.category)}
                     alt=""
-                    className="w-11 h-11 rounded-full border-2 border-[#4A2E1B] object-cover shrink-0"
+                    className="w-11 h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
                     draggable={false}
                   />
                 ) : (

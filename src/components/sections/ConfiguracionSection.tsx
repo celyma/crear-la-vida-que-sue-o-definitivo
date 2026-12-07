@@ -115,15 +115,15 @@ export function ConfiguracionSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header */}
-      <div className="shrink-0 flex items-center gap-2.5">
-        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+      <div className="shrink-0 flex items-center gap-2">
+        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
         <div className="min-w-0">
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
             Configuración
           </h1>
-          <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+          <p className="hidden sm:block text-xs text-[#7B583E] truncate">
             Preferencias de moneda, cotizaciones oficiales y seguridad privada
           </p>
         </div>
@@ -157,22 +157,22 @@ export function ConfiguracionSection({
           onSubmit={(e) => void handlePrefsSubmit(e)}
           className={`${
             mobileTab === 'prefs' ? 'flex' : 'hidden lg:flex'
-          } lg:col-span-5 doodle-card p-3.5 sm:p-4 space-y-2.5 flex-col justify-between min-h-0 overflow-hidden`}
+          } lg:col-span-5 doodle-card p-2.5 sm:p-4 space-y-2 flex-col justify-between min-h-0 overflow-hidden`}
         >
-          <div className="space-y-2.5">
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
+          <div className="space-y-2">
+            <h2 className="font-display text-sm sm:text-lg font-bold text-[#4A2E1B]">
               Moneda y preferencias
             </h2>
 
             {prefFeedback && (
-              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1 text-xs font-bold">
+              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-2.5 py-1 text-[11px] sm:text-xs font-bold">
                 {prefFeedback}
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#7B583E]" htmlFor="cfg-name">
+            <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+              <div className="space-y-0.5 sm:space-y-1">
+                <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="cfg-name">
                   Nombre visible
                 </label>
                 <input
@@ -181,19 +181,19 @@ export function ConfiguracionSection({
                   maxLength={80}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-sm"
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 sm:py-1.5 text-xs sm:text-sm"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#7B583E]" htmlFor="cfg-currency">
+              <div className="space-y-0.5 sm:space-y-1">
+                <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="cfg-currency">
                   Moneda principal
                 </label>
                 <select
                   id="cfg-currency"
                   value={defaultCurrency}
                   onChange={(e) => setDefaultCurrency(e.target.value as CurrencyCode)}
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-sm font-semibold"
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2 py-1 sm:py-1.5 text-xs sm:text-sm font-semibold"
                 >
                   {CURRENCIES.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -204,8 +204,8 @@ export function ConfiguracionSection({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#7B583E]" htmlFor="cfg-alert">
+            <div className="space-y-0.5 sm:space-y-1">
+              <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="cfg-alert">
                 Alerta temprana de presupuesto ({alertPct}%)
               </label>
               <input
@@ -220,14 +220,14 @@ export function ConfiguracionSection({
               />
             </div>
 
-            <label className="flex items-start gap-2 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2 cursor-pointer">
+            <label className="flex items-start gap-2 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-1.5 sm:p-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={showConvertedTotals}
                 onChange={(e) => setShowConvertedTotals(e.target.checked)}
                 className="mt-0.5 w-4 h-4 accent-[#F58E3C]"
               />
-              <span className="text-[11px] sm:text-xs text-[#4A2E1B] leading-snug">
+              <span className="text-[10.5px] sm:text-xs text-[#4A2E1B] leading-snug">
                 <strong>Referencia consolidada en {defaultCurrency}:</strong> añade línea convertida
                 en Inicio manteniendo siempre tus importes originales separados.
               </span>
@@ -237,7 +237,7 @@ export function ConfiguracionSection({
           <button
             type="submit"
             disabled={busy}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-1.5 text-sm font-display font-bold cursor-pointer disabled:opacity-50 w-fit"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 sm:px-5 py-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50 w-fit"
           >
             {busy ? 'Guardando...' : 'Guardar preferencias'}
           </button>
@@ -253,17 +253,17 @@ export function ConfiguracionSection({
           <div
             className={`${
               mobileTab === 'rates' ? 'block' : 'hidden lg:block'
-            } shrink-0 doodle-card p-3.5 space-y-2`}
+            } shrink-0 doodle-card p-2.5 sm:p-3.5 space-y-2`}
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">
+              <h2 className="font-display text-sm sm:text-lg font-bold text-[#4A2E1B]">
                 Cotizaciones oficiales
               </h2>
               <button
                 type="button"
                 disabled={ratesLoading}
                 onClick={() => void onRefreshRates()}
-                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${ratesLoading ? 'animate-spin' : ''}`} />
                 Actualizar
@@ -278,22 +278,22 @@ export function ConfiguracionSection({
 
             {ratesData ? (
               <div className="space-y-1">
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">1 USD → ARS</p>
-                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2 py-1.5">
+                    <p className="text-[9.5px] sm:text-[10px] text-[#7B583E]">1 USD → ARS</p>
+                    <p className="font-numeric font-bold text-[11px] sm:text-sm text-[#4A2E1B] truncate">
                       $ {ratesData.rates.ARS.toLocaleString('es-AR')}
                     </p>
                   </div>
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">1 USD → EUR</p>
-                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2 py-1.5">
+                    <p className="text-[9.5px] sm:text-[10px] text-[#7B583E]">1 USD → EUR</p>
+                    <p className="font-numeric font-bold text-[11px] sm:text-sm text-[#4A2E1B] truncate">
                       € {ratesData.rates.EUR.toLocaleString('es-AR')}
                     </p>
                   </div>
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">1 EUR → ARS</p>
-                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2 py-1.5">
+                    <p className="text-[9.5px] sm:text-[10px] text-[#7B583E]">1 EUR → ARS</p>
+                    <p className="font-numeric font-bold text-[11px] sm:text-sm text-[#4A2E1B] truncate">
                       ${' '}
                       {(ratesData.rates.ARS / ratesData.rates.EUR).toLocaleString('es-AR', {
                         maximumFractionDigits: 2,
@@ -301,7 +301,7 @@ export function ConfiguracionSection({
                     </p>
                   </div>
                 </div>
-                <p className="text-[11px] text-[#7B583E] truncate">
+                <p className="text-[10.5px] sm:text-[11px] text-[#7B583E] truncate">
                   Fuente: <strong>{ratesData.source}</strong> ·{' '}
                   {new Date(ratesData.updatedAt).toLocaleString('es-AR')}
                 </p>
@@ -318,47 +318,47 @@ export function ConfiguracionSection({
             aria-labelledby="cfg-security-heading"
             className={`${
               mobileTab === 'security' ? 'flex' : 'hidden lg:flex'
-            } doodle-card p-3.5 space-y-2.5 flex-1 min-h-0 flex-col justify-between overflow-hidden`}
+            } doodle-card p-2.5 sm:p-3.5 space-y-2 flex-1 min-h-0 flex-col justify-between overflow-hidden`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ShieldCheck className="w-5 h-5 text-[#3C6E29] shrink-0" />
+            <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-[#3C6E29] shrink-0" />
                 <div className="min-w-0">
-                  <h2 id="cfg-security-heading" className="font-display text-base sm:text-lg font-bold text-[#4A2E1B] truncate">
+                  <h2 id="cfg-security-heading" className="font-display text-sm sm:text-lg font-bold text-[#4A2E1B] truncate">
                     Seguridad privada
                   </h2>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
                 <PWAInstallButton compact />
                 {security?.pinEnabled && (
                   <button
                     type="button"
                     onClick={onLockNow}
-                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <Lock className="w-3.5 h-3.5" />
+                    <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     Bloquear
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => void onSignOut()}
-                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FAD3CB] px-3 py-1 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FAD3CB] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   Salir
                 </button>
               </div>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#4A2E1B] truncate">
                 {isOnline ? (
-                  <Cloud className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                  <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#3C6E29] shrink-0" />
                 ) : (
-                  <CloudOff className="w-4 h-4 text-[#B85B14] shrink-0" />
+                  <CloudOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#B85B14] shrink-0" />
                 )}
                 <span className="truncate">
                   {isOnline
@@ -368,20 +368,20 @@ export function ConfiguracionSection({
               </span>
             </div>
 
-            <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-2 pt-1.5 border-t border-[#4A2E1B]/15">
+            <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-1.5 pt-1 border-t border-[#4A2E1B]/15">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-display font-bold text-xs sm:text-sm text-[#4A2E1B]">
-                  <KeyRound className="w-4 h-4" />
+                  <KeyRound className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   {security?.pinEnabled ? 'Cambiar PIN privado' : 'Configurar PIN privado'}
                 </span>
-                <span className="text-[11px] font-semibold text-[#7B583E]">
-                  {security?.pinEnabled ? 'Activo (hash scrypt)' : 'Sin PIN local'}
+                <span className="text-[10.5px] sm:text-[11px] font-semibold text-[#7B583E]">
+                  {security?.pinEnabled ? 'Activo' : 'Sin PIN'}
                 </span>
               </div>
 
               {pinFeedback && (
                 <div
-                  className={`rounded-2xl border-2 border-[#4A2E1B] px-3 py-1.5 text-xs font-bold ${
+                  className={`rounded-2xl border-2 border-[#4A2E1B] px-2.5 py-1 text-[11px] sm:text-xs font-bold ${
                     pinFeedback.ok ? 'bg-[#E8F2DF]' : 'bg-[#FAD3CB]'
                   }`}
                 >
@@ -389,7 +389,7 @@ export function ConfiguracionSection({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 sm:gap-2">
                 <input
                   type="password"
                   inputMode="numeric"
@@ -398,7 +398,7 @@ export function ConfiguracionSection({
                   onChange={(e) => setPin1(e.target.value.replace(/\D/g, ''))}
                   placeholder="Nuevo PIN"
                   aria-label="Nuevo PIN"
-                  className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-sm font-numeric"
+                  className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 sm:py-1.5 text-xs sm:text-sm font-numeric"
                 />
                 <input
                   type="password"
@@ -408,12 +408,12 @@ export function ConfiguracionSection({
                   onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))}
                   placeholder="Confirmar PIN"
                   aria-label="Confirmar PIN"
-                  className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-3 py-1.5 text-sm font-numeric"
+                  className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 sm:py-1.5 text-xs sm:text-sm font-numeric"
                 />
                 <button
                   type="submit"
                   disabled={busy}
-                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50"
+                  className="col-span-2 sm:col-span-1 doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-1 sm:py-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50"
                 >
                   {security?.pinEnabled ? 'Actualizar PIN' : 'Activar PIN'}
                 </button>
@@ -425,7 +425,7 @@ export function ConfiguracionSection({
                     type="button"
                     disabled={busy}
                     onClick={() => void onDisablePin()}
-                    className="text-xs font-bold underline text-[#7B583E] hover:text-[#4A2E1B] cursor-pointer disabled:opacity-50"
+                    className="text-[11px] sm:text-xs font-bold underline text-[#7B583E] hover:text-[#4A2E1B] cursor-pointer disabled:opacity-50"
                   >
                     Desactivar PIN
                   </button>
@@ -434,8 +434,8 @@ export function ConfiguracionSection({
             </form>
 
             {isAiStudioPreview && onDownloadProjectZip && (
-              <div className="pt-2 border-t border-[#4A2E1B]/15 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-[#7B583E]">
+              <div className="pt-1.5 border-t border-[#4A2E1B]/15 flex flex-wrap items-center justify-between gap-1.5">
+                <span className="hidden sm:inline text-xs text-[#7B583E]">
                   ¿Sin botón de exportar? Baja aquí todos los archivos e íconos para GitHub y Vercel.
                 </span>
                 <button
@@ -455,10 +455,10 @@ export function ConfiguracionSection({
                       setExportBusy(false);
                     }
                   }}
-                  className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#A5C48D]/45 px-3.5 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#A5C48D]/45 px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {exportBusy ? 'Preparando ZIP...' : 'Descargar código e íconos (.zip)'}
+                  {exportBusy ? 'Preparando ZIP...' : 'Descargar código (.zip)'}
                 </button>
               </div>
             )}

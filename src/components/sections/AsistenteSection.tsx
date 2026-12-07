@@ -5,12 +5,16 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   MessageCircle,
   Plus,
   Send,
-  Sparkles,
   X,
 } from 'lucide-react';
+import type {
+  AssistantChatHistoryItem,
+  AssistantGroundingSource,
+} from '../../lib/assistantSummary.ts';
 import {
   formatMoney,
   getMonthLabelEs,
@@ -40,6 +44,7 @@ import { IllustratedProgressBar, IllustrationImg } from '../DoodleChrome.tsx';
 interface AssistantRequestSummary {
   periodLabel: string;
   question?: string;
+  history?: AssistantChatHistoryItem[];
   currencies: {
     currency: string;
     income: number;
@@ -90,7 +95,9 @@ interface AsistenteSectionProps {
   }) => Promise<void>;
   onContributeGoal: (goal: Goal, amount: number, date: string, note: string) => Promise<boolean>;
   onCelebration: (goalName: string) => void;
-  onAskAssistant: (summary: AssistantRequestSummary) => Promise<string>;
+  onAskAssistant: (
+    summary: AssistantRequestSummary
+  ) => Promise<{ reply: string; sources?: AssistantGroundingSource[] }>;
   onNavigate: (section: SectionId) => void;
 }
 
@@ -172,6 +179,9 @@ const CORE_GOAL_TEMPLATES: {
 ];
 
 const QUICK_EXPENSE_CHIPS = [
+  'Papá',
+  'Monotributo',
+  'Wifi',
   'Hogar y servicios',
   'Supermercado',
   'Alimentación',
@@ -180,11 +190,19 @@ const QUICK_EXPENSE_CHIPS = [
   'Otros gastos',
 ];
 
-const QUICK_CHAT_QUESTIONS = [
-  'Analizá mi mes y decime cómo vengo',
-  '¿Cuánto aparto para mudarme sola?',
-  '¿Cómo reparto el ahorro en mis metas?',
-];
+function renderBoldText(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-[#4A2E1B]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 function getDefaultDateForPeriod(period: string): string {
   const today = getTodayDateStr();
@@ -203,7 +221,7 @@ function getPrevPeriod(period: string): string {
 
 function getGoalsPerPage(): number {
   if (typeof window === 'undefined') return 2;
-  if (window.innerWidth < 768) return window.innerHeight < 760 ? 1 : 2;
+  if (window.innerWidth < 768) return window.innerHeight < 780 ? 1 : 2;
   return window.innerHeight < 760 ? 2 : 3;
 }
 
@@ -253,9 +271,11 @@ export function AsistenteSection({
   const [newGoalIsMP, setNewGoalIsMP] = useState(false);
   const [newGoalFlexible, setNewGoalFlexible] = useState(false);
 
-  // Step 4: Conversational AI advisor
+  // Step 4: Conversational advisor (100% offline with local finances)
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
+  const [aiSources, setAiSources] = useState<AssistantGroundingSource[]>([]);
+  const [aiHistory, setAiHistory] = useState<AssistantChatHistoryItem[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
@@ -280,6 +300,8 @@ export function AsistenteSection({
   useEffect(() => {
     setRecentMessages([]);
     setAiReply(null);
+    setAiSources([]);
+    setAiHistory([]);
     setAiError(null);
   }, [selectedPeriod]);
 
@@ -703,9 +725,10 @@ export function AsistenteSection({
     }
 
     try {
-      const reply = await onAskAssistant({
+      const result = await onAskAssistant({
         periodLabel: getMonthLabelEs(selectedPeriod),
         question: questionText,
+        history: aiHistory.slice(-6),
         currencies: currencySummaries.map((s) => ({
           currency: s.currency,
           income: s.income,
@@ -731,7 +754,15 @@ export function AsistenteSection({
           };
         }),
       });
-      setAiReply(reply);
+      setAiReply(result.reply);
+      setAiSources(result.sources || []);
+      if (questionText) {
+        setAiHistory((prev) => [
+          ...prev.slice(-4),
+          { sender: 'user', text: questionText },
+          { sender: 'assistant', text: result.reply },
+        ]);
+      }
       if (typeof presetOrEvent !== 'string') {
         setAiQuestion('');
       }
@@ -750,13 +781,18 @@ export function AsistenteSection({
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.estrella} alt="" className="w-9 h-9 sm:w-11 sm:h-11" />
+          <img
+            src={ILLUSTRATIONS.contadoraAvatar}
+            alt="Asistente"
+            className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
+            draggable={false}
+          />
           <div className="min-w-0">
             <h1 className="font-display text-base sm:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
-              <span>Asistente mensual</span>
+              <span>Clara · Asistente guía</span>
               <MessageCircle className="w-4 h-4 text-[#F58E3C] shrink-0 hidden sm:inline" />
             </h1>
-            <p className="text-[11px] text-[#7B583E] truncate">
+            <p className="hidden sm:block text-[11px] text-[#7B583E] truncate">
               {isMonthEnd
                 ? 'Cierre de fin de mes · Te guío paso a paso en tu economía'
                 : 'Ingresos, gastos, ahorro posible y metas en 4 pasos simples'}
@@ -834,9 +870,12 @@ export function AsistenteSection({
         {/* Chat Thread Header */}
         <div className="shrink-0 space-y-1.5">
           <div className="flex items-start gap-2">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] flex items-center justify-center shrink-0">
-              <IllustrationImg src={ILLUSTRATIONS.estrella} alt="Asistente" className="w-6 h-6" />
-            </div>
+            <img
+              src={ILLUSTRATIONS.contadoraAvatar}
+              alt="Asistente"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
+              draggable={false}
+            />
             <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2">
               <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
                 {assistantPromptText}
@@ -867,8 +906,8 @@ export function AsistenteSection({
           {/* STEP 1: INGRESOS */}
           {step === 1 && (
             <div className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 shrink-0">
-                {streamTotals.map((st) => {
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 sm:gap-1.5 shrink-0">
+                {streamTotals.map((st, idx) => {
                   const active = selectedStream === st.category;
                   const firstTotal = st.byCurrency[0];
                   return (
@@ -876,7 +915,9 @@ export function AsistenteSection({
                       key={st.category}
                       type="button"
                       onClick={() => setSelectedStream(st.category)}
-                      className={`rounded-2xl border-2 px-2 py-1.5 text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                      className={`rounded-2xl border-2 px-2 py-1 sm:py-1.5 text-left transition-colors cursor-pointer flex items-center gap-1.5 sm:gap-2 ${
+                        idx === streamTotals.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+                      } ${
                         active
                           ? 'bg-[#FCE79C] border-[#4A2E1B]'
                           : 'bg-[#FBF5E6] border-[#4A2E1B]/25 hover:border-[#4A2E1B]'
@@ -886,17 +927,17 @@ export function AsistenteSection({
                         <img
                           src={st.iconSrc}
                           alt=""
-                          className="w-7 h-7 rounded-full border border-[#4A2E1B]/40 object-cover shrink-0"
+                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
                           draggable={false}
                         />
                       ) : (
-                        <IllustrationImg src={st.iconSrc} alt="" className="w-7 h-7 shrink-0" />
+                        <IllustrationImg src={st.iconSrc} alt="" className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
                       )}
                       <div className="min-w-0">
-                        <p className="font-display font-bold text-[11px] sm:text-xs text-[#4A2E1B] truncate">
+                        <p className="font-display font-bold text-[10.5px] sm:text-xs text-[#4A2E1B] truncate">
                           {st.shortLabel}
                         </p>
-                        <p className="font-numeric text-[10px] sm:text-[11px] font-bold text-[#3C6E29] truncate">
+                        <p className="font-numeric text-[9.5px] sm:text-[11px] font-bold text-[#3C6E29] truncate">
                           {firstTotal ? formatMoney(firstTotal.total, firstTotal.currency) : 'Sin cargar'}
                         </p>
                       </div>
@@ -915,7 +956,7 @@ export function AsistenteSection({
                       <img
                         src={INCOME_CATEGORY_ICONS[selectedStream]}
                         alt=""
-                        className="w-6 h-6 rounded-full border border-[#4A2E1B]/40 object-cover shrink-0"
+                        className="w-6 h-6 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
                         draggable={false}
                       />
                     )}
@@ -1309,37 +1350,39 @@ export function AsistenteSection({
                 </div>
               )}
 
-              {/* Automatic Breakdown + AI Chat */}
+              {/* Automatic Breakdown + Offline Accountant Chat */}
               <div className="flex-1 min-h-0 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 flex flex-col justify-between gap-1.5 overflow-hidden">
-                <div className="shrink-0 flex flex-wrap items-center gap-1">
-                  {QUICK_CHAT_QUESTIONS.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      disabled={aiLoading}
-                      onClick={() => void handleAskAI(q)}
-                      className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[10px] sm:text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    >
-                      <Sparkles className="w-3 h-3 text-[#F58E3C] shrink-0" />
-                      <span className="truncate max-w-[200px]">{q}</span>
-                    </button>
-                  ))}
-                </div>
 
                 <div className="flex-1 min-h-0 flex items-center overflow-hidden">
                   {aiLoading ? (
                     <p className="text-xs font-semibold text-[#7B583E] italic">
-                      Analizando tu mes...
+                      Clara está revisando tus entradas, salidas y ahorros...
                     </p>
                   ) : aiError ? (
                     <div className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs font-semibold text-[#4A2E1B]">
                       {aiError}
                     </div>
                   ) : aiReply ? (
-                    <div className="w-full rounded-2xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2">
-                      <p className="text-xs sm:text-[13px] text-[#4A2E1B] leading-snug line-clamp-4 whitespace-pre-line">
-                        {aiReply}
+                    <div className="w-full max-h-full overflow-y-auto rounded-2xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2 space-y-1.5">
+                      <p className="text-xs sm:text-[13px] text-[#4A2E1B] leading-snug whitespace-pre-line">
+                        {renderBoldText(aiReply)}
                       </p>
+                      {aiSources.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          {aiSources.map((src) => (
+                            <a
+                              key={src.uri}
+                              href={src.uri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-semibold text-[#3C6E29]"
+                            >
+                              <span className="truncate max-w-[160px]">{src.title}</span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="w-full rounded-2xl border border-[#4A2E1B]/15 bg-[#FFFDF7]/90 px-3 py-2 space-y-0.5">
@@ -1355,7 +1398,7 @@ export function AsistenteSection({
                         {activeSummary && activeSummary.prevIncome > 0
                           ? `Mes pasado: +${formatMoney(activeSummary.prevIncome, activeSummary.currency)}. `
                           : ''}
-                        Tocá una pregunta arriba o escribime abajo para un consejo personalizado.
+                        Escribime abajo lo que quieras consultar: viajes, tarifas, ahorros o Monotributo (funciona sin internet con tus datos reales).
                       </p>
                     </div>
                   )}
@@ -1364,11 +1407,11 @@ export function AsistenteSection({
                 <form onSubmit={(e) => void handleAskAI(e)} className="shrink-0 flex gap-1.5">
                   <input
                     type="text"
-                    maxLength={300}
+                    maxLength={800}
                     value={aiQuestion}
                     onChange={(e) => setAiQuestion(e.target.value)}
-                    placeholder="Escribí tu pregunta al asistente..."
-                    aria-label="Consulta al asistente"
+                    placeholder="Preguntale a Clara lo que quieras..."
+                    aria-label="Consulta a Clara"
                     className="flex-1 min-w-0 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 text-xs sm:text-sm"
                   />
                   <button

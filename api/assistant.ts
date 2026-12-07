@@ -30,6 +30,9 @@ export default async function handler(req: Request, res: Response) {
     question: typeof body.question === 'string' ? body.question : '',
     history: Array.isArray(body.history) ? body.history : undefined,
     currencies: body.currencies,
+    recentMonths: Array.isArray(body.recentMonths) ? body.recentMonths : undefined,
+    budgets: Array.isArray(body.budgets) ? body.budgets : undefined,
+    exchangeRates: body.exchangeRates ?? null,
     goals: body.goals,
     invoicing: body.invoicing,
   });
@@ -37,5 +40,5 @@ export default async function handler(req: Request, res: Response) {
   if (result.ok === false) {
     return res.status(result.status).json({ error: result.error });
   }
-  return res.status(200).json({ reply: result.reply });
+  return res.status(200).json({ reply: result.reply, sources: result.sources });
 }

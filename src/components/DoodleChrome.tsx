@@ -39,7 +39,7 @@ export function IllustrationImg({
     <img
       src={src}
       alt={alt}
-      className={`${className} object-contain select-none pointer-events-none shrink-0`}
+      className={`${className} aspect-square max-w-full max-h-full object-contain select-none pointer-events-none shrink-0`}
       draggable={false}
       loading="eager"
     />

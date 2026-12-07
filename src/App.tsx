@@ -1,43 +1,60 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { AlertCircle, Check, CloudOff, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CloudOff, Loader2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AuthGate } from './components/AuthGate.tsx';
 import { ContributeModal } from './components/ContributeModal.tsx';
 import { IllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { FloatingAssistant } from './components/FloatingAssistant.tsx';
 import { Navigation } from './components/Navigation.tsx';
 import { TransactionModal } from './components/TransactionModal.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
+import { FacturacionSection } from './components/sections/FacturacionSection.tsx';
 import { HistorialSection } from './components/sections/HistorialSection.tsx';
 import { InicioSection } from './components/sections/InicioSection.tsx';
 import { MetasSection } from './components/sections/MetasSection.tsx';
 import { MovimientosSection } from './components/sections/MovimientosSection.tsx';
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
+import { type AssistantChatHistoryItem } from './lib/assistantSummary.ts';
+import { askClaraOffline } from './lib/claraAdvisor.ts';
 import { getCurrentPeriod } from './lib/currency.ts';
+import {
+  clearOfflinePinVerifier,
+  readCachedSecurityMeta,
+  readCachedSettings,
+  saveOfflinePinVerifier,
+  verifyOfflinePin,
+  writeCachedSecurityMeta,
+  writeCachedSettings,
+} from './lib/offlineSecurity.ts';
 import { AUTHORIZED_EMAIL, auth, googleProvider } from './lib/firebase.ts';
 import {
   contributeToGoal,
   createBudget,
   createGoal,
+  createInvoice,
   createTransaction,
   disableSecurityPin,
   ensureOwnerBootstrap,
   markGoalCompleted,
   removeBudget,
   removeGoal,
+  removeInvoice,
   removeTransaction,
   saveSecurityPin,
   subscribeBudgets,
   subscribeGoalContributions,
   subscribeGoals,
+  subscribeInvoices,
   subscribeSecurity,
   subscribeSettings,
   subscribeTransactions,
   updateBudget,
   updateGoal,
+  updateInvoice,
   updateSettings,
   updateTransaction,
 } from './lib/firestoreService.ts';
@@ -49,6 +66,7 @@ import {
   type Goal,
   type GoalContribution,
   type GoalIllustrationKey,
+  type Invoice,
   type SaveStatus,
   type SectionId,
   type Transaction,
@@ -89,6 +107,16 @@ function writeCachedRates(data: ExchangeRatesData): void {
   }
 }
 
+async function safeReadJson<T>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 function FinanceAppContent() {
   const isOnline = useOnlineStatus();
   const [authReady, setAuthReady] = useState(false);
@@ -107,6 +135,7 @@ function FinanceAppContent() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [security, setSecurity] = useState<UserSecurity | null>(null);
   const [securityLoaded, setSecurityLoaded] = useState(false);
@@ -125,6 +154,13 @@ function FinanceAppContent() {
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<TransactionType>('expense');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+
+  // Floating Secretary / Accountant Chat
+  const [floatingChatOpen, setFloatingChatOpen] = useState(false);
+  const [floatingChatPrompt, setFloatingChatPrompt] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
 
   // Quick Goal Contribute from Inicio
   const [quickContribGoal, setQuickContribGoal] = useState<Goal | null>(null);
@@ -148,11 +184,12 @@ function FinanceAppContent() {
   }, [saveStatus]);
 
   useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     let cancelled = false;
     fetch('/api/security/pin/status')
-      .then((r) => (r.ok ? r.json() : { mode: 'none' }))
-      .then((data: { mode?: 'env' | 'none' }) => {
-        if (!cancelled && data.mode) {
+      .then(async (r) => (r.ok ? await safeReadJson<{ mode?: 'env' | 'none' }>(r) : null))
+      .then((data) => {
+        if (!cancelled && data?.mode) {
           setServerPinMode(data.mode);
         }
       })
@@ -205,16 +242,53 @@ function FinanceAppContent() {
     if (!authReady || !user) return;
     setSyncError(null);
 
+    const cachedMeta = readCachedSecurityMeta(user.uid);
+    const cachedSettings = readCachedSettings<UserSettings>(user.uid);
+    if (cachedSettings) {
+      setSettings(cachedSettings);
+    }
+
+    let resolvedFromSnapshot = false;
+    const offlineFallbackTimer = window.setTimeout(() => {
+      if (!resolvedFromSnapshot) {
+        if (cachedMeta) {
+          setSecurity((prev) =>
+            prev || {
+              ownerId: user.uid,
+              pinEnabled: cachedMeta.pinEnabled,
+              pinHash: '',
+              pinSalt: '',
+              pinUpdatedAt: cachedMeta.pinUpdatedAt,
+            }
+          );
+        }
+        setSecurityLoaded(true);
+      }
+    }, 1500);
+
     const unsubSecurity = subscribeSecurity(
       user.uid,
       (next) => {
+        resolvedFromSnapshot = true;
+        window.clearTimeout(offlineFallbackTimer);
         setSecurity(next);
         setSecurityLoaded(true);
+        writeCachedSecurityMeta({
+          uid: user.uid,
+          pinEnabled: Boolean(next?.pinEnabled),
+          pinUpdatedAt: next?.pinUpdatedAt || '',
+        });
       },
-      (msg) => setSyncError(msg)
+      (msg) => {
+        resolvedFromSnapshot = true;
+        window.clearTimeout(offlineFallbackTimer);
+        setSyncError(msg);
+        setSecurityLoaded(true);
+      }
     );
 
     return () => {
+      window.clearTimeout(offlineFallbackTimer);
       unsubSecurity();
     };
   }, [authReady, user]);
@@ -229,6 +303,7 @@ function FinanceAppContent() {
       setBudgets([]);
       setGoals([]);
       setGoalContributions([]);
+      setInvoices([]);
       return;
     }
     setSyncError(null);
@@ -237,7 +312,10 @@ function FinanceAppContent() {
       subscribeSettings(
         user.uid,
         (next) => {
-          if (next) setSettings(next);
+          if (next) {
+            setSettings(next);
+            writeCachedSettings(user.uid, next);
+          }
         },
         (msg) => setSyncError(msg)
       ),
@@ -259,6 +337,11 @@ function FinanceAppContent() {
       subscribeGoalContributions(
         user.uid,
         (list) => setGoalContributions(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeInvoices(
+        user.uid,
+        (list) => setInvoices(list),
         (msg) => setSyncError(msg)
       ),
     ];
@@ -289,9 +372,9 @@ function FinanceAppContent() {
         const res = await fetch(`/api/exchange-rates${forceRefresh ? '?refresh=1' : ''}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const data = (await res.json()) as ExchangeRatesData & { error?: string };
-        if (!res.ok) {
-          throw new Error(data.error || 'Error al obtener cotizaciones.');
+        const data = await safeReadJson<ExchangeRatesData & { error?: string }>(res);
+        if (!res.ok || !data || !data.rates) {
+          throw new Error(data?.error || 'Error al obtener cotizaciones.');
         }
         setRatesData(data);
         writeCachedRates(data);
@@ -319,8 +402,44 @@ function FinanceAppContent() {
     const set = new Set<string>([getCurrentPeriod(), selectedPeriod]);
     transactions.forEach((t) => set.add(t.date.slice(0, 7)));
     budgets.forEach((b) => set.add(b.period));
+    invoices.forEach((inv) => set.add(inv.period));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [transactions, budgets, selectedPeriod]);
+  }, [transactions, budgets, invoices, selectedPeriod]);
+
+  const askContadoraLocal = useCallback(
+    async (question: string, history?: AssistantChatHistoryItem[]) => {
+      const reply = askClaraOffline({
+        selectedPeriod,
+        transactions,
+        budgets,
+        goals,
+        goalContributions,
+        invoices,
+        ratesData,
+        defaultCurrency: settings.defaultCurrency,
+        question,
+        history,
+      });
+      return { reply };
+    },
+    [
+      selectedPeriod,
+      transactions,
+      budgets,
+      goals,
+      goalContributions,
+      invoices,
+      ratesData,
+      settings.defaultCurrency,
+    ]
+  );
+
+  const handleFloatingChatSend = useCallback(
+    async (question: string, history: AssistantChatHistoryItem[]) => {
+      return askContadoraLocal(question, history);
+    },
+    [askContadoraLocal]
+  );
 
   const runMutation = async <T,>(fn: () => Promise<T>): Promise<T> => {
     setMutationBusy(true);
@@ -387,19 +506,20 @@ function FinanceAppContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin }),
       });
-      const data = (await res.json()) as {
+      const data = await safeReadJson<{
         unlocked?: boolean;
         sessionToken?: string;
         error?: string;
-      };
-      if (!res.ok || !data.unlocked || !data.sessionToken) {
-        setAuthError(data.error || 'PIN incorrecto.');
+      }>(res);
+      if (!res.ok || !data?.unlocked || !data?.sessionToken) {
+        setAuthError(data?.error || 'PIN incorrecto.');
         return;
       }
       setPinSessionToken(data.sessionToken);
       setPinPreVerified(true);
       if (user) {
         setPinUnlocked(true);
+        await saveOfflinePinVerifier(user.uid, pin);
       }
     } catch {
       setAuthError('No se pudo verificar el PIN con el servidor.');
@@ -413,6 +533,23 @@ function FinanceAppContent() {
     setAuthBusy(true);
     setAuthError(null);
     try {
+      // First check offline mode or local PBKDF2 verifier so PIN unlocks seamlessly without internet
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const localRes = await verifyOfflinePin(user.uid, pin);
+        if (localRes === 'valid') {
+          setPinUnlocked(true);
+          return;
+        }
+        if (localRes === 'invalid') {
+          setAuthError('PIN incorrecto.');
+          return;
+        }
+        setAuthError(
+          'Desbloqueá una vez con conexión en este navegador para guardar el acceso offline de tu PIN.'
+        );
+        return;
+      }
+
       const token = await user.getIdToken();
       const res = await fetch('/api/security/pin/verify', {
         method: 'POST',
@@ -426,14 +563,23 @@ function FinanceAppContent() {
           pinSalt: security?.pinEnabled ? security.pinSalt : '',
         }),
       });
-      const data = (await res.json()) as { unlocked?: boolean; error?: string };
-      if (res.ok && data.unlocked) {
+      const data = await safeReadJson<{ unlocked?: boolean; error?: string }>(res);
+      if (res.ok && data?.unlocked) {
+        await saveOfflinePinVerifier(user.uid, pin);
         setPinUnlocked(true);
         return;
       }
-      setAuthError(data.error || 'PIN incorrecto.');
+      setAuthError(data?.error || 'PIN incorrecto.');
     } catch {
-      setAuthError('No se pudo verificar el PIN con el servidor.');
+      // Fallback to local verifier if request errored due to flaky network
+      const localRes = await verifyOfflinePin(user.uid, pin);
+      if (localRes === 'valid') {
+        setPinUnlocked(true);
+        return;
+      }
+      setAuthError(
+        localRes === 'invalid' ? 'PIN incorrecto.' : 'No se pudo verificar el PIN.'
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -451,20 +597,21 @@ function FinanceAppContent() {
         },
         body: JSON.stringify({ pin }),
       });
-      const data = (await res.json()) as {
+      const data = await safeReadJson<{
         pinHash?: string;
         pinSalt?: string;
         pinUpdatedAt?: string;
         error?: string;
-      };
-      if (!res.ok || !data.pinHash || !data.pinSalt || !data.pinUpdatedAt) {
-        throw new Error(data.error || 'No se pudo generar el hash del PIN.');
+      }>(res);
+      if (!res.ok || !data?.pinHash || !data?.pinSalt || !data?.pinUpdatedAt) {
+        throw new Error(data?.error || 'No se pudo generar el hash del PIN.');
       }
       await saveSecurityPin(user.uid, {
         pinHash: data.pinHash,
         pinSalt: data.pinSalt,
         pinUpdatedAt: data.pinUpdatedAt,
       });
+      await saveOfflinePinVerifier(user.uid, pin);
       setPinUnlocked(true);
     });
   };
@@ -485,6 +632,8 @@ function FinanceAppContent() {
       setBudgets([]);
       setGoals([]);
       setGoalContributions([]);
+      setInvoices([]);
+      setFloatingChatOpen(false);
       setFarewellScreen(true);
     } finally {
       setAuthBusy(false);
@@ -588,7 +737,7 @@ function FinanceAppContent() {
   }
 
   return (
-    <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
+    <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col lg:flex-row relative">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed bottom-0 right-0 w-72 h-40 bg-[#FCE79C]/45 rounded-tl-[80%] -z-0"
@@ -611,7 +760,7 @@ function FinanceAppContent() {
       />
 
       {(!isOnline || saveStatus !== 'idle' || syncError) && (
-        <div className="md:hidden fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+        <div className="lg:hidden fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
           {!isOnline ? (
             <div className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
               <CloudOff className="w-3.5 h-3.5 text-[#B85B14]" />
@@ -639,7 +788,20 @@ function FinanceAppContent() {
         </div>
       )}
 
-      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-3 sm:px-5 lg:px-7 py-2.5 md:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
+      <main className="order-1 lg:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-5 lg:px-7 py-2 sm:py-2.5 lg:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
+        {activeSection !== 'inicio' && (
+          <div className="lg:hidden shrink-0 mb-1 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSection('inicio')}
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 sm:px-3 sm:py-1 inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[30px] sm:min-h-[36px]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Volver a Inicio</span>
+            </button>
+          </div>
+        )}
+
         <AnimatePresence mode="wait">
           <motion.div
             key={activeSection}
@@ -657,6 +819,7 @@ function FinanceAppContent() {
                 transactions={transactions}
                 budgets={budgets}
                 goals={goals}
+                invoices={invoices}
                 settings={settings}
                 ratesData={ratesData}
                 pinEnabled={pinLockAvailable}
@@ -667,12 +830,6 @@ function FinanceAppContent() {
                   setTxModalType(type);
                   setTxModalOpen(true);
                 }}
-                onEditTransaction={(tx) => {
-                  setEditingTx(tx);
-                  setTxModalType(tx.type);
-                  setTxModalOpen(true);
-                }}
-                onQuickContributeGoal={(goal) => setQuickContribGoal(goal)}
               />
             )}
 
@@ -700,20 +857,7 @@ function FinanceAppContent() {
                 }}
                 onCelebration={(goalName) => setCelebratingGoalName(goalName)}
                 onAskAssistant={async (summary) => {
-                  const token = await user.getIdToken();
-                  const res = await fetch('/api/assistant', {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify(summary),
-                  });
-                  const data = (await res.json()) as { reply?: string; error?: string };
-                  if (!res.ok || !data.reply) {
-                    throw new Error(data.error || 'No se pudo consultar al asistente.');
-                  }
-                  return data.reply;
+                  return askContadoraLocal(summary.question || '', summary.history);
                 }}
                 onNavigate={setActiveSection}
               />
@@ -735,6 +879,48 @@ function FinanceAppContent() {
                 }}
                 onDelete={async (id) => {
                   await runMutation(() => removeTransaction(user.uid, id));
+                }}
+              />
+            )}
+
+            {activeSection === 'facturacion' && (
+              <FacturacionSection
+                invoices={invoices}
+                selectedPeriod={selectedPeriod}
+                defaultCurrency={settings.defaultCurrency}
+                ratesData={ratesData}
+                busy={mutationBusy}
+                onCreateInvoice={async (input, alsoAddIncome) => {
+                  await runMutation(async () => {
+                    await createInvoice(user.uid, input);
+                    if (alsoAddIncome) {
+                      const descParts = [
+                        input.voucherType,
+                        input.invoiceNumber ? `N° ${input.invoiceNumber}` : '',
+                        input.studioOrClient ||
+                          (input.pilatesMode === 'freelance' ? 'Freelance' : input.activity),
+                      ].filter(Boolean);
+                      await createTransaction(user.uid, {
+                        type: 'income',
+                        description: descParts.join(' · ').slice(0, 120),
+                        amount: input.amount,
+                        currency: input.currency,
+                        category: input.activity,
+                        date: input.date,
+                        notes: input.description || 'Registrado desde Facturación mensual',
+                      });
+                    }
+                  });
+                }}
+                onUpdateInvoice={async (id, existing, input) => {
+                  await runMutation(() => updateInvoice(user.uid, id, existing, input));
+                }}
+                onDeleteInvoice={async (id) => {
+                  await runMutation(() => removeInvoice(user.uid, id));
+                }}
+                onAskAccountant={(presetQuestion) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
                 }}
               />
             )}
@@ -822,7 +1008,10 @@ function FinanceAppContent() {
                 onRefreshRates={() => fetchRates(true)}
                 onConfigurePin={handleConfigurePin}
                 onDisablePin={async () => {
-                  await runMutation(() => disableSecurityPin(user.uid));
+                  await runMutation(async () => {
+                    await disableSecurityPin(user.uid);
+                    clearOfflinePinVerifier();
+                  });
                 }}
                 onLockNow={handleLock}
                 onSignOut={handleSignOut}
@@ -912,6 +1101,14 @@ function FinanceAppContent() {
           </div>
         </div>
       )}
+
+      <FloatingAssistant
+        open={floatingChatOpen}
+        onToggleOpen={setFloatingChatOpen}
+        presetPrompt={floatingChatPrompt}
+        onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
+        onSendMessage={handleFloatingChatSend}
+      />
     </div>
   );
 }

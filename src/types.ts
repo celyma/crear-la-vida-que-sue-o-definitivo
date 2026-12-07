@@ -147,6 +147,9 @@ export const EXPENSE_CATEGORIES = [
   'Café y salidas',
   'Supermercado',
   'Hogar y servicios',
+  'Wifi',
+  'Monotributo',
+  'Papá',
   'Transporte',
   'Salud y bienestar',
   'Ropa y compras',
@@ -190,8 +193,8 @@ export const ILLUSTRATIONS = {
   estrella: '/assets/illustrations/estrella.png',
   profePilates: '/assets/aistudio/profe_de_pilates_5e8d11b2.jpg',
   secretariaVirtual: '/assets/aistudio/image_2513e27a_f8196d28.jpg',
-  facturacion: '/src/assets/images/invoices_folder_icon_1796560024693.jpg',
-  contadoraAvatar: '/src/assets/images/secretary_accountant_avatar_1796560024977.jpg',
+  facturacion: '/assets/aistudio/facturacion.jpg',
+  contadoraAvatar: '/assets/aistudio/image_731ad1e9_0f5f3455.jpg',
 } as const;
 
 export const INVOICE_ACTIVITIES = [

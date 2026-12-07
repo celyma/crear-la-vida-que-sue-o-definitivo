@@ -49,7 +49,7 @@ interface PresupuestoSectionProps {
 
 function getBudgetPageSize(): number {
   if (typeof window === 'undefined') return 3;
-  if (window.innerWidth < 768) return window.innerHeight < 700 ? 1 : 2;
+  if (window.innerWidth < 768) return window.innerHeight < 760 ? 1 : 2;
   if (window.innerWidth < 1280) return window.innerHeight < 760 ? 2 : 4;
   return window.innerHeight < 760 ? 3 : 6;
 }
@@ -202,27 +202,27 @@ export function PresupuestoSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+        <div className="flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
           <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Presupuesto
             </h1>
-            <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
               Controla tus límites de gasto por período y categoría en tiempo real
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <select
             aria-label="Período de presupuesto"
             value={selectedPeriod}
             onChange={(e) => onChangePeriod(e.target.value)}
-            className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1 text-xs sm:text-sm font-display font-semibold cursor-pointer"
+            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-display font-semibold cursor-pointer"
           >
             {availablePeriods.map((p) => (
               <option key={p} value={p}>
@@ -233,7 +233,7 @@ export function PresupuestoSection({
           <button
             type="button"
             onClick={openCreate}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 sm:px-3.5 py-1 sm:py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Crear presupuesto</span>

@@ -54,9 +54,89 @@ interface MetasSectionProps {
   onCompleteGoal: (goal: Goal) => Promise<void>;
 }
 
+const REAL_MERCADOPAGO_JARS: {
+  name: string;
+  savedAmount: number;
+  currency: CurrencyCode;
+  illustration: GoalIllustrationKey;
+  description: string;
+}[] = [
+  {
+    name: 'Vacaciones',
+    savedAmount: 1082838.83,
+    currency: 'ARS',
+    illustration: 'vacaciones',
+    description: 'Frasco Mercado Pago · Viajes y vacaciones',
+  },
+  {
+    name: 'Jubilación MONOTRIBUTO',
+    savedAmount: 779010.28,
+    currency: 'ARS',
+    illustration: 'jubilacion',
+    description: 'Frasco Mercado Pago · Fondo jubilación y Monotributo',
+  },
+  {
+    name: 'Findes',
+    savedAmount: 757696.29,
+    currency: 'ARS',
+    illustration: 'autoregalo',
+    description: 'Frasco Mercado Pago · Salidas y fines de semana',
+  },
+  {
+    name: 'FERIADOS PILATES',
+    savedAmount: 263328.62,
+    currency: 'ARS',
+    illustration: 'metas',
+    description: 'Frasco Mercado Pago · Respaldo para feriados de Pilates',
+  },
+  {
+    name: 'Emprendimiento',
+    savedAmount: 187291.53,
+    currency: 'ARS',
+    illustration: 'crear_meta',
+    description: 'Frasco Mercado Pago · Webs, membresías y proyectos',
+  },
+  {
+    name: 'Wifi',
+    savedAmount: 121745.75,
+    currency: 'ARS',
+    illustration: 'metas',
+    description: 'Frasco Mercado Pago · Reserva internet y servicios',
+  },
+  {
+    name: 'Aguinaldo',
+    savedAmount: 115160.75,
+    currency: 'ARS',
+    illustration: 'metas',
+    description: 'Frasco Mercado Pago · Aguinaldo propio',
+  },
+  {
+    name: 'Yoga/ gym',
+    savedAmount: 108103.88,
+    currency: 'ARS',
+    illustration: 'autoregalo',
+    description: 'Frasco Mercado Pago · Bienestar, yoga y gimnasio',
+  },
+  {
+    name: 'Emergencia',
+    savedAmount: 65828.4,
+    currency: 'ARS',
+    illustration: 'metas',
+    description: 'Frasco Mercado Pago · Fondo de emergencia',
+  },
+  {
+    name: 'Ahorro',
+    savedAmount: 0,
+    currency: 'USD',
+    illustration: 'metas',
+    description: 'Frasco Mercado Pago · Ahorro en dólares',
+  },
+];
+
 function getGoalsPageSize(): number {
-  if (typeof window === 'undefined') return 4;
-  if (window.innerWidth < 768) return window.innerHeight < 760 ? 1 : 2;
+  if (typeof window === 'undefined') return 6;
+  if (window.innerWidth < 768) return window.innerHeight < 780 ? 1 : 2;
+  if (window.innerWidth >= 1024) return window.innerHeight < 760 ? 3 : 6;
   return window.innerHeight < 760 ? 2 : 4;
 }
 
@@ -96,6 +176,44 @@ export function MetasSection({
   const [deleteTarget, setDeleteTarget] = useState<Goal | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Goal | null>(null);
   const [celebratingGoalName, setCelebratingGoalName] = useState<string | null>(null);
+  const [importingJars, setImportingJars] = useState(false);
+
+  const missingRealMpJars = useMemo(() => {
+    const existingNames = new Set(goals.map((g) => g.name.trim().toLowerCase()));
+    return REAL_MERCADOPAGO_JARS.filter(
+      (jar) => !existingNames.has(jar.name.trim().toLowerCase())
+    );
+  }, [goals]);
+
+  const handleImportRealMpJars = async () => {
+    if (importingJars || missingRealMpJars.length === 0) return;
+    setImportingJars(true);
+    setFormError(null);
+    try {
+      for (const jar of missingRealMpJars) {
+        const baseFloor = jar.currency === 'ARS' ? 500000 : 1000;
+        const targetAmount = roundMoney(Math.max(jar.savedAmount * 2, baseFloor));
+        await onCreateGoal({
+          name: jar.name,
+          description: buildGoalDescription(jar.description, {
+            isMercadoPago: true,
+            isFlexibleTarget: true,
+          }),
+          targetAmount,
+          savedAmount: roundMoney(jar.savedAmount),
+          currency: jar.currency,
+          targetDate: '',
+          illustration: jar.illustration,
+        });
+      }
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'No se pudieron cargar los frascos de Mercado Pago.'
+      );
+    } finally {
+      setImportingJars(false);
+    }
+  };
 
   useEffect(() => {
     const onResize = () => setPageSize(getGoalsPageSize());
@@ -274,13 +392,13 @@ export function MetasSection({
     <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-11 h-11 sm:w-12 sm:h-12" />
+        <div className="flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
           <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Sueños y metas
             </h1>
-            <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
               Organiza tus objetivos de ahorro y celebra cada logro
             </p>
           </div>
@@ -289,16 +407,32 @@ export function MetasSection({
         <button
           type="button"
           onClick={() => openCreateModal()}
-          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 sm:px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
         >
-          <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-6 h-6" />
+          <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
           <span>Crear meta</span>
         </button>
       </div>
 
       {/* Wrapped Quick Starters + Status Filter */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          {missingRealMpJars.length > 0 && (
+            <button
+              type="button"
+              disabled={busy || importingJars}
+              onClick={() => void handleImportRealMpJars()}
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer disabled:opacity-50"
+            >
+              <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="whitespace-nowrap">
+                {importingJars
+                  ? 'Cargando...'
+                  : `Cargar mis ${missingRealMpJars.length} frascos MP`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() =>
@@ -311,8 +445,8 @@ export function MetasSection({
             }
             className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer"
           >
-            <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-5 h-5 shrink-0" />
-            <span className="whitespace-nowrap">+ Frasco Mercado Pago</span>
+            <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+            <span className="whitespace-nowrap">+ Frasco MP</span>
           </button>
 
           {GOAL_ILLUSTRATION_OPTIONS.filter((o) => o.key !== 'metas').map((opt) => (
@@ -336,7 +470,7 @@ export function MetasSection({
                       : '',
                 })
               }
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer"
+              className="hidden sm:flex doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 items-center gap-1.5 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer"
             >
               <IllustrationImg src={opt.src} alt="" className="w-5 h-5 shrink-0" />
               <span className="whitespace-nowrap">+ {opt.label}</span>
@@ -399,7 +533,7 @@ export function MetasSection({
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 content-start overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 content-start overflow-hidden">
             {pagedGoals.map((goal) => {
               const meta = parseGoalMeta(goal.description);
               const pct =

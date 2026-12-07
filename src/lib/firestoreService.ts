@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   onSnapshot,
   query,
   serverTimestamp,
@@ -48,6 +49,18 @@ function isOfflineFirestoreError(err: unknown): boolean {
   return msg.includes('offline') || msg.includes('unavailable') || msg.includes('failed to get document');
 }
 
+async function safeGetDoc(ref: ReturnType<typeof doc>) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return getDocFromCache(ref);
+  }
+  return Promise.race([
+    getDoc(ref),
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('offline-timeout')), 2500);
+    }),
+  ]).catch(() => getDocFromCache(ref));
+}
+
 export async function ensureOwnerBootstrap(user: User): Promise<void> {
   if (!user.uid || user.email !== AUTHORIZED_EMAIL || !user.emailVerified) {
     throw new Error('Acceso privado no autorizado.');
@@ -56,15 +69,18 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   try {
-    const userSnap = await getDoc(userRef);
+    const userSnap = await safeGetDoc(userRef);
     if (!userSnap.exists()) {
-      await setDoc(userRef, {
+      const writePromise = setDoc(userRef, {
         ownerId: user.uid,
         email: AUTHORIZED_EMAIL,
         displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        await writePromise;
+      }
     }
   } catch (err) {
     if (isOfflineFirestoreError(err)) {
@@ -76,9 +92,9 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
   const settingsPath = `users/${user.uid}/private/settings`;
   const settingsRef = doc(db, 'users', user.uid, 'private', 'settings');
   try {
-    const settingsSnap = await getDoc(settingsRef);
+    const settingsSnap = await safeGetDoc(settingsRef);
     if (!settingsSnap.exists()) {
-      await setDoc(settingsRef, {
+      const writePromise = setDoc(settingsRef, {
         ownerId: user.uid,
         defaultCurrency: 'ARS',
         displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
@@ -87,6 +103,9 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        await writePromise;
+      }
     }
   } catch (err) {
     if (isOfflineFirestoreError(err)) {
@@ -98,9 +117,9 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
   const securityPath = `users/${user.uid}/private/security`;
   const securityRef = doc(db, 'users', user.uid, 'private', 'security');
   try {
-    const secSnap = await getDoc(securityRef);
+    const secSnap = await safeGetDoc(securityRef);
     if (!secSnap.exists()) {
-      await setDoc(securityRef, {
+      const writePromise = setDoc(securityRef, {
         ownerId: user.uid,
         pinEnabled: false,
         pinHash: '',
@@ -109,6 +128,9 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        await writePromise;
+      }
     }
   } catch (err) {
     if (isOfflineFirestoreError(err)) {
@@ -130,8 +152,9 @@ export function subscribeSettings(
       onData(snap.exists() ? (snap.data() as UserSettings) : null);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al sincronizar preferencias.');
-      handleFirestoreError(err, OperationType.GET, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
@@ -148,8 +171,9 @@ export function subscribeSecurity(
       onData(snap.exists() ? (snap.data() as UserSecurity) : null);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al sincronizar seguridad.');
-      handleFirestoreError(err, OperationType.GET, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
@@ -169,8 +193,9 @@ export function subscribeTransactions(
       onData(list);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar movimientos. Tus datos existentes no fueron modificados.');
-      handleFirestoreError(err, OperationType.LIST, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
@@ -190,8 +215,9 @@ export function subscribeBudgets(
       onData(list);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar presupuestos.');
-      handleFirestoreError(err, OperationType.LIST, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
@@ -214,8 +240,9 @@ export function subscribeGoals(
       onData(list);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar metas de ahorro.');
-      handleFirestoreError(err, OperationType.LIST, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
@@ -238,8 +265,9 @@ export function subscribeGoalContributions(
       onData(list);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar historial de aportes.');
-      handleFirestoreError(err, OperationType.LIST, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
@@ -259,8 +287,9 @@ export function subscribeInvoices(
       onData(list);
     },
     (err) => {
+      if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar tus facturas.');
-      handleFirestoreError(err, OperationType.LIST, path);
+      console.error('Firestore listener error:', path, err);
     }
   );
 }
