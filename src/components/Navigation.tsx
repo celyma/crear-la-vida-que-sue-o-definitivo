@@ -1,5 +1,16 @@
-import React from 'react';
-import { AlertCircle, Check, Cloud, CloudOff, Loader2, Lock, LogOut } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Cloud,
+  CloudOff,
+  LayoutGrid,
+  Loader2,
+  Lock,
+  LogOut,
+  Plus,
+  X,
+} from 'lucide-react';
 import { ILLUSTRATIONS, type SaveStatus, type SectionId, type TransactionType } from '../types.ts';
 import { IllustrationImg } from './DoodleChrome.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
@@ -60,6 +71,14 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'planning',
   },
   {
+    id: 'crecimiento',
+    label: 'Crecimiento',
+    shortLabel: 'Crecim.',
+    iconSrc: ILLUSTRATIONS.crecimiento,
+    isPhotoIcon: true,
+    group: 'planning',
+  },
+  {
     id: 'configuracion',
     label: 'Configuración',
     shortLabel: 'Ajustes',
@@ -67,6 +86,8 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'system',
   },
 ];
+
+const MOBILE_PRIMARY_TAB_IDS: SectionId[] = ['inicio', 'asistente', 'movimientos', 'facturacion'];
 
 interface NavigationProps {
   activeSection: SectionId;
@@ -91,9 +112,28 @@ export function Navigation({
   onLock,
   onSignOut,
 }: NavigationProps) {
+  const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
+
   const mainItems = NAV_ITEMS.filter((i) => i.group === 'main');
   const planningItems = NAV_ITEMS.filter((i) => i.group === 'planning');
   const systemItems = NAV_ITEMS.filter((i) => i.group === 'system');
+
+  const mobilePrimaryTabs = NAV_ITEMS.filter((i) => MOBILE_PRIMARY_TAB_IDS.includes(i.id));
+  const isOverflowSectionActive = !MOBILE_PRIMARY_TAB_IDS.includes(activeSection);
+
+  useEffect(() => {
+    if (!moreDrawerOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMoreDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moreDrawerOpen]);
+
+  const handleSelectSection = (id: SectionId) => {
+    setMoreDrawerOpen(false);
+    onSelect(id);
+  };
 
   const renderDesktopItem = (item: NavItem) => {
     const active = activeSection === item.id;
@@ -102,7 +142,7 @@ export function Navigation({
       <button
         key={item.id}
         type="button"
-        onClick={() => onSelect(item.id)}
+        onClick={() => handleSelectSection(item.id)}
         aria-current={active ? 'page' : undefined}
         className={`w-full flex items-center gap-3 px-2.5 py-1.5 rounded-2xl text-left transition-all duration-150 active:scale-[0.98] cursor-pointer border-2 ${
           active
@@ -129,19 +169,137 @@ export function Navigation({
     );
   };
 
-  const mobileTabs = NAV_ITEMS.filter((i) =>
-    ['inicio', 'asistente', 'movimientos', 'facturacion', 'metas'].includes(i.id)
-  );
+  const renderSyncIcon = () => {
+    if (!isOnline) return <CloudOff className="w-3.5 h-3.5 text-[#B85B14] shrink-0" />;
+    if (syncError) return <AlertCircle className="w-3.5 h-3.5 text-[#C5422D] shrink-0" />;
+    if (saveStatus === 'saving') {
+      return <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B85B14] shrink-0" />;
+    }
+    if (saveStatus === 'saved') return <Check className="w-3.5 h-3.5 text-[#3C6E29] shrink-0" />;
+    return <Cloud className="w-3.5 h-3.5 text-[#3C6E29] shrink-0" />;
+  };
+
+  const syncLabel = !isOnline
+    ? 'Sin conexión · Local'
+    : syncError
+    ? syncError
+    : saveStatus === 'saving'
+    ? 'Guardando...'
+    : saveStatus === 'saved'
+    ? 'Sincronizado'
+    : 'Nube privada activa';
 
   return (
     <>
-      {/* Desktop Native App Sidebar (PC & Landscape Large Tablets >= 1024px) */}
+      {/* 1) TABLET NATIVE NAVIGATION RAIL (768px - 1023px: iPad / Android Tablet portrait & compact landscape) */}
+      <aside
+        aria-label="Barra lateral de tableta"
+        className="hidden md:flex lg:hidden flex-col w-[86px] shrink-0 h-full px-1.5 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
+      >
+        <div className="flex flex-col items-center gap-1.5 shrink-0 pb-1.5 border-b border-[#4A2E1B]/10">
+          <button
+            type="button"
+            onClick={() => handleSelectSection('inicio')}
+            title="Inicio"
+            className="p-1 rounded-2xl hover:bg-[#FBF5E6] cursor-pointer"
+          >
+            <IllustrationImg src={ILLUSTRATIONS.inicio} alt="Inicio" className="w-10 h-10" />
+          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onQuickAddTransaction('income')}
+              title="+ Ingreso"
+              aria-label="Agregar ingreso"
+              className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#E8F2DF] hover:bg-[#D8EAC8] flex items-center justify-center cursor-pointer active:scale-95"
+            >
+              <Plus className="w-4 h-4 text-[#3C6E29]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onQuickAddTransaction('expense')}
+              title="+ Gasto"
+              aria-label="Agregar gasto"
+              className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] hover:bg-[#F6D55C] flex items-center justify-center cursor-pointer active:scale-95"
+            >
+              <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center gap-1 py-1.5">
+          {NAV_ITEMS.map((item) => {
+            const active = activeSection === item.id;
+            const isAssistant = item.id === 'asistente';
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectSection(item.id)}
+                aria-current={active ? 'page' : undefined}
+                title={item.label}
+                className={`w-full py-1 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer border-2 min-h-[52px] ${
+                  active
+                    ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D] text-[#4A2E1B]'
+                    : isAssistant
+                    ? 'bg-[#FCE79C]/35 border-[#4A2E1B]/20 text-[#4A2E1B]'
+                    : 'bg-transparent border-transparent hover:bg-[#FBF5E6] text-[#7B583E]'
+                }`}
+              >
+                {item.isPhotoIcon ? (
+                  <img
+                    src={item.iconSrc}
+                    alt=""
+                    className="w-7 h-7 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
+                    draggable={false}
+                  />
+                ) : (
+                  <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7 shrink-0" />
+                )}
+                <span className="text-[10px] font-display font-bold leading-tight truncate max-w-full">
+                  {item.shortLabel}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="shrink-0 pt-1.5 border-t border-[#4A2E1B]/10 flex flex-col items-center gap-1">
+          <div
+            title={syncLabel}
+            className="w-9 h-7 rounded-full border border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-center justify-center"
+          >
+            {renderSyncIcon()}
+          </div>
+          {pinEnabled && (
+            <button
+              type="button"
+              onClick={onLock}
+              title="Bloquear con PIN"
+              aria-label="Bloquear con PIN"
+              className="w-10 h-9 rounded-full border border-[#4A2E1B]/20 hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+            >
+              <Lock className="w-4 h-4 text-[#4A2E1B]" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onSignOut}
+            title="Cerrar sesión"
+            aria-label="Cerrar sesión"
+            className="w-10 h-9 rounded-full border border-[#4A2E1B]/20 hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 text-[#7B583E]" />
+          </button>
+        </div>
+      </aside>
+
+      {/* 2) PC / LARGE LANDSCAPE TABLET NATIVE SIDEBAR (>= 1024px) */}
       <aside
         aria-label="Navegación principal"
-        className="hidden lg:flex lg:flex-col lg:w-[272px] shrink-0 h-full px-3 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
+        className="hidden lg:flex lg:flex-col lg:w-[258px] xl:w-[272px] shrink-0 h-full px-3 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
       >
-        <div className="space-y-2 min-h-0">
-          {/* Native App Brand Header */}
+        <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto pr-0.5">
           <div className="flex items-center gap-2.5 px-1">
             <IllustrationImg
               src={ILLUSTRATIONS.inicio}
@@ -158,7 +316,6 @@ export function Navigation({
             </div>
           </div>
 
-          {/* Native Quick Actions (accessible from every section on PC) */}
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -178,7 +335,6 @@ export function Navigation({
             </button>
           </div>
 
-          {/* Grouped Native Navigation */}
           <nav className="space-y-1.5">
             <div className="space-y-0.5">
               <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
@@ -203,7 +359,6 @@ export function Navigation({
           </nav>
         </div>
 
-        {/* Docked Account & Sync Status Footer */}
         <div className="space-y-1.5 pt-2 border-t-2 border-[#4A2E1B]/10 shrink-0">
           <div
             className={`px-2.5 py-1 rounded-2xl border flex items-center gap-2 text-[11px] font-semibold ${
@@ -216,28 +371,8 @@ export function Navigation({
                 : 'bg-[#FBF5E6] border-[#4A2E1B]/15 text-[#4A2E1B]'
             }`}
           >
-            {!isOnline ? (
-              <CloudOff className="w-3.5 h-3.5 text-[#B85B14] shrink-0" />
-            ) : syncError ? (
-              <AlertCircle className="w-3.5 h-3.5 text-[#C5422D] shrink-0" />
-            ) : saveStatus === 'saving' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B85B14] shrink-0" />
-            ) : saveStatus === 'saved' ? (
-              <Check className="w-3.5 h-3.5 text-[#3C6E29] shrink-0" />
-            ) : (
-              <Cloud className="w-3.5 h-3.5 text-[#3C6E29] shrink-0" />
-            )}
-            <span className="truncate">
-              {!isOnline
-                ? 'Sin conexión · Local'
-                : syncError
-                ? syncError
-                : saveStatus === 'saving'
-                ? 'Guardando...'
-                : saveStatus === 'saved'
-                ? 'Sincronizado'
-                : 'Nube privada activa'}
-            </span>
+            {renderSyncIcon()}
+            <span className="truncate">{syncLabel}</span>
           </div>
 
           <PWAInstallButton compact />
@@ -267,22 +402,22 @@ export function Navigation({
         </div>
       </aside>
 
-      {/* Mobile & Tablet Spacious Bottom Tab Bar (5 Core Destinations + Full Hub in Inicio) */}
+      {/* 3) MOBILE NATIVE BOTTOM TAB BAR (< 768px) + NATIVE "MÁS" BOTTOM SHEET */}
       <nav
-        aria-label="Navegación móvil y tablet"
-        className="lg:hidden order-2 shrink-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t-2 border-[#4A2E1B] pb-safe shadow-[0_-4px_16px_rgba(74,46,27,0.08)]"
+        aria-label="Navegación móvil"
+        className="md:hidden order-2 shrink-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t-2 border-[#4A2E1B] pb-safe shadow-[0_-4px_16px_rgba(74,46,27,0.08)]"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[52px] sm:h-[58px] px-1 sm:px-1.5 gap-0.5 sm:gap-1">
-          {mobileTabs.map((item) => {
-            const active = activeSection === item.id;
+        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[56px] px-1 gap-0.5">
+          {mobilePrimaryTabs.map((item) => {
+            const active = activeSection === item.id && !moreDrawerOpen;
             const isAssistant = item.id === 'asistente';
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelect(item.id)}
+                onClick={() => handleSelectSection(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center py-0.5 sm:py-1 px-0.5 sm:px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] sm:min-h-[48px] min-w-0 ${
+                className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
                   active
                     ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
                     : isAssistant
@@ -294,14 +429,14 @@ export function Navigation({
                   <img
                     src={item.iconSrc}
                     alt=""
-                    className="w-5 h-5 sm:w-7 sm:h-7 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
+                    className="w-6 h-6 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
                     draggable={false}
                   />
                 ) : (
-                  <IllustrationImg src={item.iconSrc} alt="" className="w-5 h-5 sm:w-7 sm:h-7 shrink-0" />
+                  <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6 shrink-0" />
                 )}
                 <span
-                  className={`text-[9.5px] sm:text-[11px] leading-tight mt-0.5 truncate max-w-full ${
+                  className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
                     active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
                   }`}
                 >
@@ -310,8 +445,155 @@ export function Navigation({
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setMoreDrawerOpen((v) => !v)}
+            aria-expanded={moreDrawerOpen}
+            aria-label="Más secciones y opciones"
+            className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
+              moreDrawerOpen || isOverflowSectionActive
+                ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
+                : 'bg-transparent border-2 border-transparent'
+            }`}
+          >
+            <LayoutGrid className="w-5 h-5 text-[#4A2E1B] shrink-0" />
+            <span
+              className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+                moreDrawerOpen || isOverflowSectionActive
+                  ? 'font-bold text-[#4A2E1B]'
+                  : 'font-semibold text-[#7B583E]'
+              }`}
+            >
+              Más
+            </span>
+          </button>
         </div>
       </nav>
+
+      {/* Mobile Native Bottom Sheet for Full App Menu */}
+      {moreDrawerOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex items-end bg-[#4A2E1B]/45 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Todas las secciones de la app"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMoreDrawerOpen(false);
+          }}
+        >
+          <div className="w-full rounded-t-[26px] border-t-2 border-x-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 pt-2.5 pb-safe max-h-[85dvh] overflow-y-auto overscroll-contain space-y-3 shadow-[0_-8px_28px_rgba(74,46,27,0.2)]">
+            <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto" aria-hidden="true" />
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-display font-bold text-base text-[#4A2E1B]">
+                  Menú completo
+                </h2>
+                <p className="text-[11px] text-[#7B583E] inline-flex items-center gap-1">
+                  {renderSyncIcon()}
+                  <span>{syncLabel}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoreDrawerOpen(false)}
+                aria-label="Cerrar menú"
+                className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4 text-[#4A2E1B]" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreDrawerOpen(false);
+                  onQuickAddTransaction('income');
+                }}
+                className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[44px]"
+              >
+                <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
+                <span>+ Ingreso</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreDrawerOpen(false);
+                  onQuickAddTransaction('expense');
+                }}
+                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[44px]"
+              >
+                <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
+                <span>+ Gasto</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {NAV_ITEMS.map((item) => {
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectSection(item.id)}
+                    className={`rounded-2xl border-2 p-2 flex flex-col items-center justify-center gap-1 text-center min-h-[76px] active:scale-95 transition-transform cursor-pointer ${
+                      active
+                        ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D]'
+                        : 'bg-[#FBF5E6] border-[#4A2E1B]/20 hover:border-[#4A2E1B]'
+                    }`}
+                  >
+                    {item.isPhotoIcon ? (
+                      <img
+                        src={item.iconSrc}
+                        alt=""
+                        className="w-9 h-9 rounded-xl border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4]"
+                        draggable={false}
+                      />
+                    ) : (
+                      <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
+                    )}
+                    <span className="font-display font-bold text-[11px] text-[#4A2E1B] leading-tight truncate max-w-full">
+                      {item.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-1 pb-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#4A2E1B]/10">
+              <PWAInstallButton compact />
+              <div className="flex items-center gap-2 ml-auto">
+                {pinEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreDrawerOpen(false);
+                      onLock();
+                    }}
+                    className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[40px]"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Bloquear</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreDrawerOpen(false);
+                    onSignOut();
+                  }}
+                  className="doodle-pill-btn bg-[#FAD3CB]/70 px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[40px]"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Salir</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -205,9 +205,17 @@ export function InicioSection({
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
       },
       {
+        id: 'crecimiento',
+        title: 'Crecimiento',
+        subtitle: 'Evolución por meses y años',
+        iconSrc: ILLUSTRATIONS.crecimiento,
+        isPhotoIcon: true,
+        bgClass: 'bg-[#E8F2DF]/55 hover:bg-[#E8F2DF]',
+      },
+      {
         id: 'historial',
         title: 'Historial',
-        subtitle: 'Evolución mensual y logros',
+        subtitle: 'Registro mes a mes',
         iconSrc: ILLUSTRATIONS.historial,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
       },
@@ -273,7 +281,7 @@ export function InicioSection({
               onClick={onLock}
               aria-label="Bloquear con PIN"
               title="Bloquear con PIN"
-              className="lg:hidden doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] p-1.5 text-[#4A2E1B] cursor-pointer min-h-[34px] min-w-[34px] flex items-center justify-center"
+              className="md:hidden doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] p-1.5 text-[#4A2E1B] cursor-pointer min-h-[34px] min-w-[34px] flex items-center justify-center"
             >
               <Lock className="w-3.5 h-3.5" />
             </button>
@@ -371,17 +379,19 @@ export function InicioSection({
           Elegí a dónde querés entrar
         </p>
 
-        <div className="flex-1 min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-3 content-stretch overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-2.5 content-start sm:content-stretch overflow-y-auto overscroll-contain pr-0.5">
           {sectionTiles.map((tile) => (
             <button
               key={tile.id}
               type="button"
               onClick={() => onNavigate(tile.id)}
-              className={`doodle-card text-left transition-all duration-150 active:scale-[0.98] cursor-pointer px-1.5 py-1 sm:p-4 flex items-center justify-between gap-1 sm:gap-2 min-h-[44px] sm:min-h-[60px] ${
+              className={`doodle-card text-left transition-all duration-150 active:scale-[0.98] cursor-pointer px-2 py-1.5 sm:p-3.5 flex items-center justify-between gap-1.5 sm:gap-2 min-h-[48px] sm:min-h-[60px] ${
                 tile.bgClass
               } ${
                 tile.featured
                   ? 'col-span-2 sm:col-span-3 lg:col-span-2 flex-row'
+                  : tile.id === 'configuracion'
+                  ? 'col-span-2 sm:col-span-1 flex-row sm:flex-col sm:items-start sm:justify-between'
                   : 'flex-row sm:flex-col sm:items-start sm:justify-between'
               }`}
             >

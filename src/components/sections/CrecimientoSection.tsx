@@ -1,0 +1,609 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import {
+  convertAmount,
+  formatMoney,
+  roundMoney,
+  sumMoney,
+} from '../../lib/currency.ts';
+import {
+  CURRENCIES,
+  ILLUSTRATIONS,
+  parseGoalMeta,
+  type CurrencyCode,
+  type ExchangeRatesData,
+  type Goal,
+  type Transaction,
+} from '../../types.ts';
+import { EmptyStateCard } from '../DoodleChrome.tsx';
+
+interface CrecimientoSectionProps {
+  transactions: Transaction[];
+  goals: Goal[];
+  defaultCurrency: CurrencyCode;
+  ratesData: ExchangeRatesData | null;
+  onQuickAddTransaction: (type: 'income' | 'expense') => void;
+}
+
+type ViewMode = 'months' | 'years';
+type CurrencyFocus = 'ALL_ARS' | CurrencyCode;
+
+interface GrowthBucket {
+  key: string;
+  label: string;
+  shortLabel: string;
+  income: number;
+  expense: number;
+  net: number;
+  savingsRatePct: number;
+  netDeltaPct: number | null;
+}
+
+const MONTH_SHORT_ES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
+function getShortPeriodLabel(period: string): string {
+  const [y, m] = period.split('-');
+  const idx = Number(m) - 1;
+  return `${MONTH_SHORT_ES[idx] || m} '${y.slice(2)}`;
+}
+
+function getFullPeriodLabel(period: string): string {
+  const [y, m] = period.split('-');
+  const idx = Number(m) - 1;
+  return `${MONTH_SHORT_ES[idx] || m} ${y}`;
+}
+
+export function CrecimientoSection({
+  transactions,
+  goals,
+  defaultCurrency,
+  ratesData,
+  onQuickAddTransaction,
+}: CrecimientoSectionProps) {
+  const [viewMode, setViewMode] = useState<ViewMode>('months');
+  const [currencyFocus, setCurrencyFocus] = useState<CurrencyFocus>(
+    ratesData ? 'ALL_ARS' : defaultCurrency
+  );
+  const [selectedYearFilter, setSelectedYearFilter] = useState<string>('ALL');
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+
+  const availableCurrencies = useMemo(() => {
+    const set = new Set<CurrencyCode>([defaultCurrency]);
+    transactions.forEach((t) => set.add(t.currency));
+    return CURRENCIES.filter((c) => set.has(c.code));
+  }, [transactions, defaultCurrency]);
+
+  const effectiveFocus: CurrencyFocus =
+    currencyFocus === 'ALL_ARS' && !ratesData ? defaultCurrency : currencyFocus;
+  const displayCurrency: CurrencyCode =
+    effectiveFocus === 'ALL_ARS' ? 'ARS' : effectiveFocus;
+
+  const discoveredYears = useMemo(() => {
+    const set = new Set<string>();
+    transactions.forEach((t) => {
+      if (/^\d{4}/.test(t.date)) set.add(t.date.slice(0, 4));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
+
+  const toFocusedAmount = (amount: number, currency: CurrencyCode): number | null => {
+    if (effectiveFocus === 'ALL_ARS') {
+      if (currency === 'ARS') return amount;
+      if (!ratesData) return null;
+      return convertAmount(amount, currency, 'ARS', ratesData);
+    }
+    return currency === effectiveFocus ? amount : null;
+  };
+
+  // Build chronological buckets (oldest -> newest) for months or years
+  const buckets = useMemo<GrowthBucket[]>(() => {
+    const map = new Map<string, { income: number; expense: number }>();
+
+    for (const tx of transactions) {
+      const converted = toFocusedAmount(tx.amount, tx.currency);
+      if (converted === null) continue;
+
+      if (viewMode === 'months') {
+        const period = tx.date.slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(period)) continue;
+        if (selectedYearFilter !== 'ALL' && !period.startsWith(selectedYearFilter)) continue;
+        const prev = map.get(period) || { income: 0, expense: 0 };
+        if (tx.type === 'income') prev.income = roundMoney(prev.income + converted);
+        else prev.expense = roundMoney(prev.expense + converted);
+        map.set(period, prev);
+      } else {
+        const year = tx.date.slice(0, 4);
+        if (!/^\d{4}$/.test(year)) continue;
+        const prev = map.get(year) || { income: 0, expense: 0 };
+        if (tx.type === 'income') prev.income = roundMoney(prev.income + converted);
+        else prev.expense = roundMoney(prev.expense + converted);
+        map.set(year, prev);
+      }
+    }
+
+    const sortedKeys = Array.from(map.keys()).sort((a, b) => a.localeCompare(b));
+    const trimmedKeys = viewMode === 'months' ? sortedKeys.slice(-12) : sortedKeys.slice(-8);
+
+    return trimmedKeys.map((key, idx) => {
+      const row = map.get(key)!;
+      const net = roundMoney(row.income - row.expense);
+      const savingsRatePct =
+        row.income > 0 ? Math.round((Math.max(0, net) / row.income) * 100) : 0;
+
+      let netDeltaPct: number | null = null;
+      if (idx > 0) {
+        const prevRow = map.get(trimmedKeys[idx - 1])!;
+        const prevNet = roundMoney(prevRow.income - prevRow.expense);
+        if (Math.abs(prevNet) > 0) {
+          netDeltaPct = Math.round(((net - prevNet) / Math.abs(prevNet)) * 100);
+        } else if (net !== 0) {
+          netDeltaPct = net > 0 ? 100 : -100;
+        }
+      }
+
+      return {
+        key,
+        label: viewMode === 'months' ? getFullPeriodLabel(key) : `Año ${key}`,
+        shortLabel: viewMode === 'months' ? getShortPeriodLabel(key) : key,
+        income: row.income,
+        expense: row.expense,
+        net,
+        savingsRatePct,
+        netDeltaPct,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, viewMode, selectedYearFilter, effectiveFocus, ratesData]);
+
+  // Goals saved total in displayCurrency
+  const goalsSummary = useMemo(() => {
+    const activeGoals = goals.filter((g) => g.status !== 'completed');
+    const completedCount = goals.filter((g) => g.status === 'completed').length;
+    const totalSaved = sumMoney(
+      goals
+        .map((g) => toFocusedAmount(g.savedAmount, g.currency))
+        .filter((v): v is number => v !== null)
+    );
+    const mpCount = activeGoals.filter((g) => parseGoalMeta(g.description).isMercadoPago).length;
+    return { totalSaved, completedCount, activeCount: activeGoals.length, mpCount };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goals, effectiveFocus, ratesData]);
+
+  const kpis = useMemo(() => {
+    if (buckets.length === 0) {
+      return {
+        latest: null as GrowthBucket | null,
+        growthPct: null as number | null,
+        bestBucket: null as GrowthBucket | null,
+        totalNet: 0,
+      };
+    }
+    const latest = buckets[buckets.length - 1];
+    const first = buckets[0];
+    let growthPct: number | null = latest.netDeltaPct;
+    if (buckets.length > 1 && Math.abs(first.net) > 0) {
+      growthPct = Math.round(((latest.net - first.net) / Math.abs(first.net)) * 100);
+    }
+    const bestBucket = buckets.reduce((best, cur) => (cur.net > best.net ? cur : best), buckets[0]);
+    const totalNet = sumMoney(buckets.map((b) => b.net));
+    return { latest, growthPct, bestBucket, totalNet };
+  }, [buckets]);
+
+  const activeHoverBucket =
+    buckets.find((b) => b.key === hoveredKey) || buckets[buckets.length - 1] || null;
+
+  // Responsive SVG chart geometry
+  const svgW = 680;
+  const svgH = 210;
+  const padL = 16;
+  const padR = 16;
+  const padT = 18;
+  const padB = 30;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+  const maxVal = Math.max(
+    1,
+    ...buckets.flatMap((b) => [b.income, b.expense, Math.max(0, b.net)])
+  );
+
+  return (
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
+      {/* Header */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src={ILLUSTRATIONS.crecimiento}
+            alt="Crecimiento económico"
+            className="w-9 h-9 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0 shadow-[0_3px_0_#EADCC0]"
+            draggable={false}
+          />
+          <div className="min-w-0">
+            <h1 className="font-display text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+              Crecimiento económico
+            </h1>
+            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+              Evolución histórica de ingresos, gastos y ahorro por meses y años
+            </p>
+          </div>
+        </div>
+
+        {/* Mode & Currency Controls */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className="flex items-center gap-0.5 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]"
+            role="group"
+            aria-label="Agrupación temporal"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('months')}
+              className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[30px] ${
+                viewMode === 'months' ? 'bg-[#FCE79C] text-[#4A2E1B]' : 'text-[#7B583E]'
+              }`}
+            >
+              Por meses
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('years')}
+              className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[30px] ${
+                viewMode === 'years' ? 'bg-[#FCE79C] text-[#4A2E1B]' : 'text-[#7B583E]'
+              }`}
+            >
+              Por años
+            </button>
+          </div>
+
+          {viewMode === 'months' && discoveredYears.length > 1 && (
+            <select
+              aria-label="Filtrar por año"
+              value={selectedYearFilter}
+              onChange={(e) => setSelectedYearFilter(e.target.value)}
+              className="doodle-pill-btn bg-[#FFFDF7] px-2.5 py-1 text-[11px] sm:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[34px]"
+            >
+              <option value="ALL">Todos los años</option>
+              {discoveredYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            aria-label="Moneda de análisis"
+            value={effectiveFocus}
+            onChange={(e) => setCurrencyFocus(e.target.value as CurrencyFocus)}
+            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 py-1 text-[11px] sm:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[34px]"
+          >
+            {ratesData && <option value="ALL_ARS">Todo en ARS</option>}
+            {availableCurrencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                Solo {c.code}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {buckets.length === 0 ? (
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+          <EmptyStateCard
+            title="Aún no hay historia para graficar"
+            description="A medida que cargues tus ingresos y gastos mensuales, vas a ver aquí la curva de crecimiento de tu economía mes a mes y año a año."
+            actionLabel="Agregar ingreso"
+            onAction={() => onQuickAddTransaction('income')}
+            secondaryActionLabel="Agregar gasto"
+            onSecondaryAction={() => onQuickAddTransaction('expense')}
+            illustration={ILLUSTRATIONS.crecimiento}
+          />
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+          {/* 3 Clean KPI Metrics */}
+          <div className="shrink-0 grid grid-cols-3 gap-1.5 sm:gap-2.5">
+            <div className="doodle-card px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-0">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold text-[#7B583E] truncate">
+                {buckets.length > 1 ? 'Evolución del período' : 'Saldo neto actual'}
+              </p>
+              <div className="flex items-center gap-1 min-w-0">
+                {kpis.growthPct !== null && kpis.growthPct > 0 ? (
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#3C6E29] shrink-0" />
+                ) : kpis.growthPct !== null && kpis.growthPct < 0 ? (
+                  <ArrowDownRight className="w-3.5 h-3.5 text-[#C5422D] shrink-0" />
+                ) : (
+                  <Minus className="w-3.5 h-3.5 text-[#7B583E] shrink-0" />
+                )}
+                <p
+                  className={`font-numeric font-bold text-xs sm:text-base truncate ${
+                    (kpis.growthPct ?? 0) >= 0 ? 'text-[#3C6E29]' : 'text-[#C5422D]'
+                  }`}
+                >
+                  {kpis.growthPct !== null
+                    ? `${kpis.growthPct > 0 ? '+' : ''}${kpis.growthPct}%`
+                    : formatMoney(kpis.totalNet, displayCurrency)}
+                </p>
+              </div>
+              <p className="text-[9px] sm:text-[10.5px] text-[#7B583E] font-numeric truncate">
+                Acum.: {formatMoney(kpis.totalNet, displayCurrency)}
+              </p>
+            </div>
+
+            <div className="doodle-card px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-0">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold text-[#7B583E] truncate">
+                Ahorro en metas
+              </p>
+              <p className="font-numeric font-bold text-xs sm:text-base text-[#4A2E1B] truncate">
+                {formatMoney(goalsSummary.totalSaved, displayCurrency)}
+              </p>
+              <p className="text-[9px] sm:text-[10.5px] text-[#7B583E] truncate">
+                {goalsSummary.activeCount} activas · {goalsSummary.completedCount} logradas
+              </p>
+            </div>
+
+            <div className="doodle-card px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-0">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold text-[#7B583E] truncate">
+                Mejor resultado
+              </p>
+              <p className="font-numeric font-bold text-xs sm:text-base text-[#3C6E29] truncate">
+                {kpis.bestBucket ? formatMoney(kpis.bestBucket.net, displayCurrency) : '-'}
+              </p>
+              <p className="text-[9px] sm:text-[10.5px] text-[#7B583E] truncate">
+                {kpis.bestBucket ? kpis.bestBucket.label : '-'}
+              </p>
+            </div>
+          </div>
+
+          {/* Chart + Period Comparison Split */}
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-y-auto overscroll-contain lg:overflow-hidden pr-0.5 lg:pr-0">
+            {/* SVG Evolution Chart Card */}
+            <section
+              aria-label="Gráfico de evolución económica"
+              className="lg:col-span-7 doodle-card p-2.5 sm:p-4 flex flex-col justify-between gap-2 min-h-[215px] sm:min-h-[250px] lg:min-h-0 overflow-hidden"
+            >
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
+                {activeHoverBucket ? (
+                  <div className="text-[11px] sm:text-xs text-[#4A2E1B] font-semibold flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <span className="font-display font-bold">{activeHoverBucket.label}</span>
+                    <span className="font-numeric text-[#3C6E29]">
+                      +{formatMoney(activeHoverBucket.income, displayCurrency)}
+                    </span>
+                    <span className="font-numeric text-[#C5422D]">
+                      -{formatMoney(activeHoverBucket.expense, displayCurrency)}
+                    </span>
+                    <span className="font-numeric font-bold text-[#4A2E1B]">
+                      Neto: {formatMoney(activeHoverBucket.net, displayCurrency)}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div className="flex items-center gap-2.5 text-[10px] sm:text-[11px] font-semibold text-[#7B583E] shrink-0">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#A5C48D] border border-[#4A2E1B]" />
+                    Ingresos
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#F58E3C] border border-[#4A2E1B]" />
+                    Gastos
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-3 h-0.5 bg-[#4A2E1B]" />
+                    Neto
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-[120px] flex items-center justify-center overflow-hidden">
+                <svg
+                  viewBox={`0 0 ${svgW} ${svgH}`}
+                  className="w-full h-full max-h-[240px]"
+                  role="img"
+                  aria-label="Barras de ingresos y gastos con curva de saldo neto"
+                >
+                  {/* Baseline & subtle grid */}
+                  {[0.25, 0.5, 0.75, 1].map((frac) => {
+                    const y = padT + plotH * (1 - frac);
+                    return (
+                      <line
+                        key={frac}
+                        x1={padL}
+                        y1={y}
+                        x2={svgW - padR}
+                        y2={y}
+                        stroke="#4A2E1B"
+                        strokeOpacity="0.1"
+                        strokeDasharray="4 4"
+                      />
+                    );
+                  })}
+                  <line
+                    x1={padL}
+                    y1={padT + plotH}
+                    x2={svgW - padR}
+                    y2={padT + plotH}
+                    stroke="#4A2E1B"
+                    strokeWidth="2"
+                  />
+
+                  {/* Bars */}
+                  {buckets.map((b, idx) => {
+                    const step = plotW / buckets.length;
+                    const groupCenter = padL + step * idx + step / 2;
+                    const barW = Math.min(20, Math.max(8, step * 0.26));
+                    const gap = 3;
+
+                    const incH = Math.max(2, (b.income / maxVal) * plotH);
+                    const expH = Math.max(2, (b.expense / maxVal) * plotH);
+                    const incX = groupCenter - barW - gap / 2;
+                    const expX = groupCenter + gap / 2;
+                    const isSelected = activeHoverBucket?.key === b.key;
+
+                    return (
+                      <g
+                        key={b.key}
+                        onMouseEnter={() => setHoveredKey(b.key)}
+                        onClick={() => setHoveredKey(b.key)}
+                        className="cursor-pointer"
+                      >
+                        {isSelected && (
+                          <rect
+                            x={groupCenter - step * 0.44}
+                            y={padT - 4}
+                            width={step * 0.88}
+                            height={plotH + 8}
+                            rx="10"
+                            fill="#FCE79C"
+                            fillOpacity="0.38"
+                          />
+                        )}
+                        <rect
+                          x={incX}
+                          y={padT + plotH - incH}
+                          width={barW}
+                          height={incH}
+                          rx="4"
+                          fill="#A5C48D"
+                          stroke="#4A2E1B"
+                          strokeWidth="1.5"
+                        />
+                        <rect
+                          x={expX}
+                          y={padT + plotH - expH}
+                          width={barW}
+                          height={expH}
+                          rx="4"
+                          fill="#F58E3C"
+                          stroke="#4A2E1B"
+                          strokeWidth="1.5"
+                        />
+                        <text
+                          x={groupCenter}
+                          y={svgH - 8}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight={isSelected ? '700' : '600'}
+                          fill="#4A2E1B"
+                        >
+                          {b.shortLabel}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Net growth trend polyline */}
+                  {buckets.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="#4A2E1B"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={buckets
+                        .map((b, idx) => {
+                          const step = plotW / buckets.length;
+                          const cx = padL + step * idx + step / 2;
+                          const clampedNet = Math.max(0, b.net);
+                          const cy = padT + plotH - (clampedNet / maxVal) * plotH;
+                          return `${cx},${cy}`;
+                        })
+                        .join(' ')}
+                    />
+                  )}
+                  {buckets.map((b, idx) => {
+                    const step = plotW / buckets.length;
+                    const cx = padL + step * idx + step / 2;
+                    const clampedNet = Math.max(0, b.net);
+                    const cy = padT + plotH - (clampedNet / maxVal) * plotH;
+                    const isSelected = activeHoverBucket?.key === b.key;
+                    return (
+                      <circle
+                        key={`pt-${b.key}`}
+                        cx={cx}
+                        cy={cy}
+                        r={isSelected ? 5.5 : 4}
+                        fill={b.net >= 0 ? '#F6D55C' : '#FAD3CB'}
+                        stroke="#4A2E1B"
+                        strokeWidth="2"
+                        onClick={() => setHoveredKey(b.key)}
+                        className="cursor-pointer"
+                      />
+                    );
+                  })}
+                </svg>
+              </div>
+            </section>
+
+            {/* Period-by-period comparison list (newest first) */}
+            <section
+              aria-label="Detalle comparativo"
+              className="lg:col-span-5 doodle-card p-2.5 sm:p-3.5 flex flex-col gap-1.5 min-h-[190px] lg:min-h-0 overflow-hidden"
+            >
+              <div className="shrink-0 flex items-center justify-between gap-2 pb-1 border-b border-[#4A2E1B]/12">
+                <h2 className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B]">
+                  {viewMode === 'months' ? 'Resumen mes a mes' : 'Resumen año a año'}
+                </h2>
+                <span className="text-[10.5px] font-semibold text-[#7B583E]">
+                  {buckets.length} período{buckets.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#4A2E1B]/10 pr-0.5">
+                {[...buckets].reverse().map((b) => {
+                  const selected = activeHoverBucket?.key === b.key;
+                  return (
+                    <button
+                      key={b.key}
+                      type="button"
+                      onClick={() => setHoveredKey(b.key)}
+                      className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        selected ? 'bg-[#FCE79C]/45' : 'hover:bg-[#FBF5E6]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
+                          {b.label}
+                        </p>
+                        <p className="text-[10.5px] text-[#7B583E] font-numeric truncate">
+                          +{formatMoney(b.income, displayCurrency)} · -
+                          {formatMoney(b.expense, displayCurrency)}
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <p
+                          className={`font-numeric font-bold text-xs ${
+                            b.net >= 0 ? 'text-[#3C6E29]' : 'text-[#C5422D]'
+                          }`}
+                        >
+                          {formatMoney(b.net, displayCurrency)}
+                        </p>
+                        <p className="text-[10px] font-numeric text-[#7B583E]">
+                          {b.netDeltaPct !== null
+                            ? `${b.netDeltaPct >= 0 ? '▲ +' : '▼ '}${b.netDeltaPct}% vs ant.`
+                            : `${b.savingsRatePct}% ahorro`}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

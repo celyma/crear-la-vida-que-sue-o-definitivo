@@ -31,6 +31,15 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   h1,
   h2,
   h3,
@@ -86,6 +95,10 @@
 
 .pb-safe {
   padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0px, env(safe-area-inset-top));
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { AlertCircle, ArrowLeft, Check, CloudOff, Loader2 } from 'lucide-react';
+import { AlertCircle, Check, ChevronLeft, CloudOff, Loader2, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AuthGate } from './components/AuthGate.tsx';
 import { ContributeModal } from './components/ContributeModal.tsx';
 import { IllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { FloatingAssistant } from './components/FloatingAssistant.tsx';
-import { Navigation } from './components/Navigation.tsx';
+import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
 import { TransactionModal } from './components/TransactionModal.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
+import { CrecimientoSection } from './components/sections/CrecimientoSection.tsx';
 import { FacturacionSection } from './components/sections/FacturacionSection.tsx';
 import { HistorialSection } from './components/sections/HistorialSection.tsx';
 import { InicioSection } from './components/sections/InicioSection.tsx';
@@ -19,7 +20,7 @@ import { MovimientosSection } from './components/sections/MovimientosSection.tsx
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import { type AssistantChatHistoryItem } from './lib/assistantSummary.ts';
-import { askClaraOffline } from './lib/claraAdvisor.ts';
+import { askClaraWithActions } from './lib/claraAdvisor.ts';
 import { getCurrentPeriod } from './lib/currency.ts';
 import {
   clearOfflinePinVerifier,
@@ -406,42 +407,7 @@ function FinanceAppContent() {
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [transactions, budgets, invoices, selectedPeriod]);
 
-  const askContadoraLocal = useCallback(
-    async (question: string, history?: AssistantChatHistoryItem[]) => {
-      const reply = askClaraOffline({
-        selectedPeriod,
-        transactions,
-        budgets,
-        goals,
-        goalContributions,
-        invoices,
-        ratesData,
-        defaultCurrency: settings.defaultCurrency,
-        question,
-        history,
-      });
-      return { reply };
-    },
-    [
-      selectedPeriod,
-      transactions,
-      budgets,
-      goals,
-      goalContributions,
-      invoices,
-      ratesData,
-      settings.defaultCurrency,
-    ]
-  );
-
-  const handleFloatingChatSend = useCallback(
-    async (question: string, history: AssistantChatHistoryItem[]) => {
-      return askContadoraLocal(question, history);
-    },
-    [askContadoraLocal]
-  );
-
-  const runMutation = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const runMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     setMutationBusy(true);
     setSaveStatus('saving');
     setSyncError(null);
@@ -472,7 +438,63 @@ function FinanceAppContent() {
     } finally {
       setMutationBusy(false);
     }
-  };
+  }, []);
+
+  const askContadoraLocal = useCallback(
+    async (question: string, history?: AssistantChatHistoryItem[]) => {
+      const result = askClaraWithActions({
+        selectedPeriod,
+        transactions,
+        budgets,
+        goals,
+        goalContributions,
+        invoices,
+        ratesData,
+        defaultCurrency: settings.defaultCurrency,
+        question,
+        history,
+      });
+
+      if (result.transactionToCreate) {
+        if (!user) {
+          return {
+            reply:
+              'Necesito que inicies sesión primero para poder guardar ese movimiento en tus registros.',
+          };
+        }
+        try {
+          await runMutation(() => createTransaction(user.uid, result.transactionToCreate!));
+        } catch (err) {
+          return {
+            reply: `Entendí el movimiento, pero no lo pude guardar todavía: ${
+              err instanceof Error ? err.message : 'error al escribir en la base'
+            }. Revisá e intentá de nuevo.`,
+          };
+        }
+      }
+
+      return { reply: result.reply };
+    },
+    [
+      user,
+      runMutation,
+      selectedPeriod,
+      transactions,
+      budgets,
+      goals,
+      goalContributions,
+      invoices,
+      ratesData,
+      settings.defaultCurrency,
+    ]
+  );
+
+  const handleFloatingChatSend = useCallback(
+    async (question: string, history: AssistantChatHistoryItem[]) => {
+      return askContadoraLocal(question, history);
+    },
+    [askContadoraLocal]
+  );
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
@@ -736,8 +758,10 @@ function FinanceAppContent() {
     );
   }
 
+  const activeNavMeta = NAV_ITEMS.find((item) => item.id === activeSection);
+
   return (
-    <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col lg:flex-row relative">
+    <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed bottom-0 right-0 w-72 h-40 bg-[#FCE79C]/45 rounded-tl-[80%] -z-0"
@@ -760,7 +784,7 @@ function FinanceAppContent() {
       />
 
       {(!isOnline || saveStatus !== 'idle' || syncError) && (
-        <div className="lg:hidden fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+        <div className="md:hidden fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
           {!isOnline ? (
             <div className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
               <CloudOff className="w-3.5 h-3.5 text-[#B85B14]" />
@@ -788,18 +812,37 @@ function FinanceAppContent() {
         </div>
       )}
 
-      <main className="order-1 lg:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-5 lg:px-7 py-2 sm:py-2.5 lg:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
+      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
         {activeSection !== 'inicio' && (
-          <div className="lg:hidden shrink-0 mb-1 flex items-center justify-between gap-2">
+          <header className="md:hidden shrink-0 pb-1.5 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-2 pt-safe">
             <button
               type="button"
               onClick={() => setActiveSection('inicio')}
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 sm:px-3 sm:py-1 inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[30px] sm:min-h-[36px]"
+              aria-label="Volver a Inicio"
+              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Volver a Inicio</span>
+              <ChevronLeft className="w-4 h-4 -ml-0.5" />
+              <span>Inicio</span>
             </button>
-          </div>
+
+            <span className="font-display font-bold text-sm text-[#4A2E1B] truncate">
+              {activeNavMeta?.shortLabel || activeNavMeta?.label || ''}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTx(null);
+                setTxModalType('expense');
+                setTxModalOpen(true);
+              }}
+              aria-label="Registrar movimiento rápido"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCE79C] border-2 border-[#4A2E1B] active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Anotar</span>
+            </button>
+          </header>
         )}
 
         <AnimatePresence mode="wait">
@@ -993,6 +1036,20 @@ function FinanceAppContent() {
               />
             )}
 
+            {activeSection === 'crecimiento' && (
+              <CrecimientoSection
+                transactions={transactions}
+                goals={goals}
+                defaultCurrency={settings.defaultCurrency}
+                ratesData={ratesData}
+                onQuickAddTransaction={(type) => {
+                  setEditingTx(null);
+                  setTxModalType(type);
+                  setTxModalOpen(true);
+                }}
+              />
+            )}
+
             {activeSection === 'configuracion' && (
               <ConfiguracionSection
                 settings={settings}
@@ -1102,13 +1159,15 @@ function FinanceAppContent() {
         </div>
       )}
 
-      <FloatingAssistant
-        open={floatingChatOpen}
-        onToggleOpen={setFloatingChatOpen}
-        presetPrompt={floatingChatPrompt}
-        onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
-        onSendMessage={handleFloatingChatSend}
-      />
+      {(activeSection !== 'asistente' || floatingChatOpen) && (
+        <FloatingAssistant
+          open={floatingChatOpen}
+          onToggleOpen={setFloatingChatOpen}
+          presetPrompt={floatingChatPrompt}
+          onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
+          onSendMessage={handleFloatingChatSend}
+        />
+      )}
     </div>
   );
 }

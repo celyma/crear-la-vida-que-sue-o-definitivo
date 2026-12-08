@@ -8,6 +8,7 @@ export type SectionId =
   | 'metas'
   | 'presupuesto'
   | 'historial'
+  | 'crecimiento'
   | 'configuracion';
 
 export type TransactionType = 'income' | 'expense';
@@ -194,6 +195,7 @@ export const ILLUSTRATIONS = {
   profePilates: '/assets/aistudio/profe_de_pilates_5e8d11b2.jpg',
   secretariaVirtual: '/assets/aistudio/image_2513e27a_f8196d28.jpg',
   facturacion: '/assets/aistudio/facturacion.jpg',
+  crecimiento: '/assets/aistudio/image_4c37d70e_2ef3a13d.jpg',
   contadoraAvatar: '/assets/aistudio/image_731ad1e9_0f5f3455.jpg',
 } as const;
 

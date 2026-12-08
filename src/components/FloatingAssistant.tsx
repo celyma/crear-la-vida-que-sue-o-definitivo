@@ -27,7 +27,7 @@ interface FloatingAssistantProps {
 const INITIAL_WELCOME_MESSAGE: FloatingMessage = {
   id: 'welcome',
   sender: 'assistant',
-  text: '¡Hola! Soy **Clara**, tu asistente guía, contadora y administrativa personal. Trabajo **100% con tus finanzas guardadas en la app (sin usar IA ni internet)** para responderte en serio: si te conviene viajar, cuánto cobrar la hora de Pilates, cómo vas con tus metas o el Monotributo.',
+  text: '¡Hola! Soy **Clara**, tu asistente guía y contadora personal. Trabajo **100% con tus finanzas en la app (sin IA ni internet)**: podés pedirme que te anote un **ingreso o gasto**, consultar cuánto pagás de **Monotributo** (con dólar oficial y euros), o ver viajes, tarifas y metas.',
 };
 
 function renderFormattedText(text: string): React.ReactNode {
@@ -127,11 +127,11 @@ export function FloatingAssistant({
   }, [presetPrompt]);
 
   return (
-    <div className="fixed bottom-[64px] right-2.5 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end gap-2">
+    <div className="fixed bottom-[66px] right-2.5 md:bottom-5 md:right-5 z-40 flex flex-col items-end gap-2">
       {open && (
         <section
           aria-label="Chat con Contadora y Secretaria"
-          className="doodle-card w-[calc(100vw-1.25rem)] sm:w-[395px] max-h-[70dvh] flex flex-col overflow-hidden shadow-[0_12px_30px_rgba(74,46,27,0.22)]"
+          className="doodle-card w-[calc(100vw-1.25rem)] sm:w-[395px] md:w-[410px] max-h-[68dvh] md:max-h-[74dvh] flex flex-col overflow-hidden shadow-[0_12px_30px_rgba(74,46,27,0.22)]"
         >
           {/* Header with Secretary Accountant Avatar */}
           <div className="shrink-0 bg-[#FCE79C] border-b-2 border-[#4A2E1B] px-3 py-2 flex items-center justify-between gap-2">

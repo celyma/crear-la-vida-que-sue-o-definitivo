@@ -865,8 +865,8 @@ export function AsistenteSection({
         })}
       </div>
 
-      {/* Conversational Chat Workspace (Zero Scroll) */}
-      <div className="flex-1 min-h-0 doodle-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 overflow-hidden">
+      {/* Conversational Chat Workspace */}
+      <div className="flex-1 min-h-0 doodle-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 overflow-y-auto overscroll-contain lg:overflow-hidden">
         {/* Chat Thread Header */}
         <div className="shrink-0 space-y-1.5">
           <div className="flex items-start gap-2">
@@ -1398,7 +1398,7 @@ export function AsistenteSection({
                         {activeSummary && activeSummary.prevIncome > 0
                           ? `Mes pasado: +${formatMoney(activeSummary.prevIncome, activeSummary.currency)}. `
                           : ''}
-                        Escribime abajo lo que quieras consultar: viajes, tarifas, ahorros o Monotributo (funciona sin internet con tus datos reales).
+                        Escribime abajo: podés pedir *"anotame un gasto/ingreso..."*, consultar Monotributo (con USD oficial y EUR), tarifas o planes (100% sin internet).
                       </p>
                     </div>
                   )}
@@ -1410,13 +1410,13 @@ export function AsistenteSection({
                     maxLength={800}
                     value={aiQuestion}
                     onChange={(e) => setAiQuestion(e.target.value)}
-                    placeholder="Preguntale a Clara lo que quieras..."
+                    placeholder="Preguntale a Clara o pedile anotar un movimiento..."
                     aria-label="Consulta a Clara"
                     className="flex-1 min-w-0 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1 text-xs sm:text-sm"
                   />
                   <button
                     type="submit"
-                    disabled={aiLoading}
+                    disabled={aiLoading || !aiQuestion.trim()}
                     aria-label="Enviar consulta"
                     className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3.5 py-1 inline-flex items-center gap-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50 shrink-0"
                   >

@@ -157,7 +157,7 @@ export function ConfiguracionSection({
           onSubmit={(e) => void handlePrefsSubmit(e)}
           className={`${
             mobileTab === 'prefs' ? 'flex' : 'hidden lg:flex'
-          } lg:col-span-5 doodle-card p-2.5 sm:p-4 space-y-2 flex-col justify-between min-h-0 overflow-hidden`}
+          } lg:col-span-5 doodle-card p-2.5 sm:p-4 space-y-2 flex-col justify-between min-h-0 overflow-y-auto overscroll-contain lg:overflow-hidden`}
         >
           <div className="space-y-2">
             <h2 className="font-display text-sm sm:text-lg font-bold text-[#4A2E1B]">
@@ -318,7 +318,7 @@ export function ConfiguracionSection({
             aria-labelledby="cfg-security-heading"
             className={`${
               mobileTab === 'security' ? 'flex' : 'hidden lg:flex'
-            } doodle-card p-2.5 sm:p-3.5 space-y-2 flex-1 min-h-0 flex-col justify-between overflow-hidden`}
+            } doodle-card p-2.5 sm:p-3.5 space-y-2 flex-1 min-h-0 flex-col justify-between overflow-y-auto overscroll-contain lg:overflow-hidden`}
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
