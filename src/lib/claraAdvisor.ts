@@ -282,27 +282,14 @@ function toArs(amount: number, currency: CurrencyCode, ratesData: ExchangeRatesD
 function formatArsWithFx(arsAmount: number, ratesData: ExchangeRatesData | null): string {
   const arsTxt = formatMoney(arsAmount, 'ARS');
   if (!ratesData) {
-    return `**${arsTxt}** (sin cotización local cacheada aún para USD oficial/EUR)`;
+    return `**${arsTxt}**`;
   }
   const usd = convertAmount(arsAmount, 'ARS', 'USD', ratesData);
   const eur = convertAmount(arsAmount, 'ARS', 'EUR', ratesData);
   if (usd === null || eur === null) {
     return `**${arsTxt}**`;
   }
-  return `**${arsTxt}** (≈ **${formatMoney(usd, 'USD')} oficial** · **${formatMoney(eur, 'EUR')}**)`;
-}
-
-function formatFxRatesLine(ratesData: ExchangeRatesData | null): string | null {
-  if (!ratesData) return null;
-  const arsPerUsd = ratesData.rates.ARS;
-  const arsPerEur = roundMoney(ratesData.rates.ARS / ratesData.rates.EUR);
-  return `Cotización oficial guardada: **1 USD = $ ${arsPerUsd.toLocaleString('es-AR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ARS** · **1 EUR = $ ${arsPerEur.toLocaleString('es-AR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ARS**`;
+  return `**${arsTxt}** (${formatMoney(usd, 'USD')} oficial / ${formatMoney(eur, 'EUR')})`;
 }
 
 function parseLocalizedNumber(rawNum: string): number {
@@ -1105,7 +1092,7 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
     ) ||
     (/^(?:hola+|buen\s+dia|buenos\s+dias|buenas\s+tardes|buenas\s+noches)\b/.test(norm) &&
       norm.length <= 42 &&
-      !/\b(monotributo|dolar|euro|comercio|jubil|costo|hora|pilates|secretaria|gasto|ingreso|ahorro|meta|viaj)\b/.test(
+      !/\b(monotributo|dolar\w*|euro\w*|comercio|jubil\w*|costo|hora\w*|pilates|secretaria|gast\w*|ingres\w*|ahorr\w*|meta\w*|viaj\w*)\b/.test(
         norm
       ))
   ) {
@@ -1123,7 +1110,7 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
 
   // Jubilación, edad, aportes ANSES y trámites
   if (
-    /\b(jubil\w*|anses|puam|aportes\s+jubilatorios|edad\s+jubilatoria|haber\s+minimo|superar\s+la\s+minima|mas\s+que\s+la\s+minima|tramite\w*\s+jubil)\b/.test(
+    /\b(jubil\w*|anses|puam|aportes\s+jubilatorios|edad\s+jubilatoria|haber\s+minimo|superar\s+la\s+minima|mas\s+que\s+la\s+minima|tramite\w*\s+jubil\w*)\b/.test(
       norm
     )
   ) {
@@ -1141,7 +1128,7 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
 
   // Tarifas / valor hora de sus servicios
   if (
-    /\b(pilates|secretaria|remota|remoto|presencial|online|estudio|valor\s+hora|por\s+hora|la\s+hora|tarifa|cobrar|honorario|arancel|clase|presupuesto\s+por|precio\s+por)\b/.test(
+    /\b(pilates|secretaria|remota|remoto|presencial|online|estudio\w*|valor\s+hora|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|clase\w*|presupuesto\s+por|precio\s+por)\b/.test(
       norm
     )
   ) {
@@ -1150,7 +1137,7 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
 
   // Monotributo ARCA
   if (
-    /\b(monotributo|afip|arca|factur|recategor|tope|categoria\s*[abc]|cat\.?\s*[abc]|ingresos\s+brutos|iibb|comprobante|factura\s+[ce]|impuesto)\b/.test(
+    /\b(monotributo|afip|arca|factur\w*|recategor\w*|tope\w*|categoria\s*[abc]|cat\.?\s*[abc]|ingresos\s+brutos|iibb|comprobante\w*|factura\s+[ce]|impuesto\w*)\b/.test(
       norm
     )
   ) {
@@ -1159,7 +1146,7 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
 
   // Viajes / compras grandes
   if (
-    /\b(vacacion|viaj|escapada|verano|invierno|mudar|mudanza|comprar|compro|gasto\s+grande|celular|compu|notebook|me\s+conviene\s+ir|me\s+recomendas\s+ir|puedo\s+irme)\b/.test(
+    /\b(vacacion\w*|viaj\w*|escapada\w*|verano|invierno|mudar\w*|mudanza|comprar|compro|gasto\s+grande|celular|compu|notebook|me\s+conviene\s+ir|me\s+recomendas\s+ir|puedo\s+irme)\b/.test(
       norm
     )
   ) {
@@ -1168,7 +1155,7 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
 
   // Metas y ahorro
   if (
-    /\b(ahorr|meta|metas|frasco|mercado\s+pago|colchon|emergencia|repart|separar\s+por\s+mes|cuanto\s+guardar)\b/.test(
+    /\b(ahorr\w*|meta|metas|frasco\w*|mercado\s+pago|colchon|emergencia|repart\w*|separar\s+por\s+mes|cuanto\s+guardar)\b/.test(
       norm
     )
   ) {
@@ -1176,13 +1163,13 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
   }
 
   // Dólar oficial / Euro / conversión
-  if (/\b(dolar|usd|euro|eur|cotizacion|cambio|moneda|oficial|divisa)\b/.test(norm)) {
+  if (/\b(dolar\w*|usd|u\$s|us\$|euro\w*|eur|cotizacion\w*|cambio|moneda\w*|oficial|divisa\w*)\b/.test(norm)) {
     return 'rates_currency';
   }
 
   // Gastos / ingresos / presupuesto del mes
   if (
-    /\b(gasto|gastos|presupuesto|papa|wifi|servicios|fijo|variable|en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|balance|cierre|como\s+vengo|como\s+estoy|ingresos|ganancias|supermercado)\b/.test(
+    /\b(gasto\w*|gast\w+|presupuesto\w*|papa|wifi|servicios|fijo\w*|variable\w*|en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|balance|cierre|como\s+vengo|como\s+estoy|ingres\w*|ganancia\w*|gane|alcanza|supermercado)\b/.test(
       norm
     )
   ) {
@@ -1251,55 +1238,48 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     const fxInline =
       p.currency === 'ARS' && ratesData
-        ? ` (≈ ${formatMoney(convertAmount(p.amount, 'ARS', 'USD', ratesData) || 0, 'USD')} oficial · ${formatMoney(convertAmount(p.amount, 'ARS', 'EUR', ratesData) || 0, 'EUR')})`
+        ? ` (${formatMoney(convertAmount(p.amount, 'ARS', 'USD', ratesData) || 0, 'USD')} oficial / ${formatMoney(convertAmount(p.amount, 'ARS', 'EUR', ratesData) || 0, 'EUR')})`
         : '';
 
     const typeWord = p.type === 'income' ? 'ingreso' : 'egreso';
+    const whenText = formatDateLabelEs(p.date, s.now).toLowerCase();
     const marginNote = isSamePeriod
-      ? `Saldo de ${s.currentStats.label}: **${formatMoney(updatedMarginArs, 'ARS')}**.`
-      : `Cargado en **${p.date.slice(0, 7)}**.`;
+      ? `Tu saldo de ${s.currentStats.label} queda en **${formatMoney(updatedMarginArs, 'ARS')}**.`
+      : `Quedó guardado en **${p.date.slice(0, 7)}**.`;
 
     return {
       transactionToCreate: p,
-      reply: [
-        `Listo, anoté tu **${typeWord}**:`,
-        `• **${p.category}** · ${p.description}: **${formatMoney(p.amount, p.currency)}**${fxInline}`,
-        `• **Fecha:** ${formatDateLabelEs(p.date, s.now)} · **Nota:** ${p.notes}`,
-        marginNote,
-      ].join('\n'),
+      reply: `Listo, anoté tu ${typeWord} de **${formatMoney(p.amount, p.currency)}**${fxInline} en **${p.category}** (${p.description}, ${whenText}). ${marginNote}`,
     };
   }
 
   const topic = detectTopic(question, input.history);
   const monthIncomeTxt = formatMoney(s.refIncomeArs, 'ARS');
-  const monthFixedTxt = formatMoney(s.refFixedArs, 'ARS');
-  const monthVarTxt = formatMoney(s.refVariableArs, 'ARS');
   const monthExpTxt = formatMoney(s.refExpenseArs, 'ARS');
   const monthMarginTxt = formatMoney(s.refMarginArs, 'ARS');
   const hasAnyData =
     input.transactions.length > 0 || s.activeGoals.length > 0 || input.invoices.length > 0;
 
-  // 1) SALUDOS Y DESPEDIDAS — BREVES Y SIN TEXTO EXTRA NO PEDIDO
+  // 1) SALUDOS Y DESPEDIDAS — NATURALES Y BREVES
   if (topic === 'small_talk') {
     if (/\b(gracias|mil gracias|muchas gracias|genial|perfecto|joya|dale|ok|okey|listo)\b/.test(normQ)) {
-      return { reply: `¡De nada! Cuando necesites anotar algo o consultar un número, avisame.` };
+      return { reply: `¡De nada! Cuando quieras vemos otro número o anotamos algo.` };
     }
     if (/\b(chau|nos vemos|hasta luego|beso)\b/.test(normQ)) {
-      return { reply: `¡Chau! Que tengas lindo día, acá estoy cuando me necesites.` };
+      return { reply: `¡Chau! Que tengas lindo día.` };
     }
     if (/\b(buen dia|buenos dias)\b/.test(normQ)) {
-      return { reply: `¡Buen día! ¿Cómo estás? Decime en qué te ayudo hoy.` };
+      return { reply: `¡Buen día! ¿Cómo estás? Decime qué necesitás.` };
     }
     if (/\b(buenas tardes)\b/.test(normQ)) {
-      return { reply: `¡Buenas tardes! ¿Cómo venís hoy? Decime qué necesitás.` };
+      return { reply: `¡Buenas tardes! ¿Cómo venís? Decime qué querés ver.` };
     }
     if (/\b(buenas noches)\b/.test(normQ)) {
-      return { reply: `¡Buenas noches! ¿En qué te ayudo hoy?` };
+      return { reply: `¡Buenas noches! Decime en qué te ayudo.` };
     }
     return { reply: `¡Hola! ¿Cómo estás? Decime qué querés anotar o consultar.` };
   }
 
-  // Topics that work cleanly with live Argentine references even with 0 user transactions
   const zeroDataOkTopics: IntentTopic[] = [
     'monotributo',
     'rates_currency',
@@ -1312,72 +1292,62 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
   if (!hasAnyData && !zeroDataOkTopics.includes(topic)) {
     return {
-      reply: `Todavía no tenés movimientos en ${s.currentStats.label}. Decime *"anotame un gasto..."* o *"anotame un ingreso..."* y lo cargo en el acto.`,
+      reply: `Todavía no tenés movimientos cargados en ${s.currentStats.label}. Si querés anotar uno, decime qué entró o qué gastaste y lo guardo.`,
     };
   }
 
-  // 2) SUELDO EMPLEADOS DE COMERCIO (CCT 130/75 PART-TIME vs FULL-TIME + COMPARATIVA)
+  // 2) SUELDO EMPLEADOS DE COMERCIO (PART-TIME vs FULL-TIME + COMPARATIVA)
   if (topic === 'comercio_comparison') {
     const fullArs = bm.comercio.fullTimeGrossArs;
     const partArs = bm.comercio.partTimeGrossArs;
-    const fxRates = formatFxRatesLine(ratesData);
 
-    const lines = [
-      `**Referencia Empleados de Comercio (${bm.comercio.category} · ${bm.comercio.periodLabel}):**`,
-      `• **Full-Time (48 hs/sem):** ${formatArsWithFx(fullArs, ratesData)}/mes`,
-      `• **Part-Time (24 hs/sem):** ${formatArsWithFx(partArs, ratesData)}/mes`,
-    ];
-
+    let compareText = `Si cargás tus ingresos de este mes, lo comparo directo con lo tuyo.`;
     if (s.refIncomeArs > 0) {
       const diffPartPct = Math.round(((s.refIncomeArs - partArs) / partArs) * 100);
       const diffFullPct = Math.round(((s.refIncomeArs - fullArs) / fullArs) * 100);
       const partTxt =
         diffPartPct >= 0
-          ? `**${diffPartPct}% arriba** del Part-Time`
-          : `**${Math.abs(diffPartPct)}% abajo** del Part-Time`;
+          ? `un **${diffPartPct}% arriba** del part-time`
+          : `un **${Math.abs(diffPartPct)}% abajo** del part-time`;
       const fullTxt =
         diffFullPct >= 0
-          ? `**${diffFullPct}% arriba** del Full-Time`
-          : `**${Math.abs(diffFullPct)}% abajo** del Full-Time`;
-      lines.push(
-        `• **Tu ingreso (${s.currentStats.label}):** ${formatArsWithFx(
-          s.refIncomeArs,
-          ratesData
-        )} → estás ${partTxt} y ${fullTxt}.`
-      );
-    } else {
-      lines.push(
-        `• Cargá tus ingresos del mes para compararlos directo contra el Part-Time y el Full-Time.`
-      );
+          ? `un **${diffFullPct}% arriba** del full-time`
+          : `un **${Math.abs(diffFullPct)}% abajo** del full-time`;
+      compareText = `Con lo que ganaste en ${s.currentStats.label} (${formatMoney(
+        s.refIncomeArs,
+        'ARS'
+      )}), estás ${partTxt} y ${fullTxt}.`;
     }
-    if (fxRates) lines.push(`• ${fxRates}`);
-    return { reply: lines.join('\n') };
+
+    return {
+      reply: `Hoy un empleado de Comercio (${bm.comercio.category}) gana ${formatArsWithFx(
+        partArs,
+        ratesData
+      )} part-time y ${formatArsWithFx(fullArs, ratesData)} full-time por mes. ${compareText}`,
+    };
   }
 
   // 3) COSTO DE VIDA HOY EN ARGENTINA + IPC INDEC
   if (topic === 'cost_of_living') {
     const cbtAdult = bm.costOfLiving.cbtAdultArs;
-    const cbaAdult = bm.costOfLiving.cbaAdultArs;
     const cbtFamily = bm.costOfLiving.cbtFamilyArs;
     const ipcMes = bm.inflation.monthlyPct.toLocaleString('es-AR', { maximumFractionDigits: 1 });
     const ipcAnual = bm.inflation.interannualPct.toLocaleString('es-AR', { maximumFractionDigits: 1 });
 
-    const lines = [
-      `**Costo de vida hoy en Argentina (${bm.costOfLiving.source} · ${bm.costOfLiving.periodLabel}):**`,
-      `• **Canasta Básica Total (1 adulto):** ${formatArsWithFx(cbtAdult, ratesData)}/mes (alimentaria CBA: ${formatMoney(cbaAdult, 'ARS')})`,
-      `• **Canasta familia tipo (4 pers.):** ${formatArsWithFx(cbtFamily, ratesData)}/mes`,
-      `• **Inflación IPC (${bm.inflation.isLive ? 'INDEC en vivo' : 'último dato'}):** **${ipcMes}% mensual** · **${ipcAnual}% interanual**.`,
-    ];
+    const spentNote =
+      s.refExpenseArs > 0
+        ? ` En tu caso, este mes llevás gastado ${formatArsWithFx(s.refExpenseArs, ratesData)}.`
+        : '';
 
-    if (s.refExpenseArs > 0) {
-      lines.push(
-        `• **Tu gasto mensual real (${s.currentStats.label}):** ${formatArsWithFx(
-          s.refExpenseArs,
-          ratesData
-        )} (fijos ${monthFixedTxt} · variables ${monthVarTxt}).`
-      );
-    }
-    return { reply: lines.join('\n') };
+    return {
+      reply: `Hoy vivir en Argentina cuesta alrededor de ${formatArsWithFx(
+        cbtAdult,
+        ratesData
+      )} al mes para una persona adulta y ${formatArsWithFx(
+        cbtFamily,
+        ratesData
+      )} para una familia tipo, con una inflación de **${ipcMes}%** en el último mes y **${ipcAnual}%** anual.${spentNote}`,
+    };
   }
 
   // 4) JUBILACIÓN: EDAD, MÍNIMA, TRÁMITES Y FONDO PROPIO
@@ -1395,30 +1365,26 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         ? roundMoney(s.refIncomeArs * 0.1)
         : 50_000;
 
-    const lines = [
-      `**Jubilación en Argentina (${r.periodLabel}):**`,
-      `• **Edad:** **${r.femaleAge} años mujeres** / **${r.maleAge} años hombres** con **${r.requiredYears} años de aportes** (o **PUAM** a los ${r.puamAge} años al 80% de la mínima).`,
-      `• **Mínima ANSES + bono hoy:** ${formatArsWithFx(r.totalMinPensionArs, ratesData)}/mes.`,
-      `• **Trámites para cobrar más que la mínima:**`,
-      `  1. Revisá **Mi ANSES → Historia Laboral** que estén acreditados todos tus aportes SIPA del Monotributo (${formatMoney(monoScales.A.sipaArs, 'ARS')}/mes) y años en relación de dependencia.`,
-      `  2. Pedí **Reconocimiento de Servicios** en ANSES 6 meses antes de la edad y presentá todos los recibos que mejoren tus últimos 10 años.`,
-      `• **Fondo propio anticipado:** como en Monotributo Cat. A el haber estatal queda cerca de la mínima, separá ${formatArsWithFx(
+    const savedNote =
+      retSavedArs > 0
+        ? ` (hoy ya tenés **${formatMoney(retSavedArs, 'ARS')}** guardados ahí)`
+        : '';
+
+    return {
+      reply: `En Argentina te jubilás a los **${r.femaleAge} años** las mujeres y **${r.maleAge}** los hombres con **${r.requiredYears} años de aportes**, y la mínima con bono hoy está en ${formatArsWithFx(
+        r.totalMinPensionArs,
+        ratesData
+      )}.\nPara cobrar más que la mínima, entrá en **Mi ANSES → Historia Laboral** para chequear tus aportes y pedí el **Reconocimiento de Servicios** 6 meses antes; además te conviene ir separando ${formatArsWithFx(
         monthlySuggest,
         ratesData
-      )}/mes en tu meta **Jubilación** (hoy llevás ${formatArsWithFx(retSavedArs, ratesData)}).`,
-    ];
-    return { reply: lines.join('\n') };
+      )} por mes en tu meta **Jubilación**${savedNote}.`,
+    };
   }
 
-  // 5) VALOR HORA PARA SUS 3 SERVICIOS (SECRETARIA REMOTA, PILATES PRESENCIAL ESTUDIO, PILATES ONLINE)
+  // 5) VALOR HORA PARA SUS 3 SERVICIOS
   if (topic === 'hourly_rate') {
     const baseCostArs =
       s.refExpenseArs > 0 ? s.refExpenseArs : bm.costOfLiving.cbtAdultArs;
-    const costOriginLabel =
-      s.refExpenseArs > 0
-        ? `tus gastos (${monthExpTxt})`
-        : `Canasta Básica adulto (${formatMoney(baseCostArs, 'ARS')}, aún sin gastos cargados)`;
-
     const ipcRate = Math.max(0, bm.inflation.monthlyPct) / 100;
     const inflationAdjustedCost = roundMoney(baseCostArs * (1 + ipcRate));
     const savings20 = roundMoney(inflationAdjustedCost * 0.2);
@@ -1448,47 +1414,29 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       roundMoney((bm.marketHourlyRatesArs.pilatesOnline.min + bm.marketHourlyRatesArs.pilatesOnline.max) / 2)
     );
 
-    const lines = [
-      `**Tu piso real por hora (${parsedHours} hs/mes · con +${bm.inflation.monthlyPct.toLocaleString('es-AR')}% IPC, 20% ahorro${
-        monoProvision > 0 ? ' y Monotributo Cat. A' : ''
-      } sobre ${costOriginLabel}):** ${formatArsWithFx(floorHourlyArs, ratesData)}/h.`,
-    ];
-
+    const parts: string[] = [];
     if (asksSecretaria || specificCount === 0) {
-      const mkt = bm.marketHourlyRatesArs.secretariaRemota;
-      lines.push(
-        `• **Secretaria remota:** sugerido ${formatArsWithFx(
-          secSuggest,
-          ratesData
-        )}/h (mercado AR: ${formatMoney(mkt.min, 'ARS')} – ${formatMoney(mkt.max, 'ARS')}/h).`
-      );
+      parts.push(`para **Secretaria remota**, ${formatArsWithFx(secSuggest, ratesData)} la hora`);
     }
     if (asksPresencial || (asksPilates && !asksOnline) || specificCount === 0) {
-      const mkt = bm.marketHourlyRatesArs.pilatesPresencial;
-      lines.push(
-        `• **Pilates presencial en estudio:** sugerido ${formatArsWithFx(
-          pilEstSuggest,
-          ratesData
-        )}/h (mercado AR: ${formatMoney(mkt.min, 'ARS')} – ${formatMoney(
-          mkt.max,
-          'ARS'
-        )}/h, o ${mkt.commissionRange}).`
+      parts.push(
+        `para **Pilates presencial en estudio**, ${formatArsWithFx(pilEstSuggest, ratesData)} la hora`
       );
     }
     if (asksOnline || (asksPilates && !asksPresencial) || specificCount === 0) {
-      const mkt = bm.marketHourlyRatesArs.pilatesOnline;
-      lines.push(
-        `• **Pilates online:** sugerido ${formatArsWithFx(
-          pilOnlSuggest,
-          ratesData
-        )}/h (mercado AR: ${formatMoney(mkt.min, 'ARS')} – ${formatMoney(mkt.max, 'ARS')}/h).`
-      );
+      parts.push(`para **Pilates online**, ${formatArsWithFx(pilOnlSuggest, ratesData)} la hora`);
     }
 
-    lines.push(
-      `Si trabajás otras horas al mes, decime *"para 80 horas al mes"* y lo recalculo.`
-    );
-    return { reply: lines.join('\n') };
+    const ratesText =
+      parts.length === 1
+        ? parts[0]
+        : parts.length === 2
+        ? `${parts[0]}, y ${parts[1]}`
+        : `${parts[0]}, ${parts[1]}, y ${parts[2]}`;
+
+    return {
+      reply: `Contando tus gastos, la inflación del ${bm.inflation.monthlyPct.toLocaleString('es-AR')}% y un 20% para ahorrar, trabajando ${parsedHours} horas al mes te conviene cobrar ${ratesText}. Si trabajás otra cantidad de horas, decime cuántas y te lo ajusto.`,
+    };
   }
 
   // 6) VIAJES, VACACIONES O COMPRA IMPORTANTE
@@ -1520,7 +1468,6 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
             .map((g) => toArs(g.savedAmount, g.currency, ratesData))
         )
       : s.vacationSavedArs;
-    const relatedJarName = isMoving ? 'Mudarme sola' : 'Vacaciones';
     const cushionGapArs = Math.max(0, roundMoney(s.cushion2MonthsFixedArs - s.totalSavedArs));
     const safeTotalForPlanArs = Math.max(
       0,
@@ -1528,62 +1475,53 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     );
 
     if (budgetArs > 0) {
-      const canAfford = safeTotalForPlanArs >= budgetArs && s.cushionReady;
-      const verdict = canAfford
-        ? `¡Sí, llegás bien ${planLabel}!`
-        : relatedJarArs + projectedFutureSaveArs >= budgetArs
-        ? `Llegás justo ${planLabel}, pero cuidá no desarmar tu colchón de 2 meses.`
-        : `Hoy te faltan ${formatMoney(
-            Math.max(0, roundMoney(budgetArs - safeTotalForPlanArs)),
+      if (safeTotalForPlanArs >= budgetArs && s.cushionReady) {
+        return {
+          reply: `Sí, llegás tranquila ${planLabel}. Entre lo que ya tenés apartado y lo que venís ahorrando juntás **${formatMoney(
+            roundMoney(relatedJarArs + projectedFutureSaveArs),
             'ARS'
-          )} para hacerlo tranquila.`;
+          )}**, sin tocar tu respaldo.`,
+        };
+      }
+      if (relatedJarArs + projectedFutureSaveArs >= budgetArs) {
+        return {
+          reply: `Con los números de hoy llegás justo ${planLabel}, porque te usaría parte de tu fondo de respaldo. Si podés sumar un extra antes, vas mucho más holgada.`,
+        };
+      }
       return {
-        reply: [
-          verdict,
-          `• **Tu cuenta:** margen libre ${monthMarginTxt}/mes × ${monthsLeft} mes/es + frasco ${relatedJarName} (${formatMoney(
-            relatedJarArs,
-            'ARS'
-          )}) = **${formatMoney(roundMoney(relatedJarArs + projectedFutureSaveArs), 'ARS')}** (${
-            s.cushionReady ? 'colchón cubierto' : `faltan ${formatMoney(cushionGapArs, 'ARS')} de colchón`
-          }).`,
-        ].join('\n'),
+        reply: `Hoy te faltarían **${formatMoney(
+          Math.max(0, roundMoney(budgetArs - safeTotalForPlanArs)),
+          'ARS'
+        )}** para llegar cómoda ${planLabel}.`,
       };
     }
 
     return {
-      reply: [
+      reply:
         s.refMarginArs > 0
-          ? `Venís con **${monthMarginTxt}/mes** libre y **${formatMoney(
+          ? `Venís ahorrando unos **${monthMarginTxt}** por mes y ya tenés **${formatMoney(
               relatedJarArs,
               'ARS'
-            )}** en ${relatedJarName}. En ${monthsLeft} mes/es juntás ~**${formatMoney(
+            )}** apartados, así que en ${monthsLeft} meses juntarías cerca de **${formatMoney(
               roundMoney(relatedJarArs + projectedFutureSaveArs),
               'ARS'
-            )}**.`
-          : `Este mes cerraste sin margen libre (${monthIncomeTxt} vs ${monthExpTxt}).`,
-        `Decime cuánto estimás gastar (ej: *"$ 800.000"*) y te confirmo exacto.`,
-      ].join('\n'),
+            )}**. ¿Cuánto calculás gastar aproximadamente?`
+          : `Este mes cerraste justo (${monthIncomeTxt} contra ${monthExpTxt}). Contame cuánto pensás gastar y vemos cómo armarlo.`,
     };
   }
 
   // 7) METAS, FRASCOS Y AHORRO MENSUAL
   if (topic === 'savings_goals') {
     const freeArs = s.currentStats.availableAfterContribArs;
-    const cushionGap = Math.max(0, roundMoney(s.cushion2MonthsFixedArs - s.totalSavedArs));
-    const topGoals = s.activeGoals
-      .slice(0, 3)
-      .map((g) => `${g.name}: ${formatMoney(g.savedAmount, g.currency)}`)
-      .join(' · ');
-
+    const totalSavedTxt = formatArsWithFx(s.totalSavedArs, ratesData);
     return {
-      reply: [
+      reply:
         freeArs > 0
-          ? `Este mes te quedan **${formatArsWithFx(freeArs, ratesData)}** libres para metas.`
-          : `Este mes no quedó margen libre sin asignar (${monthIncomeTxt} entradas vs ${monthExpTxt} salidas).`,
-        `• **Tus metas:** ${formatMoney(s.totalSavedArs, 'ARS')} en total (${topGoals || 'sin metas'}). Colchón 2m: ${
-          s.cushionReady ? 'cubierto' : `faltan ${formatMoney(cushionGap, 'ARS')}`
-        }.`,
-      ].join('\n'),
+          ? `Este mes te quedan ${formatArsWithFx(
+              freeArs,
+              ratesData
+            )} libres para sumar a tus metas. En total ya llevás ${totalSavedTxt} ahorrados.`
+          : `Este mes ya asignaste todo lo disponible (${monthIncomeTxt} de ingresos vs ${monthExpTxt} de gastos). En total llevás ${totalSavedTxt} ahorrados en tus metas.`,
     };
   }
 
@@ -1601,36 +1539,28 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     const scale = monoScales[requestedCat];
     const usedPct = roundMoney((s.last12BilledArs / scale.annualCapArs) * 100);
-    const fxRefLine = formatFxRatesLine(ratesData);
 
-    const lines = [
-      `**Monotributo Categoría ${scale.code}** (${bm.monotributo.source} · vigencia ${bm.monotributo.vigencia}):`,
-      `• **Cuota mensual (servicios):** ${formatArsWithFx(scale.totalServicesArs, ratesData)}`,
-      `• **Desglose:** Imp. integrado ${formatMoney(scale.integratedTaxServicesArs, 'ARS')} + SIPA ${formatMoney(
-        scale.sipaArs,
+    return {
+      reply: `La cuota del **Monotributo Categoría ${scale.code}** hoy es de ${formatArsWithFx(
+        scale.totalServicesArs,
+        ratesData
+      )} por mes y vence el día ${MONOTRIBUTO_DUE_DAY}. El tope anual de la categoría es **${formatMoney(
+        scale.annualCapArs,
         'ARS'
-      )} + Obra social ${formatMoney(scale.obraSocialArs, 'ARS')}`,
-      `• **Tope anual:** ${formatMoney(scale.annualCapArs, 'ARS')} (llevás **${formatMoney(
-        s.last12BilledArs,
-        'ARS'
-      )}** · ${usedPct}% usado). Vence el día ${MONOTRIBUTO_DUE_DAY}.`,
-    ];
-    if (fxRefLine) lines.push(`• ${fxRefLine}`);
-    return { reply: lines.join('\n') };
+      )}** y llevás facturado un **${usedPct}%**.`,
+    };
   }
 
   // 9) COTIZACIONES Y CONVERSIÓN ARS <-> USD OFICIAL / EUR
   if (topic === 'rates_currency') {
-    const foreignNote = getForeignHoldingsNote(s.activeGoals, ratesData);
     if (!ratesData) {
       return {
-        reply: `Sin cotización oficial guardada aún. Conectate una vez o tocá **Actualizar** en **Configuración** y la guardo para usar incluso sin internet.${
-          foreignNote ? ` ${foreignNote}` : ''
-        }`,
+        reply: `Todavía no tengo la cotización oficial guardada. Conectate a internet una vez o tocá **Actualizar** en Configuración.`,
       };
     }
 
-    const fxLine = formatFxRatesLine(ratesData);
+    const arsPerUsd = formatMoney(ratesData.rates.ARS, 'ARS');
+    const arsPerEur = formatMoney(roundMoney(ratesData.rates.ARS / ratesData.rates.EUR), 'ARS');
     const mentionedMoney = parseMoneyMention(question, 'ARS', 1);
 
     if (mentionedMoney) {
@@ -1641,64 +1571,58 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       const asEur = convertAmount(amt, cur, 'EUR', ratesData) ?? 0;
 
       return {
-        reply: [
-          `**${formatMoney(amt, cur)}** hoy equivale a:`,
-          `• **Pesos:** ${formatMoney(asArs, 'ARS')} · **USD oficial:** ${formatMoney(
-            asUsd,
-            'USD'
-          )} · **Euros:** ${formatMoney(asEur, 'EUR')}`,
-          fxLine || '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
+        reply: `**${formatMoney(amt, cur)}** hoy son **${formatMoney(asArs, 'ARS')}**, **${formatMoney(
+          asUsd,
+          'USD'
+        )} oficial** o **${formatMoney(asEur, 'EUR')}**.`,
       };
     }
 
+    const foreignNote = getForeignHoldingsNote(s.activeGoals, ratesData);
     return {
-      reply: `${fxLine} (${ratesData.source}).${foreignNote ? ` ${foreignNote}` : ''}`,
+      reply: `Hoy el dólar oficial está en **${arsPerUsd}** y el euro en **${arsPerEur}** (${ratesData.source}).${
+        foreignNote ? ` ${foreignNote}` : ''
+      }`,
     };
   }
 
   // 10) GASTOS, INGRESOS Y PRESUPUESTOS DEL MES
   if (topic === 'expenses_budgets') {
-    const topExp = s.currentStats.topExpenseCategories.slice(0, 3);
-    const topTxt =
-      topExp.length > 0
-        ? topExp.map((e) => `${e.category} (${formatMoney(e.amountArs, 'ARS')})`).join(', ')
-        : 'sin gastos cargados';
+    const topExp = s.currentStats.topExpenseCategories[0];
+    const topNote = topExp
+      ? ` Lo que más peso tuvo fue **${topExp.category}** (${formatMoney(topExp.amountArs, 'ARS')}).`
+      : '';
     const warnBudget = s.monthBudgets.find((b) => b.pct >= 80);
+    const warnNote = warnBudget
+      ? ` Ojo que en **${warnBudget.name}** ya usaste el ${Math.round(warnBudget.pct)}%.`
+      : '';
 
-    const lines = [
-      `**${s.currentStats.label}:** entraron **${formatMoney(
+    return {
+      reply: `En ${s.currentStats.label} te entraron **${formatMoney(
         s.currentStats.incomeArs,
         'ARS'
-      )}**, salieron **${formatMoney(s.currentStats.expenseArs, 'ARS')}** → saldo **${formatArsWithFx(
+      )}** y gastaste **${formatMoney(
+        s.currentStats.expenseArs,
+        'ARS'
+      )}**, así que te quedan ${formatArsWithFx(
         s.currentStats.marginArs,
         ratesData
-      )}**.`,
-      `• Fijos ${formatMoney(s.currentStats.fixedExpenseArs, 'ARS')} · Variables ${formatMoney(
-        s.currentStats.variableExpenseArs,
-        'ARS'
-      )} · Top: ${topTxt}.`,
-    ];
-    if (warnBudget) {
-      lines.push(`• Atención en **${warnBudget.name}**: ya usaste el ${Math.round(warnBudget.pct)}%.`);
-    }
-    return { reply: lines.join('\n') };
+      )}.${topNote}${warnNote}`,
+    };
   }
 
-  // 11) CUALQUIER OTRA CONSULTA — BREVE Y DIRECTA, SIN VOLCAR DATOS NO PEDIDOS
+  // 11) CUALQUIER OTRA CONSULTA
   const emotionalStress = /\b(cansad|estres|preocup|miedo|no llego|mal|bajon|complicad|agobiad|triste|dificil)\b/.test(
     normQ
   );
   if (emotionalStress) {
     return {
-      reply: `Tranquila, lo ordenamos paso a paso. Decime qué gasto o tema querés revisar primero y lo vemos juntas.`,
+      reply: `Tranquila, lo vamos viendo paso a paso. ¿Qué querés revisar primero?`,
     };
   }
 
   return {
-    reply: `No estoy segura de qué dato puntual querés ver. Podés pedirme que anote un ingreso o gasto, consultar el Monotributo, comparar con Comercio, ver costo de vida, jubilación o tus tarifas por hora.`,
+    reply: `No te entendí del todo esa pregunta. ¿Querés que anote un ingreso o gasto, o consultar Monotributo, Comercio, costo de vida, jubilación o tus tarifas por hora?`,
   };
 }
 
