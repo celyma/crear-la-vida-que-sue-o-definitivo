@@ -15,7 +15,7 @@ import {
   type Goal,
   type Transaction,
 } from '../../types.ts';
-import { EmptyStateCard } from '../DoodleChrome.tsx';
+import { EmptyStateCard, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 
 interface CrecimientoSectionProps {
   transactions: Transaction[];
@@ -224,11 +224,11 @@ export function CrecimientoSection({
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <img
+          <PhotoIllustrationImg
             src={ILLUSTRATIONS.crecimiento}
             alt="Crecimiento económico"
-            className="w-9 h-9 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0 shadow-[0_3px_0_#EADCC0]"
-            draggable={false}
+            framed
+            className="w-10 h-10 sm:w-12 sm:h-12"
           />
           <div className="min-w-0">
             <h1 className="font-display text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">

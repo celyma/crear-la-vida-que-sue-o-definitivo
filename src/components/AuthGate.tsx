@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Fingerprint, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
 import { ILLUSTRATIONS } from '../types.ts';
 import { IllustrationImg, SparkleAccent } from './DoodleChrome.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
@@ -9,9 +9,11 @@ interface AuthGateProps {
   authError: string | null;
   busy: boolean;
   pinPreVerified: boolean;
+  biometricReady?: boolean;
   onGoogleSignIn: () => Promise<void>;
   onPinLogin: (pin: string) => Promise<void>;
   onVerifyPin: (pin: string) => Promise<void>;
+  onBiometricUnlock?: () => Promise<void>;
   onCancelPinPreVerify?: () => void;
   onSignOut: () => Promise<void>;
 }
@@ -21,9 +23,11 @@ export function AuthGate({
   authError,
   busy,
   pinPreVerified,
+  biometricReady = false,
   onGoogleSignIn,
   onPinLogin,
   onVerifyPin,
+  onBiometricUnlock,
   onCancelPinPreVerify,
   onSignOut,
 }: AuthGateProps) {
@@ -81,7 +85,7 @@ export function AuthGate({
     e.preventDefault();
     setLocalError(null);
     if (!/^\d{4,8}$/.test(pin)) {
-      setLocalError('Ingresa tu PIN de 4 a 8 dígitos numéricos.');
+      setLocalError('Ingresá tu PIN de 4 a 8 dígitos numéricos.');
       return;
     }
 
@@ -96,46 +100,44 @@ export function AuthGate({
   };
 
   return (
-    <div className="h-[100dvh] w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-2.5 sm:p-5">
+    <div className="h-[100dvh] w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-3 sm:p-5">
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 bottom-0 h-36 bg-[#FCE79C]/55 rounded-t-[60%]"
+        className="pointer-events-none fixed inset-x-0 bottom-0 h-36 sm:h-44 bg-[#FCE79C]/65 rounded-t-[55%]"
       />
 
-      <div className="doodle-card relative z-10 max-w-md w-full max-h-[94dvh] overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-2.5 sm:space-y-3.5 text-center">
-        <div className="flex items-center justify-center gap-2.5 sm:gap-3">
+      <div className="doodle-card relative z-10 max-w-[390px] sm:max-w-md w-full max-h-[94dvh] overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3 sm:space-y-4 text-center">
+        <div className="flex items-center justify-center gap-2.5">
           <SparkleAccent className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           <IllustrationImg
             src={mode === 'pin' || tab === 'pin' ? ILLUSTRATIONS.configuracion : ILLUSTRATIONS.inicio}
             alt="Creando la vida que sueño"
-            className="w-16 h-16 sm:w-24 sm:h-24"
+            className="w-20 h-20 sm:w-24 sm:h-24"
           />
           <SparkleAccent className="w-3.5 h-3.5 sm:w-4 sm:h-4" color="#F58E3C" />
         </div>
 
-        <div className="space-y-0.5 sm:space-y-1">
-          <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] text-balance">
+        <div className="space-y-0.5">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] text-balance leading-tight">
             Creando la vida que sueño
           </h1>
-          <p className="text-xs sm:text-sm font-bold text-[#4A2E1B]">
-            Esta web es privada.
-          </p>
+          <p className="text-xs sm:text-sm font-bold text-[#4A2E1B]">Esta app es privada.</p>
           <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug">
             {mode === 'signin'
-              ? 'Acceso exclusivo para la titular. Elige cómo deseas ingresar:'
-              : 'Tu sesión está protegida. Ingresa tu PIN secreto para entrar.'}
+              ? 'Acceso personal exclusivo. Elegí cómo ingresar:'
+              : 'Sesión protegida. Usá tu huella o PIN secreto:'}
           </p>
         </div>
 
         {mode === 'signin' && (
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6]">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6]">
             <button
               type="button"
               onClick={() => {
                 setTab('gmail');
                 setLocalError(null);
               }}
-              className={`py-2 px-3 rounded-full text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer ${
+              className={`py-2 px-2 rounded-full text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer whitespace-nowrap truncate min-h-[40px] ${
                 tab === 'gmail'
                   ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                   : 'text-[#7B583E] border-2 border-transparent'
@@ -149,13 +151,13 @@ export function AuthGate({
                 setTab('pin');
                 setLocalError(null);
               }}
-              className={`py-2 px-3 rounded-full text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer ${
+              className={`py-2 px-2 rounded-full text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer whitespace-nowrap truncate min-h-[40px] ${
                 tab === 'pin'
                   ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                   : 'text-[#7B583E] border-2 border-transparent'
               }`}
             >
-              Con PIN secreto
+              Con PIN
             </button>
           </div>
         )}
@@ -163,43 +165,43 @@ export function AuthGate({
         {(authError || localError) && (
           <div
             role="alert"
-            className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-4 py-2.5 text-sm font-semibold text-[#4A2E1B]"
+            className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-2 text-xs sm:text-sm font-semibold text-[#4A2E1B]"
           >
             {localError || authError}
           </div>
         )}
 
         {mode === 'signin' && tab === 'gmail' ? (
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             <button
               type="button"
               disabled={busy}
               onClick={() => void onGoogleSignIn()}
-              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3.5 font-display font-bold text-base text-[#4A2E1B] flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
             >
-              <ShieldCheck className="w-5 h-5" />
-              {busy ? 'Verificando acceso...' : 'Entrar con Gmail'}
+              <ShieldCheck className="w-5 h-5 shrink-0" />
+              <span>{busy ? 'Verificando acceso...' : 'Entrar con Gmail'}</span>
             </button>
 
-            <div className="pt-1 flex items-center justify-center gap-2 text-xs text-[#7B583E]">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] sm:text-xs text-[#7B583E]">
               <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>Acceso privado exclusivo para la titular</span>
+              <span>Exclusiva para la cuenta titular</span>
             </div>
           </div>
         ) : mode === 'signin' && pinPreVerified ? (
-          <div className="space-y-3.5">
-            <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-4 py-3 text-sm font-semibold text-[#4A2E1B]">
-              PIN secreto verificado. Conecta tu Gmail autorizado una sola vez en este navegador
-              para cargar y guardar tus datos en la nube.
+          <div className="space-y-3">
+            <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#4A2E1B]">
+              PIN verificado. Vinculá tu Gmail autorizado una sola vez en este navegador para
+              sincronizar tus registros.
             </div>
             <button
               type="button"
               disabled={busy}
               onClick={() => void onGoogleSignIn()}
-              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3.5 font-display font-bold text-base text-[#4A2E1B] flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
             >
-              <ShieldCheck className="w-5 h-5" />
-              {busy ? 'Conectando...' : 'Sincronizar con Gmail'}
+              <ShieldCheck className="w-5 h-5 shrink-0" />
+              <span>{busy ? 'Conectando...' : 'Sincronizar con Gmail'}</span>
             </button>
             {onCancelPinPreVerify && (
               <button
@@ -213,30 +215,42 @@ export function AuthGate({
             )}
           </div>
         ) : mode === 'signin' && pinConfigured === false ? (
-          <div className="space-y-3.5">
-            <div className="rounded-2xl border-2 border-[#4A2E1B]/40 bg-[#FCE79C]/55 px-4 py-3 text-xs sm:text-sm text-[#4A2E1B] leading-relaxed">
-              Por seguridad privada, nadie sin tu cuenta puede activar o usar el PIN desde aquí.
-              Entra primero con tu Gmail autorizado para activar el bloqueo con PIN en tu sesión.
+          <div className="space-y-3">
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/35 bg-[#FCE79C]/55 px-3.5 py-2.5 text-xs text-[#4A2E1B] leading-relaxed">
+              Para activar el desbloqueo por PIN o Huella en este dispositivo, entrá primero con tu
+              Gmail autorizado y configuralo en Ajustes.
             </div>
             <button
               type="button"
               disabled={busy}
               onClick={() => void onGoogleSignIn()}
-              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3.5 font-display font-bold text-base text-[#4A2E1B] flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
             >
-              <ShieldCheck className="w-5 h-5" />
-              {busy ? 'Verificando acceso...' : 'Entrar con Gmail'}
+              <ShieldCheck className="w-5 h-5 shrink-0" />
+              <span>{busy ? 'Verificando acceso...' : 'Entrar con Gmail'}</span>
             </button>
           </div>
         ) : (
-          <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-4">
-            <div className="text-left space-y-1.5">
+          <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-3.5">
+            {mode === 'pin' && biometricReady && onBiometricUnlock && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onBiometricUnlock()}
+                className="doodle-pill-btn w-full bg-[#E8F2DF] hover:bg-[#D8EAC8] px-4 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
+              >
+                <Fingerprint className="w-5 h-5 text-[#3C6E29] shrink-0" />
+                <span>Entrar con Huella / Face ID</span>
+              </button>
+            )}
+
+            <div className="text-left space-y-1">
               <label
                 htmlFor="unlock-pin"
                 className="flex items-center gap-1.5 text-xs font-bold text-[#7B583E] pl-1"
               >
                 <KeyRound className="w-3.5 h-3.5" />
-                Ingresa tu PIN secreto
+                Ingresá tu PIN secreto
               </label>
               <div className="relative">
                 <input
@@ -248,14 +262,14 @@ export function AuthGate({
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
                   placeholder="••••"
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-11 py-3 text-center font-numeric text-xl tracking-[0.4em] text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
-                  autoFocus
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-11 py-2.5 text-center font-numeric text-xl tracking-[0.4em] text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+                  autoFocus={!biometricReady}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin((v) => !v)}
                   aria-label={showPin ? 'Ocultar PIN' : 'Mostrar PIN'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full hover:bg-[#FCE79C]/60 flex items-center justify-center text-[#7B583E] cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full hover:bg-[#FCE79C]/60 flex items-center justify-center text-[#7B583E] cursor-pointer"
                 >
                   {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -265,7 +279,7 @@ export function AuthGate({
             <button
               type="submit"
               disabled={busy || pin.length < 4}
-              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-base text-[#4A2E1B] cursor-pointer disabled:opacity-50"
+              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] cursor-pointer disabled:opacity-50 min-h-[48px]"
             >
               {busy ? 'Verificando...' : mode === 'signin' ? 'Entrar con PIN' : 'Desbloquear'}
             </button>
@@ -276,7 +290,7 @@ export function AuthGate({
                   type="button"
                   disabled={busy}
                   onClick={() => void onGoogleSignIn()}
-                  className="underline hover:text-[#4A2E1B] cursor-pointer"
+                  className="underline hover:text-[#4A2E1B] cursor-pointer min-h-[36px]"
                 >
                   Entrar con Gmail
                 </button>
@@ -284,10 +298,10 @@ export function AuthGate({
                   type="button"
                   disabled={busy}
                   onClick={() => void onSignOut()}
-                  className="inline-flex items-center gap-1 hover:text-[#4A2E1B] cursor-pointer"
+                  className="inline-flex items-center gap-1 hover:text-[#4A2E1B] cursor-pointer min-h-[36px]"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Cerrar sesión
+                  <span>Cerrar sesión</span>
                 </button>
               </div>
             )}

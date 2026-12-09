@@ -39,9 +39,37 @@ export function IllustrationImg({
     <img
       src={src}
       alt={alt}
-      className={`${className} aspect-square max-w-full max-h-full object-contain select-none pointer-events-none shrink-0`}
+      className={`${className} max-w-full max-h-full object-contain object-center select-none pointer-events-none shrink-0`}
       draggable={false}
       loading="eager"
+      decoding="async"
+    />
+  );
+}
+
+export function PhotoIllustrationImg({
+  src,
+  alt,
+  className = 'w-12 h-12',
+  framed = false,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  framed?: boolean;
+}) {
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={`${className} max-w-full max-h-full object-contain object-center select-none pointer-events-none shrink-0 ${
+        framed
+          ? 'rounded-2xl border border-[#4A2E1B]/30 bg-[#FAF4E4] overflow-hidden'
+          : 'rounded-2xl mix-blend-multiply overflow-hidden'
+      }`}
+      draggable={false}
+      loading="eager"
+      decoding="async"
     />
   );
 }
@@ -111,6 +139,32 @@ export function IllustratedProgressBar({
           </svg>
         )}
       </div>
+    </div>
+  );
+}
+
+export function SlimProgressBar({
+  percent,
+  fillClass = 'bg-[#F6D55C]',
+  trackClass = 'bg-[#EADFC8]',
+}: {
+  percent: number;
+  fillClass?: string;
+  trackClass?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  return (
+    <div
+      className={`w-full h-3 rounded-full border border-[#4A2E1B]/25 overflow-hidden ${trackClass}`}
+      role="progressbar"
+      aria-valuenow={Math.round(percent)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div
+        className={`h-full rounded-full ${fillClass} transition-all duration-300 ease-out`}
+        style={{ width: `${clamped}%` }}
+      />
     </div>
   );
 }

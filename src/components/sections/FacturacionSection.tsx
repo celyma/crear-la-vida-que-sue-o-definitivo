@@ -45,7 +45,7 @@ import {
   type PilatesWorkMode,
   type TransactionType,
 } from '../../types.ts';
-import { ConfirmModal, EmptyStateCard, IllustrationImg } from '../DoodleChrome.tsx';
+import { ConfirmModal, EmptyStateCard, IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 
 interface FacturacionSectionProps {
   invoices: Invoice[];
@@ -472,11 +472,11 @@ export function FacturacionSection({
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <img
+          <PhotoIllustrationImg
             src={ILLUSTRATIONS.facturacion}
             alt="Carpetas de facturación"
-            className="w-9 h-9 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0 shadow-[0_3px_0_#EADCC0]"
-            draggable={false}
+            framed
+            className="w-10 h-10 sm:w-12 sm:h-12"
           />
           <div className="min-w-0">
             <h1 className="font-display text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
@@ -759,11 +759,10 @@ export function FacturacionSection({
                       className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-3 py-2 flex items-center justify-between gap-2.5"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <img
+                        <PhotoIllustrationImg
                           src={icon.src}
                           alt=""
-                          className="w-10 h-10 rounded-xl border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                          draggable={false}
+                          className="w-10 h-10"
                         />
                         <div className="min-w-0">
                           <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
@@ -869,11 +868,11 @@ export function FacturacionSection({
           <div className="doodle-card w-full sm:max-w-lg max-h-[94dvh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <img
+                <PhotoIllustrationImg
                   src={ILLUSTRATIONS.facturacion}
                   alt=""
-                  className="w-10 h-10 rounded-xl border border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                  draggable={false}
+                  framed
+                  className="w-10 h-10"
                 />
                 <h2 className="font-display text-lg font-bold text-[#4A2E1B]">
                   {editingInvoice ? 'Editar factura' : 'Subir factura del mes'}
@@ -945,11 +944,10 @@ export function FacturacionSection({
                             : 'bg-[#FFFDF7] border-[#4A2E1B]/25 text-[#7B583E]'
                         }`}
                       >
-                        <img
+                        <PhotoIllustrationImg
                           src={icon.src}
                           alt=""
-                          className="w-6 h-6 rounded-lg border border-[#4A2E1B]/30 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                          draggable={false}
+                          className="w-6 h-6"
                         />
                         <span className="truncate">{act}</span>
                       </button>

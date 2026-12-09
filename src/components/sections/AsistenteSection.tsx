@@ -39,7 +39,7 @@ import {
   type TransactionType,
   type UserSettings,
 } from '../../types.ts';
-import { IllustratedProgressBar, IllustrationImg } from '../DoodleChrome.tsx';
+import { IllustratedProgressBar, IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 
 interface AssistantRequestSummary {
   periodLabel: string;
@@ -781,11 +781,11 @@ export function AsistenteSection({
       {/* Header */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <img
+          <PhotoIllustrationImg
             src={ILLUSTRATIONS.contadoraAvatar}
-            alt="Asistente"
-            className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
-            draggable={false}
+            alt="Clara"
+            framed
+            className="w-10 h-10 sm:w-11 sm:h-11"
           />
           <div className="min-w-0">
             <h1 className="font-display text-base sm:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
@@ -870,11 +870,11 @@ export function AsistenteSection({
         {/* Chat Thread Header */}
         <div className="shrink-0 space-y-1.5">
           <div className="flex items-start gap-2">
-            <img
+            <PhotoIllustrationImg
               src={ILLUSTRATIONS.contadoraAvatar}
-              alt="Asistente"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
-              draggable={false}
+              alt="Clara"
+              framed
+              className="w-9 h-9 sm:w-10 sm:h-10"
             />
             <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2">
               <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
@@ -924,14 +924,13 @@ export function AsistenteSection({
                       }`}
                     >
                       {st.isCustomPhoto ? (
-                        <img
+                        <PhotoIllustrationImg
                           src={st.iconSrc}
                           alt=""
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                          draggable={false}
+                          className="w-7 h-7"
                         />
                       ) : (
-                        <IllustrationImg src={st.iconSrc} alt="" className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
+                        <IllustrationImg src={st.iconSrc} alt="" className="w-7 h-7" />
                       )}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-[10.5px] sm:text-xs text-[#4A2E1B] truncate">
@@ -953,11 +952,10 @@ export function AsistenteSection({
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate inline-flex items-center gap-1.5">
                     {INCOME_CATEGORY_ICONS[selectedStream] && (
-                      <img
+                      <PhotoIllustrationImg
                         src={INCOME_CATEGORY_ICONS[selectedStream]}
                         alt=""
-                        className="w-6 h-6 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                        draggable={false}
+                        className="w-6 h-6"
                       />
                     )}
                     <span className="truncate">Sumar en: {selectedStream}</span>
@@ -1392,14 +1390,13 @@ export function AsistenteSection({
                               .slice(0, 3)
                               .map((c) => `${c.category} (${formatMoney(c.amount, activeSummary.currency)})`)
                               .join(' · ')}.`
-                          : 'Todavía no cargaste ingresos este mes en esta moneda.'}
+                          : 'Sin ingresos cargados este mes.'}
                       </p>
-                      <p className="text-[11px] text-[#7B583E] line-clamp-2">
-                        {activeSummary && activeSummary.prevIncome > 0
-                          ? `Mes pasado: +${formatMoney(activeSummary.prevIncome, activeSummary.currency)}. `
-                          : ''}
-                        Escribime abajo: podés pedir *"anotame un gasto/ingreso..."*, consultar Monotributo (con USD oficial y EUR), tarifas o planes (100% sin internet).
-                      </p>
+                      {activeSummary && activeSummary.prevIncome > 0 && (
+                        <p className="text-[11px] text-[#7B583E]">
+                          Mes pasado: +{formatMoney(activeSummary.prevIncome, activeSummary.currency)}.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

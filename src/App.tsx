@@ -23,10 +23,15 @@ import { type AssistantChatHistoryItem } from './lib/assistantSummary.ts';
 import { askClaraWithActions } from './lib/claraAdvisor.ts';
 import { getCurrentPeriod } from './lib/currency.ts';
 import {
+  clearBiometricEnrollment,
   clearOfflinePinVerifier,
+  enrollDeviceBiometric,
+  hasBiometricEnrolled,
+  isBiometricPlatformSupported,
   readCachedSecurityMeta,
   readCachedSettings,
   saveOfflinePinVerifier,
+  verifyDeviceBiometric,
   verifyOfflinePin,
   writeCachedSecurityMeta,
   writeCachedSettings,
@@ -61,6 +66,7 @@ import {
 } from './lib/firestoreService.ts';
 import {
   ILLUSTRATIONS,
+  type ArgentinaBenchmarksData,
   type Budget,
   type CurrencyCode,
   type ExchangeRatesData,
@@ -85,6 +91,7 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 const RATES_CACHE_KEY = 'cely_rates_cache_v1';
+const BENCHMARKS_CACHE_KEY = 'cely_ar_benchmarks_v1';
 
 function readCachedRates(): ExchangeRatesData | null {
   try {
@@ -103,6 +110,28 @@ function readCachedRates(): ExchangeRatesData | null {
 function writeCachedRates(data: ExchangeRatesData): void {
   try {
     localStorage.setItem(RATES_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function readCachedBenchmarks(): ArgentinaBenchmarksData | null {
+  try {
+    const raw = localStorage.getItem(BENCHMARKS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ArgentinaBenchmarksData;
+    if (parsed && parsed.monotributo?.scales?.A && parsed.inflation) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedBenchmarks(data: ArgentinaBenchmarksData): void {
+  try {
+    localStorage.setItem(BENCHMARKS_CACHE_KEY, JSON.stringify(data));
   } catch {
     // Ignore storage quota issues
   }
@@ -145,10 +174,15 @@ function FinanceAppContent() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [mutationBusy, setMutationBusy] = useState(false);
 
-  // Live Exchange Rates (with offline local cache fallback)
+  // Live Exchange Rates & Argentine Benchmarks (with offline local cache fallback)
   const [ratesData, setRatesData] = useState<ExchangeRatesData | null>(() => readCachedRates());
   const [ratesLoading, setRatesLoading] = useState(false);
   const [ratesError, setRatesError] = useState<string | null>(null);
+  const [benchmarksData, setBenchmarksData] = useState<ArgentinaBenchmarksData | null>(() =>
+    readCachedBenchmarks()
+  );
+  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricEnrolled, setBiometricEnrolled] = useState(false);
   const [farewellScreen, setFarewellScreen] = useState(false);
 
   // Transaction Modal
@@ -183,6 +217,20 @@ function FinanceAppContent() {
     }, 3000);
     return () => window.clearTimeout(timer);
   }, [saveStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void isBiometricPlatformSupported().then((supported) => {
+      if (!cancelled) setBiometricSupported(supported);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setBiometricEnrolled(user ? hasBiometricEnrolled(user.uid) : false);
+  }, [user]);
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -363,6 +411,8 @@ function FinanceAppContent() {
         } else if (forceRefresh) {
           setRatesError('Sin conexión. Se actualizarán cuando vuelvas a estar en línea.');
         }
+        const cachedBench = readCachedBenchmarks();
+        if (cachedBench) setBenchmarksData(cachedBench);
         return;
       }
       setRatesLoading(true);
@@ -370,15 +420,37 @@ function FinanceAppContent() {
       try {
         const token = await user.getIdToken();
         if (!token) return;
-        const res = await fetch(`/api/exchange-rates${forceRefresh ? '?refresh=1' : ''}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await safeReadJson<ExchangeRatesData & { error?: string }>(res);
-        if (!res.ok || !data || !data.rates) {
-          throw new Error(data?.error || 'Error al obtener cotizaciones.');
+        const suffix = forceRefresh ? '?refresh=1' : '';
+        const [ratesRes, benchRes] = await Promise.allSettled([
+          fetch(`/api/exchange-rates${suffix}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`/api/argentina-benchmarks${suffix}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+
+        if (ratesRes.status === 'fulfilled') {
+          const res = ratesRes.value;
+          const data = await safeReadJson<ExchangeRatesData & { error?: string }>(res);
+          if (!res.ok || !data || !data.rates) {
+            throw new Error(data?.error || 'Error al obtener cotizaciones.');
+          }
+          setRatesData(data);
+          writeCachedRates(data);
+        } else {
+          throw ratesRes.reason instanceof Error
+            ? ratesRes.reason
+            : new Error('Error al obtener cotizaciones.');
         }
-        setRatesData(data);
-        writeCachedRates(data);
+
+        if (benchRes.status === 'fulfilled' && benchRes.value.ok) {
+          const bench = await safeReadJson<ArgentinaBenchmarksData>(benchRes.value);
+          if (bench && bench.monotributo?.scales?.A) {
+            setBenchmarksData(bench);
+            writeCachedBenchmarks(bench);
+          }
+        }
       } catch (err) {
         if (!ratesData) {
           setRatesError(
@@ -450,6 +522,7 @@ function FinanceAppContent() {
         goalContributions,
         invoices,
         ratesData,
+        benchmarks: benchmarksData,
         defaultCurrency: settings.defaultCurrency,
         question,
         history,
@@ -485,6 +558,7 @@ function FinanceAppContent() {
       goalContributions,
       invoices,
       ratesData,
+      benchmarksData,
       settings.defaultCurrency,
     ]
   );
@@ -638,6 +712,37 @@ function FinanceAppContent() {
     });
   };
 
+  const handleBiometricUnlock = async () => {
+    if (!user) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await verifyDeviceBiometric(user.uid);
+      if (res.ok) {
+        setPinUnlocked(true);
+        return;
+      }
+      setAuthError(res.error || 'No se pudo verificar tu huella.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEnableBiometric = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!user) return { ok: false, error: 'Iniciá sesión primero.' };
+    const res = await enrollDeviceBiometric(user.uid, user.email || AUTHORIZED_EMAIL);
+    if (res.ok) {
+      setBiometricEnrolled(true);
+      setBiometricSupported(true);
+    }
+    return res;
+  };
+
+  const handleDisableBiometric = () => {
+    clearBiometricEnrollment();
+    setBiometricEnrolled(false);
+  };
+
   const handleLock = () => {
     setPinUnlocked(false);
     setFarewellScreen(true);
@@ -701,24 +806,35 @@ function FinanceAppContent() {
 
   if (!authReady || (user && !securityLoaded)) {
     return (
-      <div className="h-[100dvh] w-full overflow-hidden bg-[#FBF5E6] flex flex-col items-center justify-center p-4 gap-3 text-[#4A2E1B]">
-        <motion.div
-          animate={{ y: [0, -7, 0] }}
-          transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
-        >
-          <IllustrationImg
-            src={ILLUSTRATIONS.inicio}
-            alt="Frasquito cargando"
-            className="w-24 h-24"
-          />
-        </motion.div>
-        <div className="text-center space-y-1">
-          <p className="font-display font-bold text-xl text-[#4A2E1B]">Cargando...</p>
-          <p className="text-xs text-[#7B583E]">
-            {isOnline
-              ? 'Esta web es privada · Sincronizando...'
-              : 'Abriendo copia local sin conexión...'}
-          </p>
+      <div className="h-[100dvh] w-full overflow-hidden bg-[#FBF5E6] relative flex items-center justify-center p-4 text-[#4A2E1B]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 bottom-0 h-36 sm:h-48 bg-[#FCE79C]/65 rounded-t-[55%]"
+        />
+        <div className="doodle-card relative z-10 max-w-[350px] sm:max-w-sm w-full px-6 py-8 sm:py-10 text-center flex flex-col items-center gap-4">
+          <motion.div
+            animate={{ y: [0, -6, 0] }}
+            transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
+          >
+            <IllustrationImg
+              src={ILLUSTRATIONS.inicio}
+              alt="Frasquito cargando"
+              className="w-28 h-28 sm:w-32 sm:h-32"
+            />
+          </motion.div>
+          <div className="space-y-1">
+            <h1 className="font-display font-bold text-2xl sm:text-[26px] text-[#4A2E1B] leading-tight">
+              Creando la vida que sueño
+            </h1>
+            <p className="text-xs sm:text-sm text-[#7B583E]">
+              {isOnline ? 'Iniciando app...' : 'Abriendo copia local...'}
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1" aria-hidden="true">
+            <span className="w-10 h-2.5 rounded-full bg-[#FCE79C] border border-[#4A2E1B]/25 animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FCE79C] border border-[#4A2E1B]/25" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FCE79C] border border-[#4A2E1B]/25" />
+          </div>
         </div>
       </div>
     );
@@ -750,9 +866,11 @@ function FinanceAppContent() {
         authError={authError}
         busy={authBusy}
         pinPreVerified={pinPreVerified}
+        biometricReady={Boolean(user && biometricEnrolled)}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
         onVerifyPin={handleVerifyPin}
+        onBiometricUnlock={handleBiometricUnlock}
         onSignOut={handleSignOut}
       />
     );
@@ -1057,6 +1175,9 @@ function FinanceAppContent() {
                 ratesData={ratesData}
                 ratesError={ratesError}
                 ratesLoading={ratesLoading}
+                benchmarksData={benchmarksData}
+                biometricSupported={biometricSupported}
+                biometricEnrolled={biometricEnrolled}
                 busy={mutationBusy}
                 isOnline={isOnline}
                 onSaveSettings={async (next) => {
@@ -1070,6 +1191,8 @@ function FinanceAppContent() {
                     clearOfflinePinVerifier();
                   });
                 }}
+                onEnableBiometric={handleEnableBiometric}
+                onDisableBiometric={handleDisableBiometric}
                 onLockNow={handleLock}
                 onSignOut={handleSignOut}
                 onDownloadProjectZip={async () => {

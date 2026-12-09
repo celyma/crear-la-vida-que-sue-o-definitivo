@@ -10,6 +10,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import {
   claimInitialPin,
   ensureFirebaseAdminApp,
+  fetchLiveArgentinaBenchmarks,
   fetchLiveExchangeRates,
   generateMonthlyAssistantAdvice,
   getPinConfigStatus,
@@ -131,6 +132,22 @@ async function startServer() {
       });
     }
   });
+
+  app.get(
+    '/api/argentina-benchmarks',
+    requireOwnerAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const data = await fetchLiveArgentinaBenchmarks(req.query.refresh === '1');
+        return res.json(data);
+      } catch (err) {
+        console.error('Argentina benchmarks fetch failed:', err);
+        return res.status(503).json({
+          error: 'No se pudieron consultar las referencias actualizadas de Argentina.',
+        });
+      }
+    }
+  );
 
   app.post('/api/assistant', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as Partial<AssistantSummaryPayload>;

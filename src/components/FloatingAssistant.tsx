@@ -24,12 +24,6 @@ interface FloatingAssistantProps {
   ) => Promise<{ reply: string; sources?: AssistantGroundingSource[] }>;
 }
 
-const INITIAL_WELCOME_MESSAGE: FloatingMessage = {
-  id: 'welcome',
-  sender: 'assistant',
-  text: '¡Hola! Soy **Clara**, tu asistente guía y contadora personal. Trabajo **100% con tus finanzas en la app (sin IA ni internet)**: podés pedirme que te anote un **ingreso o gasto**, consultar cuánto pagás de **Monotributo** (con dólar oficial y euros), o ver viajes, tarifas y metas.',
-};
-
 function renderFormattedText(text: string): React.ReactNode {
   const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
   return parts.map((part, idx) => {
@@ -51,7 +45,7 @@ export function FloatingAssistant({
   onConsumePresetPrompt,
   onSendMessage,
 }: FloatingAssistantProps) {
-  const [messages, setMessages] = useState<FloatingMessage[]>([INITIAL_WELCOME_MESSAGE]);
+  const [messages, setMessages] = useState<FloatingMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +80,6 @@ export function FloatingAssistant({
     };
 
     const historyForApi: AssistantChatHistoryItem[] = messages
-      .filter((m) => m.id !== 'welcome')
       .slice(-6)
       .map((m) => ({ sender: m.sender, text: m.text }));
 
@@ -138,17 +131,14 @@ export function FloatingAssistant({
             <div className="flex items-center gap-2 min-w-0">
               <img
                 src={ILLUSTRATIONS.contadoraAvatar}
-                alt="Clara, tu contadora y asistente guía"
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
+                alt="Clara"
+                className="w-10 h-10 rounded-xl border border-[#4A2E1B]/45 object-contain shrink-0 bg-[#FAF4E4]"
                 draggable={false}
               />
               <div className="min-w-0">
-                <h2 className="font-display font-bold text-sm text-[#4A2E1B] truncate">
-                  Clara · Contadora y Guía
+                <h2 className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
+                  Clara
                 </h2>
-                <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
-                  Asistente personal · Monotributo Cat. A
-                </p>
               </div>
             </div>
 
@@ -156,10 +146,10 @@ export function FloatingAssistant({
               <button
                 type="button"
                 onClick={() => {
-                  setMessages([INITIAL_WELCOME_MESSAGE]);
+                  setMessages([]);
                   setError(null);
                 }}
-                title="Reiniciar conversación"
+                title="Limpiar chat"
                 aria-label="Limpiar chat"
                 className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] bg-[#FFFDF7] flex items-center justify-center cursor-pointer"
               >
@@ -281,19 +271,19 @@ export function FloatingAssistant({
         </section>
       )}
 
-      {/* Persistent Floating Launcher Button (Image Only) */}
+      {/* Persistent Floating Launcher Button */}
       <button
         type="button"
         onClick={() => onToggleOpen(!open)}
         title={open ? 'Cerrar chat con Clara' : 'Consultar a Clara'}
         aria-label={open ? 'Cerrar chat con Clara' : 'Abrir chat con Clara'}
         aria-expanded={open}
-        className="group relative w-12 h-12 sm:w-16 sm:h-16 rounded-2xl border-2 border-[#4A2E1B] bg-[#FAF4E4] hover:bg-[#FCE79C] p-1 shadow-[0_3px_0_#4A2E1B] sm:shadow-[0_4px_0_#4A2E1B] active:translate-y-0.5 active:shadow-[0_2px_0_#4A2E1B] transition-all cursor-pointer flex items-center justify-center"
+        className="group relative w-13 h-13 sm:w-15 sm:h-15 rounded-2xl border-2 border-[#4A2E1B] bg-[#FAF4E4] hover:bg-[#FCE79C] overflow-hidden shadow-[0_3px_0_#4A2E1B] sm:shadow-[0_4px_0_#4A2E1B] active:translate-y-0.5 active:shadow-[0_2px_0_#4A2E1B] transition-all cursor-pointer flex items-center justify-center"
       >
         <img
           src={ILLUSTRATIONS.contadoraAvatar}
-          alt="Clara, contadora y asistente guía"
-          className="w-full h-full object-contain"
+          alt="Clara"
+          className="w-full h-full object-contain object-center"
           draggable={false}
         />
       </button>

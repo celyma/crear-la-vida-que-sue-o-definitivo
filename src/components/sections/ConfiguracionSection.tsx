@@ -1,8 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, CloudOff, Download, KeyRound, Lock, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  Cloud,
+  CloudOff,
+  Download,
+  ExternalLink,
+  Fingerprint,
+  KeyRound,
+  Lock,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   CURRENCIES,
   ILLUSTRATIONS,
+  type ArgentinaBenchmarksData,
   type CurrencyCode,
   type ExchangeRatesData,
   type UserSecurity,
@@ -17,6 +29,9 @@ interface ConfiguracionSectionProps {
   ratesData: ExchangeRatesData | null;
   ratesError: string | null;
   ratesLoading: boolean;
+  benchmarksData?: ArgentinaBenchmarksData | null;
+  biometricSupported?: boolean;
+  biometricEnrolled?: boolean;
   busy: boolean;
   isOnline: boolean;
   onSaveSettings: (next: {
@@ -28,6 +43,8 @@ interface ConfiguracionSectionProps {
   onRefreshRates: () => Promise<void>;
   onConfigurePin: (pin: string) => Promise<void>;
   onDisablePin: () => Promise<void>;
+  onEnableBiometric?: () => Promise<{ ok: boolean; error?: string }>;
+  onDisableBiometric?: () => void;
   onLockNow: () => void;
   onSignOut: () => Promise<void>;
   onDownloadProjectZip?: () => Promise<void>;
@@ -39,12 +56,17 @@ export function ConfiguracionSection({
   ratesData,
   ratesError,
   ratesLoading,
+  benchmarksData,
+  biometricSupported = false,
+  biometricEnrolled = false,
   busy,
   isOnline,
   onSaveSettings,
   onRefreshRates,
   onConfigurePin,
   onDisablePin,
+  onEnableBiometric,
+  onDisableBiometric,
   onLockNow,
   onSignOut,
   onDownloadProjectZip,
@@ -58,11 +80,10 @@ export function ConfiguracionSection({
   const [pin1, setPin1] = useState('');
   const [pin2, setPin2] = useState('');
   const [pinFeedback, setPinFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [bioBusy, setBioBusy] = useState(false);
+  const [vercelGuideOpen, setVercelGuideOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [mobileTab, setMobileTab] = useState<'prefs' | 'rates' | 'security'>('prefs');
-  const isAiStudioPreview =
-    typeof window !== 'undefined' &&
-    (window.location.hostname.endsWith('.run.app') || window.location.hostname === 'localhost');
 
   useEffect(() => {
     setDisplayName(settings.displayName);
@@ -277,7 +298,7 @@ export function ConfiguracionSection({
             )}
 
             {ratesData ? (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2 py-1.5">
                     <p className="text-[9.5px] sm:text-[10px] text-[#7B583E]">1 USD → ARS</p>
@@ -302,9 +323,21 @@ export function ConfiguracionSection({
                   </div>
                 </div>
                 <p className="text-[10.5px] sm:text-[11px] text-[#7B583E] truncate">
-                  Fuente: <strong>{ratesData.source}</strong> ·{' '}
-                  {new Date(ratesData.updatedAt).toLocaleString('es-AR')}
+                  {ratesData.source} · {new Date(ratesData.updatedAt).toLocaleString('es-AR')}
                 </p>
+                {benchmarksData && (
+                  <p className="text-[10.5px] sm:text-[11px] text-[#4A2E1B] truncate">
+                    Cat. A:{' '}
+                    <strong className="font-numeric">
+                      $ {benchmarksData.monotributo.scales.A.totalServicesArs.toLocaleString('es-AR')}
+                    </strong>{' '}
+                    · IPC:{' '}
+                    <strong className="font-numeric">
+                      {benchmarksData.inflation.monthlyPct.toLocaleString('es-AR')}%
+                    </strong>{' '}
+                    ({benchmarksData.inflation.monthlyPeriod})
+                  </p>
+                )}
               </div>
             ) : (
               !ratesError && (
@@ -433,35 +466,125 @@ export function ConfiguracionSection({
               )}
             </form>
 
-            {isAiStudioPreview && onDownloadProjectZip && (
-              <div className="pt-1.5 border-t border-[#4A2E1B]/15 flex flex-wrap items-center justify-between gap-1.5">
-                <span className="hidden sm:inline text-xs text-[#7B583E]">
-                  ¿Sin botón de exportar? Baja aquí todos los archivos e íconos para GitHub y Vercel.
-                </span>
-                <button
-                  type="button"
-                  disabled={exportBusy}
-                  onClick={async () => {
-                    setExportBusy(true);
-                    setPinFeedback(null);
-                    try {
-                      await onDownloadProjectZip();
-                    } catch (err) {
-                      setPinFeedback({
-                        ok: false,
-                        msg: err instanceof Error ? err.message : 'No se pudo descargar el ZIP.',
-                      });
-                    } finally {
-                      setExportBusy(false);
-                    }
-                  }}
-                  className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#A5C48D]/45 px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {exportBusy ? 'Preparando ZIP...' : 'Descargar código (.zip)'}
-                </button>
+            {/* Biometric Unlock (Huella / Face ID) */}
+            <div className="pt-1.5 border-t border-[#4A2E1B]/15 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Fingerprint className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                <div className="min-w-0">
+                  <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                    Huella / Face ID en este dispositivo
+                  </p>
+                  <p className="text-[10px] text-[#7B583E] truncate">
+                    {biometricEnrolled
+                      ? 'Activa · Acceso personal exclusivo'
+                      : biometricSupported
+                      ? 'Disponible para desbloqueo rápido'
+                      : 'Usá tu navegador nativo o dominio Vercel'}
+                  </p>
+                </div>
               </div>
-            )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {biometricEnrolled && onDisableBiometric ? (
+                  <button
+                    type="button"
+                    disabled={bioBusy}
+                    onClick={() => {
+                      onDisableBiometric();
+                      setPinFeedback({ ok: true, msg: 'Huella eliminada de este dispositivo.' });
+                    }}
+                    className="doodle-pill-btn bg-[#FAD3CB]/70 px-3 py-1 text-[11px] font-display font-bold cursor-pointer"
+                  >
+                    Desactivar huella
+                  </button>
+                ) : (
+                  onEnableBiometric && (
+                    <button
+                      type="button"
+                      disabled={bioBusy}
+                      onClick={async () => {
+                        setBioBusy(true);
+                        setPinFeedback(null);
+                        try {
+                          const res = await onEnableBiometric();
+                          setPinFeedback({
+                            ok: res.ok,
+                            msg: res.ok
+                              ? 'Huella / Face ID activada en este dispositivo.'
+                              : res.error || 'No se pudo activar la huella.',
+                          });
+                        } finally {
+                          setBioBusy(false);
+                        }
+                      }}
+                      className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1 text-[11px] font-display font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {bioBusy ? 'Activando...' : 'Activar huella'}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            {/* Vercel Association & Download ZIP */}
+            <div className="pt-1.5 border-t border-[#4A2E1B]/15 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[11px] sm:text-xs font-bold text-[#4A2E1B]">
+                  Asociar y publicar en Vercel
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setVercelGuideOpen((v) => !v)}
+                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    {vercelGuideOpen ? 'Ocultar pasos' : 'Pasos Vercel'}
+                  </button>
+                  {onDownloadProjectZip && (
+                    <button
+                      type="button"
+                      disabled={exportBusy}
+                      onClick={async () => {
+                        setExportBusy(true);
+                        setPinFeedback(null);
+                        try {
+                          await onDownloadProjectZip();
+                        } catch (err) {
+                          setPinFeedback({
+                            ok: false,
+                            msg: err instanceof Error ? err.message : 'No se pudo descargar el ZIP.',
+                          });
+                        } finally {
+                          setExportBusy(false);
+                        }
+                      }}
+                      className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#A5C48D]/45 px-3 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {exportBusy ? 'Preparando...' : 'Bajar ZIP'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {vercelGuideOpen && (
+                <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] p-2.5 text-[11px] text-[#4A2E1B] space-y-1 leading-snug">
+                  <p>
+                    1. Bajá el ZIP o subí este proyecto a GitHub e importalo en{' '}
+                    <strong>vercel.com</strong> (Vite + carpeta <code className="font-numeric">/api</code> ya listos).
+                  </p>
+                  <p>
+                    2. En Vercel → <strong>Settings → Environment Variables</strong>, agregá{' '}
+                    <code className="font-numeric">OWNER_PIN</code> y{' '}
+                    <code className="font-numeric">SESSION_SECRET</code>.
+                  </p>
+                  <p>
+                    3. En <strong>Firebase Console → Authentication → Settings → Authorized domains</strong>,
+                    sumá tu dominio <code className="font-numeric">tu-app.vercel.app</code> para entrar con Gmail y Huella.
+                  </p>
+                </div>
+              )}
+            </div>
           </section>
         </div>
       </div>

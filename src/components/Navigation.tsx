@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { ILLUSTRATIONS, type SaveStatus, type SectionId, type TransactionType } from '../types.ts';
-import { IllustrationImg } from './DoodleChrome.tsx';
+import { IllustrationImg, PhotoIllustrationImg } from './DoodleChrome.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 export interface NavItem {
@@ -87,7 +87,8 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-const MOBILE_PRIMARY_TAB_IDS: SectionId[] = ['inicio', 'asistente', 'movimientos', 'facturacion'];
+const MOBILE_LEFT_TAB_IDS: SectionId[] = ['inicio', 'asistente'];
+const MOBILE_RIGHT_TAB_IDS: SectionId[] = ['movimientos'];
 
 interface NavigationProps {
   activeSection: SectionId;
@@ -113,25 +114,32 @@ export function Navigation({
   onSignOut,
 }: NavigationProps) {
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const mainItems = NAV_ITEMS.filter((i) => i.group === 'main');
   const planningItems = NAV_ITEMS.filter((i) => i.group === 'planning');
   const systemItems = NAV_ITEMS.filter((i) => i.group === 'system');
 
-  const mobilePrimaryTabs = NAV_ITEMS.filter((i) => MOBILE_PRIMARY_TAB_IDS.includes(i.id));
-  const isOverflowSectionActive = !MOBILE_PRIMARY_TAB_IDS.includes(activeSection);
+  const mobileLeftTabs = NAV_ITEMS.filter((i) => MOBILE_LEFT_TAB_IDS.includes(i.id));
+  const mobileRightTabs = NAV_ITEMS.filter((i) => MOBILE_RIGHT_TAB_IDS.includes(i.id));
+  const isOverflowSectionActive =
+    !MOBILE_LEFT_TAB_IDS.includes(activeSection) && !MOBILE_RIGHT_TAB_IDS.includes(activeSection);
 
   useEffect(() => {
-    if (!moreDrawerOpen) return;
+    if (!moreDrawerOpen && !quickAddOpen) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setMoreDrawerOpen(false);
+      if (ev.key === 'Escape') {
+        setMoreDrawerOpen(false);
+        setQuickAddOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [moreDrawerOpen]);
+  }, [moreDrawerOpen, quickAddOpen]);
 
   const handleSelectSection = (id: SectionId) => {
     setMoreDrawerOpen(false);
+    setQuickAddOpen(false);
     onSelect(id);
   };
 
@@ -153,14 +161,9 @@ export function Navigation({
         }`}
       >
         {item.isPhotoIcon ? (
-          <img
-            src={item.iconSrc}
-            alt=""
-            className="w-9 h-9 lg:w-10 lg:h-10 rounded-xl border border-[#4A2E1B]/45 object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
-            draggable={false}
-          />
+          <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10" />
         ) : (
-          <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10 shrink-0" />
+          <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10" />
         )}
         <span className="font-display text-[13.5px] lg:text-sm whitespace-nowrap truncate">
           {item.label}
@@ -188,6 +191,39 @@ export function Navigation({
     : saveStatus === 'saved'
     ? 'Sincronizado'
     : 'Nube privada activa';
+
+  const renderMobileTab = (item: NavItem) => {
+    const active = activeSection === item.id && !moreDrawerOpen;
+    const isAssistant = item.id === 'asistente';
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleSelectSection(item.id)}
+        aria-current={active ? 'page' : undefined}
+        className={`relative flex flex-col items-center justify-center py-0.5 px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
+          active
+            ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
+            : isAssistant
+            ? 'bg-[#FCE79C]/35 border-2 border-[#4A2E1B]/20'
+            : 'bg-transparent border-2 border-transparent'
+        }`}
+      >
+        {item.isPhotoIcon ? (
+          <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
+        ) : (
+          <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
+        )}
+        <span
+          className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+            active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
+          }`}
+        >
+          {item.shortLabel}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <>
@@ -247,14 +283,9 @@ export function Navigation({
                 }`}
               >
                 {item.isPhotoIcon ? (
-                  <img
-                    src={item.iconSrc}
-                    alt=""
-                    className="w-7 h-7 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                    draggable={false}
-                  />
+                  <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
                 ) : (
-                  <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7 shrink-0" />
+                  <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
                 )}
                 <span className="text-[10px] font-display font-bold leading-tight truncate max-w-full">
                   {item.shortLabel}
@@ -402,56 +433,78 @@ export function Navigation({
         </div>
       </aside>
 
-      {/* 3) MOBILE NATIVE BOTTOM TAB BAR (< 768px) + NATIVE "MÁS" BOTTOM SHEET */}
+      {/* Mobile Floating Quick Add Menu (+ Ingreso / + Gasto) triggered by Center Yellow FAB */}
+      {quickAddOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-[#4A2E1B]/25 backdrop-blur-[1px]"
+          onClick={() => setQuickAddOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {quickAddOpen && (
+        <div className="md:hidden fixed bottom-[76px] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3 py-2 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] shadow-[0_6px_20px_rgba(74,46,27,0.22)]">
+          <button
+            type="button"
+            onClick={() => {
+              setQuickAddOpen(false);
+              onQuickAddTransaction('income');
+            }}
+            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3.5 py-2 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[42px]"
+          >
+            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
+            <span>+ Ingreso</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickAddOpen(false);
+              onQuickAddTransaction('expense');
+            }}
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-2 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[42px]"
+          >
+            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
+            <span>+ Gasto</span>
+          </button>
+        </div>
+      )}
+
+      {/* 3) MOBILE NATIVE BOTTOM TAB BAR (< 768px) WITH CENTER '+' FAB */}
       <nav
         aria-label="Navegación móvil"
         className="md:hidden order-2 shrink-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t-2 border-[#4A2E1B] pb-safe shadow-[0_-4px_16px_rgba(74,46,27,0.08)]"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[56px] px-1 gap-0.5">
-          {mobilePrimaryTabs.map((item) => {
-            const active = activeSection === item.id && !moreDrawerOpen;
-            const isAssistant = item.id === 'asistente';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelectSection(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
-                  active
-                    ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
-                    : isAssistant
-                    ? 'bg-[#FCE79C]/40 border-2 border-[#4A2E1B]/25'
-                    : 'bg-transparent border-2 border-transparent'
-                }`}
-              >
-                {item.isPhotoIcon ? (
-                  <img
-                    src={item.iconSrc}
-                    alt=""
-                    className="w-6 h-6 rounded-lg border border-[#4A2E1B]/40 object-contain p-0.5 shrink-0 bg-[#FAF4E4]"
-                    draggable={false}
-                  />
-                ) : (
-                  <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6 shrink-0" />
-                )}
-                <span
-                  className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
-                    active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
-                  }`}
-                >
-                  {item.shortLabel}
-                </span>
-              </button>
-            );
-          })}
+        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[56px] px-1.5 gap-0.5">
+          {mobileLeftTabs.map(renderMobileTab)}
+
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                setMoreDrawerOpen(false);
+                setQuickAddOpen((v) => !v);
+              }}
+              aria-expanded={quickAddOpen}
+              aria-label="Registrar ingreso o gasto"
+              className={`-mt-4 w-13 h-13 rounded-full border-2 border-[#4A2E1B] flex items-center justify-center shadow-[0_3px_0_#E5C86D] active:scale-95 transition-transform cursor-pointer ${
+                quickAddOpen ? 'bg-[#F58E3C] text-[#FFFDF7]' : 'bg-[#F6D55C] text-[#4A2E1B]'
+              }`}
+            >
+              {quickAddOpen ? <X className="w-6 h-6 stroke-[2.6]" /> : <Plus className="w-6 h-6 stroke-[2.8]" />}
+            </button>
+          </div>
+
+          {mobileRightTabs.map(renderMobileTab)}
 
           <button
             type="button"
-            onClick={() => setMoreDrawerOpen((v) => !v)}
+            onClick={() => {
+              setQuickAddOpen(false);
+              setMoreDrawerOpen((v) => !v);
+            }}
             aria-expanded={moreDrawerOpen}
             aria-label="Más secciones y opciones"
-            className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
+            className={`relative flex flex-col items-center justify-center py-0.5 px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
               moreDrawerOpen || isOverflowSectionActive
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
                 : 'bg-transparent border-2 border-transparent'
@@ -545,12 +598,7 @@ export function Navigation({
                     }`}
                   >
                     {item.isPhotoIcon ? (
-                      <img
-                        src={item.iconSrc}
-                        alt=""
-                        className="w-9 h-9 rounded-xl border border-[#4A2E1B]/40 object-contain p-0.5 bg-[#FAF4E4]"
-                        draggable={false}
-                      />
+                      <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
                     ) : (
                       <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
                     )}

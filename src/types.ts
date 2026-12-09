@@ -137,6 +137,66 @@ export interface ExchangeRatesData {
   updatedAt: string;
 }
 
+export interface MonotributoScaleEntry {
+  code: 'A' | 'B' | 'C';
+  annualCapArs: number;
+  monthlyAvgCapArs: number;
+  integratedTaxServicesArs: number;
+  integratedTaxGoodsArs: number;
+  sipaArs: number;
+  obraSocialArs: number;
+  totalServicesArs: number;
+  totalGoodsArs: number;
+}
+
+export interface ArgentinaBenchmarksData {
+  fetchedAt: string;
+  liveSourcesUsed: string[];
+  monotributo: {
+    vigencia: string;
+    source: string;
+    isLive: boolean;
+    scales: Record<'A' | 'B' | 'C', MonotributoScaleEntry>;
+  };
+  inflation: {
+    monthlyPct: number;
+    monthlyPeriod: string;
+    interannualPct: number;
+    interannualPeriod: string;
+    source: string;
+    isLive: boolean;
+  };
+  comercio: {
+    agreement: string;
+    category: string;
+    fullTimeGrossArs: number;
+    partTimeGrossArs: number;
+    periodLabel: string;
+  };
+  costOfLiving: {
+    cbtAdultArs: number;
+    cbaAdultArs: number;
+    cbtFamilyArs: number;
+    periodLabel: string;
+    source: string;
+  };
+  retirement: {
+    femaleAge: number;
+    maleAge: number;
+    requiredYears: number;
+    puamAge: number;
+    minPensionArs: number;
+    bonusArs: number;
+    totalMinPensionArs: number;
+    periodLabel: string;
+  };
+  marketHourlyRatesArs: {
+    secretariaRemota: { min: number; max: number };
+    pilatesPresencial: { min: number; max: number; commissionRange: string };
+    pilatesOnline: { min: number; max: number };
+  };
+}
+
 export const CURRENCIES: { code: CurrencyCode; label: string; symbol: string }[] = [
   { code: 'ARS', label: 'Pesos argentinos', symbol: '$' },
   { code: 'USD', label: 'Dólares estadounidenses', symbol: 'US$' },

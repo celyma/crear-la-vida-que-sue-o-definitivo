@@ -357,6 +357,60 @@ export async function fetchLiveExchangeRates(forceRefresh = false): Promise<{
     };
   }
 
+  // Primary source: DolarApi (BNA Dólar Oficial & Euro venta en Argentina)
+  try {
+    const [usdRes, eurRes] = await Promise.all([
+      fetch('https://dolarapi.com/v1/dolares/oficial', {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+      }),
+      fetch('https://dolarapi.com/v1/cotizaciones/eur', {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+      }),
+    ]);
+
+    if (usdRes.ok && eurRes.ok) {
+      const usdJson = (await usdRes.json()) as {
+        venta?: number;
+        compra?: number;
+        fechaActualizacion?: string;
+      };
+      const eurJson = (await eurRes.json()) as {
+        venta?: number;
+        compra?: number;
+        fechaActualizacion?: string;
+      };
+      const arsPerUsd = Number(usdJson.venta || usdJson.compra);
+      const arsPerEur = Number(eurJson.venta || eurJson.compra);
+
+      if (Number.isFinite(arsPerUsd) && arsPerUsd > 0 && Number.isFinite(arsPerEur) && arsPerEur > 0) {
+        const eurPerUsd = arsPerUsd / arsPerEur;
+        cachedRates = {
+          base: 'USD',
+          rates: {
+            ARS: Math.round(arsPerUsd * 10000) / 10000,
+            USD: 1,
+            EUR: Math.round(eurPerUsd * 1000000) / 1000000,
+          },
+          source: 'DolarApi (BNA Oficial)',
+          updatedAt:
+            usdJson.fechaActualizacion || eurJson.fechaActualizacion || new Date().toISOString(),
+          fetchedAtMs: now,
+        };
+        return {
+          base: cachedRates.base,
+          rates: cachedRates.rates,
+          source: cachedRates.source,
+          updatedAt: cachedRates.updatedAt,
+        };
+      }
+    }
+  } catch {
+    // Fall back to open.er-api.com below
+  }
+
+  // Fallback source: ExchangeRate-API
   const response = await fetch('https://open.er-api.com/v6/latest/USD', {
     signal: AbortSignal.timeout(7000),
     headers: { Accept: 'application/json' },
@@ -404,6 +458,317 @@ export async function fetchLiveExchangeRates(forceRefresh = false): Promise<{
     source: cachedRates.source,
     updatedAt: cachedRates.updatedAt,
   };
+}
+
+export interface MonotributoScaleInfo {
+  code: 'A' | 'B' | 'C';
+  annualCapArs: number;
+  monthlyAvgCapArs: number;
+  integratedTaxServicesArs: number;
+  integratedTaxGoodsArs: number;
+  sipaArs: number;
+  obraSocialArs: number;
+  totalServicesArs: number;
+  totalGoodsArs: number;
+}
+
+export interface LiveArgentinaBenchmarks {
+  fetchedAt: string;
+  liveSourcesUsed: string[];
+  monotributo: {
+    vigencia: string;
+    source: string;
+    isLive: boolean;
+    scales: Record<'A' | 'B' | 'C', MonotributoScaleInfo>;
+  };
+  inflation: {
+    monthlyPct: number;
+    monthlyPeriod: string;
+    interannualPct: number;
+    interannualPeriod: string;
+    source: string;
+    isLive: boolean;
+  };
+  comercio: {
+    agreement: string;
+    category: string;
+    fullTimeGrossArs: number;
+    partTimeGrossArs: number;
+    periodLabel: string;
+  };
+  costOfLiving: {
+    cbtAdultArs: number;
+    cbaAdultArs: number;
+    cbtFamilyArs: number;
+    periodLabel: string;
+    source: string;
+  };
+  retirement: {
+    femaleAge: number;
+    maleAge: number;
+    requiredYears: number;
+    puamAge: number;
+    minPensionArs: number;
+    bonusArs: number;
+    totalMinPensionArs: number;
+    periodLabel: string;
+  };
+  marketHourlyRatesArs: {
+    secretariaRemota: { min: number; max: number };
+    pilatesPresencial: { min: number; max: number; commissionRange: string };
+    pilatesOnline: { min: number; max: number };
+  };
+}
+
+const BASELINE_SCALES: Record<'A' | 'B' | 'C', MonotributoScaleInfo> = {
+  A: {
+    code: 'A',
+    annualCapArs: 12_009_410.45,
+    monthlyAvgCapArs: 1_000_784.2,
+    integratedTaxServicesArs: 5_585.77,
+    integratedTaxGoodsArs: 5_585.77,
+    sipaArs: 18_246.86,
+    obraSocialArs: 25_694.55,
+    totalServicesArs: 49_527.18,
+    totalGoodsArs: 49_527.18,
+  },
+  B: {
+    code: 'B',
+    annualCapArs: 17_595_182.74,
+    monthlyAvgCapArs: 1_466_265.23,
+    integratedTaxServicesArs: 10_612.98,
+    integratedTaxGoodsArs: 10_612.98,
+    sipaArs: 20_071.55,
+    obraSocialArs: 25_694.55,
+    totalServicesArs: 56_379.08,
+    totalGoodsArs: 56_379.08,
+  },
+  C: {
+    code: 'C',
+    annualCapArs: 24_670_494.31,
+    monthlyAvgCapArs: 2_055_874.53,
+    integratedTaxServicesArs: 18_246.86,
+    integratedTaxGoodsArs: 16_757.32,
+    sipaArs: 22_078.71,
+    obraSocialArs: 25_694.55,
+    totalServicesArs: 66_020.12,
+    totalGoodsArs: 64_530.58,
+  },
+};
+
+function parseArsTextNumber(raw: string): number | null {
+  const cleaned = raw
+    .replace(/\*/g, '')
+    .replace(/\$/g, '')
+    .replace(/\s+/g, '')
+    .replace(/\./g, '')
+    .replace(',', '.');
+  const m = cleaned.match(/\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const val = Number(m[0]);
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+export function parseArcaMonotributoHtml(html: string): {
+  vigencia: string;
+  scales: Record<'A' | 'B' | 'C', MonotributoScaleInfo>;
+} | null {
+  const vigMatch = html.match(/Valores de aplicaci[oó]n desde el\s*([0-9]{1,2}\/[0-9]{1,2}\/[0-9]{4})/i);
+  const vigencia = vigMatch ? vigMatch[1] : 'Vigente ARCA';
+
+  const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  const cellRegex = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+  const parsed: Partial<Record<'A' | 'B' | 'C', MonotributoScaleInfo>> = {};
+
+  let rowMatch: RegExpExecArray | null;
+  while ((rowMatch = rowRegex.exec(html)) !== null) {
+    const rowHtml = rowMatch[1];
+    const cells: string[] = [];
+    let cellMatch: RegExpExecArray | null;
+    while ((cellMatch = cellRegex.exec(rowHtml)) !== null) {
+      const text = cellMatch[1]
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      cells.push(text);
+    }
+    if (cells.length < 10) continue;
+    const code = cells[0].trim().toUpperCase();
+    if (code !== 'A' && code !== 'B' && code !== 'C') continue;
+
+    // ARCA table layout:
+    // 0:Cat, 1:Ingresos Brutos, 2:Sup, 3:Energia, 4:Alquileres, 5:PrecioMax,
+    // 6:Imp Integrado Serv, 7:Imp Integrado Bienes, 8:SIPA, 9:Obra Social, 10:Total Serv, 11:Total Bienes
+    const moneyCells = cells.map(parseArsTextNumber);
+    const annualCap = moneyCells[1];
+    if (!annualCap) continue;
+
+    const totalServ = moneyCells[cells.length - 2] ?? moneyCells[10];
+    const totalGoods = moneyCells[cells.length - 1] ?? moneyCells[11];
+    const obraSocial = moneyCells[cells.length - 3] ?? moneyCells[9];
+    const sipa = moneyCells[cells.length - 4] ?? moneyCells[8];
+    const impServ = moneyCells[cells.length - 6] ?? moneyCells[6];
+    const impGoods = moneyCells[cells.length - 5] ?? moneyCells[7] ?? impServ;
+
+    if (!totalServ || !sipa || !obraSocial || !impServ) continue;
+
+    parsed[code] = {
+      code,
+      annualCapArs: annualCap,
+      monthlyAvgCapArs: Math.round((annualCap / 12) * 100) / 100,
+      integratedTaxServicesArs: impServ,
+      integratedTaxGoodsArs: impGoods || impServ,
+      sipaArs: sipa,
+      obraSocialArs: obraSocial,
+      totalServicesArs: totalServ,
+      totalGoodsArs: totalGoods || totalServ,
+    };
+  }
+
+  if (!parsed.A) return null;
+  return {
+    vigencia,
+    scales: {
+      A: parsed.A,
+      B: parsed.B || BASELINE_SCALES.B,
+      C: parsed.C || BASELINE_SCALES.C,
+    },
+  };
+}
+
+let cachedBenchmarks: { data: LiveArgentinaBenchmarks; fetchedAtMs: number } | null = null;
+const BENCHMARKS_TTL_MS = 60 * 60 * 1000;
+
+export async function fetchLiveArgentinaBenchmarks(
+  forceRefresh = false
+): Promise<LiveArgentinaBenchmarks> {
+  const now = Date.now();
+  if (!forceRefresh && cachedBenchmarks && now - cachedBenchmarks.fetchedAtMs < BENCHMARKS_TTL_MS) {
+    return cachedBenchmarks.data;
+  }
+
+  const liveSourcesUsed: string[] = [];
+
+  let monotributo: LiveArgentinaBenchmarks['monotributo'] = {
+    vigencia: '01/08/2026',
+    source: 'ARCA (valores de referencia guardados)',
+    isLive: false,
+    scales: BASELINE_SCALES,
+  };
+
+  let inflation: LiveArgentinaBenchmarks['inflation'] = {
+    monthlyPct: 2.2,
+    monthlyPeriod: '2026-10',
+    interannualPct: 33.1,
+    interannualPeriod: '2026-10',
+    source: 'INDEC (referencia base)',
+    isLive: false,
+  };
+
+  const [arcaResult, ipcMonthResult, ipcYearResult] = await Promise.allSettled([
+    fetch('https://www.afip.gob.ar/monotributo/categorias.asp', {
+      signal: AbortSignal.timeout(7000),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; CreandoApp/1.0)',
+        Accept: 'text/html',
+      },
+    }),
+    fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacion', {
+      signal: AbortSignal.timeout(6500),
+      headers: { Accept: 'application/json' },
+    }),
+    fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacionInteranual', {
+      signal: AbortSignal.timeout(6500),
+      headers: { Accept: 'application/json' },
+    }),
+  ]);
+
+  if (arcaResult.status === 'fulfilled' && arcaResult.value.ok) {
+    try {
+      const html = await arcaResult.value.text();
+      const parsed = parseArcaMonotributoHtml(html);
+      if (parsed) {
+        monotributo = {
+          vigencia: parsed.vigencia,
+          source: 'ARCA oficial (afip.gob.ar)',
+          isLive: true,
+          scales: parsed.scales,
+        };
+        liveSourcesUsed.push('ARCA Monotributo');
+      }
+    } catch {
+      // Keep baseline
+    }
+  }
+
+  if (ipcMonthResult.status === 'fulfilled' && ipcMonthResult.value.ok) {
+    try {
+      const arr = (await ipcMonthResult.value.json()) as { fecha?: string; valor?: number }[];
+      const last = Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null;
+      if (last && typeof last.valor === 'number' && Number.isFinite(last.valor)) {
+        inflation.monthlyPct = last.valor;
+        inflation.monthlyPeriod = (last.fecha || '').slice(0, 7) || inflation.monthlyPeriod;
+        inflation.source = 'INDEC vía ArgentinaDatos';
+        inflation.isLive = true;
+        liveSourcesUsed.push('INDEC IPC');
+      }
+    } catch {
+      // Keep baseline
+    }
+  }
+
+  if (ipcYearResult.status === 'fulfilled' && ipcYearResult.value.ok) {
+    try {
+      const arr = (await ipcYearResult.value.json()) as { fecha?: string; valor?: number }[];
+      const last = Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null;
+      if (last && typeof last.valor === 'number' && Number.isFinite(last.valor)) {
+        inflation.interannualPct = last.valor;
+        inflation.interannualPeriod = (last.fecha || '').slice(0, 7) || inflation.interannualPeriod;
+      }
+    } catch {
+      // Keep baseline
+    }
+  }
+
+  const data: LiveArgentinaBenchmarks = {
+    fetchedAt: new Date().toISOString(),
+    liveSourcesUsed,
+    monotributo,
+    inflation,
+    comercio: {
+      agreement: 'CCT 130/75 Empleados de Comercio (FAECYS)',
+      category: 'Administrativo A (inicial conformado)',
+      fullTimeGrossArs: 1_418_103,
+      partTimeGrossArs: 709_051,
+      periodLabel: '2026-Q4',
+    },
+    costOfLiving: {
+      cbtAdultArs: 546_926,
+      cbaAdultArs: 246_363,
+      cbtFamilyArs: 1_690_000,
+      periodLabel: inflation.monthlyPeriod || '2026-10',
+      source: 'INDEC Canasta Básica',
+    },
+    retirement: {
+      femaleAge: 60,
+      maleAge: 65,
+      requiredYears: 30,
+      puamAge: 65,
+      minPensionArs: 453_796.7,
+      bonusArs: 70_000,
+      totalMinPensionArs: 523_796.7,
+      periodLabel: '2026-12',
+    },
+    marketHourlyRatesArs: {
+      secretariaRemota: { min: 7_500, max: 13_500 },
+      pilatesPresencial: { min: 10_000, max: 20_000, commissionRange: '40% al 60% del abono por alumno' },
+      pilatesOnline: { min: 11_000, max: 22_000 },
+    },
+  };
+
+  cachedBenchmarks = { data, fetchedAtMs: now };
+  return data;
 }
 
 export interface AssistantSummaryPayload {

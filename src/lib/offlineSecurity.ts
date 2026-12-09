@@ -153,3 +153,195 @@ export function readCachedSettings<T>(uid: string): T | null {
     return null;
   }
 }
+
+const BIOMETRIC_CRED_KEY = 'cely_biometric_cred_v1';
+
+interface StoredBiometricCred {
+  uid: string;
+  email: string;
+  credentialIdB64: string;
+  enrolledAt: string;
+}
+
+function bufferToBase64Url(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToUint8Array(b64url: string): Uint8Array {
+  const padLen = (4 - (b64url.length % 4)) % 4;
+  const base64 = (b64url + '='.repeat(padLen)).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    out[i] = raw.charCodeAt(i);
+  }
+  return out;
+}
+
+export async function isBiometricPlatformSupported(): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.PublicKeyCredential === 'undefined' ||
+    !window.isSecureContext
+  ) {
+    return false;
+  }
+  try {
+    return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch {
+    return false;
+  }
+}
+
+export function hasBiometricEnrolled(uid?: string | null): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(BIOMETRIC_CRED_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<StoredBiometricCred>;
+    if (!parsed?.credentialIdB64 || !parsed?.uid) return false;
+    if (uid && parsed.uid !== uid) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearBiometricEnrollment(): void {
+  try {
+    localStorage.removeItem(BIOMETRIC_CRED_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function enrollDeviceBiometric(
+  uid: string,
+  email: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supported = await isBiometricPlatformSupported();
+  if (!supported) {
+    return {
+      ok: false,
+      error: 'Este navegador o dispositivo no tiene lector biométrico (huella / Face ID) habilitado.',
+    };
+  }
+
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const userIdBytes = new TextEncoder().encode(uid.slice(0, 48));
+
+    const credential = (await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: {
+          name: 'Creando la vida que sueño',
+          id: window.location.hostname,
+        },
+        user: {
+          id: userIdBytes,
+          name: email,
+          displayName: 'Cely (Titular)',
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'preferred',
+        },
+        timeout: 45000,
+      },
+    })) as PublicKeyCredential | null;
+
+    if (!credential) {
+      return { ok: false, error: 'No se completó el registro biométrico.' };
+    }
+
+    const record: StoredBiometricCred = {
+      uid,
+      email,
+      credentialIdB64: bufferToBase64Url(credential.rawId),
+      enrolledAt: new Date().toISOString(),
+    };
+    localStorage.setItem(BIOMETRIC_CRED_KEY, JSON.stringify(record));
+    return { ok: true };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return {
+        ok: false,
+        error:
+          'Permiso cancelado o restringido en esta vista previa. Funciona al abrir la app instalada o en tu dominio de Vercel.',
+      };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'No se pudo registrar la huella / Face ID.',
+    };
+  }
+}
+
+export async function verifyDeviceBiometric(
+  uid: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (typeof window === 'undefined' || typeof window.PublicKeyCredential === 'undefined') {
+    return { ok: false, error: 'Biometría no disponible en este navegador.' };
+  }
+  try {
+    const raw = localStorage.getItem(BIOMETRIC_CRED_KEY);
+    if (!raw) {
+      return { ok: false, error: 'Todavía no activaste tu huella en este dispositivo.' };
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredBiometricCred>;
+    if (!parsed?.credentialIdB64 || parsed.uid !== uid) {
+      return { ok: false, error: 'Huella no registrada para esta cuenta.' };
+    }
+
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const credId = base64UrlToUint8Array(parsed.credentialIdB64);
+
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        rpId: window.location.hostname,
+        allowCredentials: [
+          {
+            type: 'public-key',
+            id: credId.buffer as ArrayBuffer,
+            transports: ['internal'],
+          },
+        ],
+        userVerification: 'required',
+        timeout: 45000,
+      },
+    });
+
+    if (!assertion) {
+      return { ok: false, error: 'No se pudo verificar la huella.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return {
+        ok: false,
+        error:
+          'Verificación biométrica cancelada o bloqueada en vista previa. Ingresá con tu PIN o Gmail.',
+      };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'No se pudo verificar tu huella.',
+    };
+  }
+}
