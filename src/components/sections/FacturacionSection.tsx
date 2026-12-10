@@ -729,7 +729,7 @@ export function FacturacionSection({
 
           {/* Invoice List */}
           {pagedInvoices.length === 0 ? (
-            <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+            <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
               <EmptyStateCard
                 title="Esta carpeta está vacía"
                 description={`Subí tus facturas de ${getMonthLabelEs(

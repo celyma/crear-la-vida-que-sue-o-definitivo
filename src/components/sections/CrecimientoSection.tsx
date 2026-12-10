@@ -300,7 +300,7 @@ export function CrecimientoSection({
       </div>
 
       {buckets.length === 0 ? (
-        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
           <EmptyStateCard
             title="Aún no hay historia para graficar"
             description="A medida que cargues tus ingresos y gastos mensuales, vas a ver aquí la curva de crecimiento de tu economía mes a mes y año a año."

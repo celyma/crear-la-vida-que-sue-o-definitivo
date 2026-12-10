@@ -58,15 +58,27 @@ export function PhotoIllustrationImg({
   className?: string;
   framed?: boolean;
 }) {
+  if (framed) {
+    return (
+      <span
+        className={`${className} inline-flex items-center justify-center rounded-xl border border-[#4A2E1B]/25 bg-[#FAF4E4] p-0.5 shrink-0`}
+      >
+        <img
+          src={src}
+          alt={alt}
+          className="w-full h-full object-contain object-center mix-blend-multiply select-none pointer-events-none"
+          draggable={false}
+          loading="eager"
+          decoding="async"
+        />
+      </span>
+    );
+  }
   return (
     <img
       src={src}
       alt={alt}
-      className={`${className} max-w-full max-h-full object-contain object-center select-none pointer-events-none shrink-0 ${
-        framed
-          ? 'rounded-2xl border border-[#4A2E1B]/30 bg-[#FAF4E4] overflow-hidden'
-          : 'rounded-2xl mix-blend-multiply overflow-hidden'
-      }`}
+      className={`${className} max-w-full max-h-full object-contain object-center mix-blend-multiply rounded-md select-none pointer-events-none shrink-0`}
       draggable={false}
       loading="eager"
       decoding="async"
@@ -186,11 +198,24 @@ export function EmptyStateCard({
   onSecondaryAction?: () => void;
   illustration?: string;
 }) {
+  const isPhotoAsset = /\.(jpe?g|webp)$/i.test(illustration);
   return (
-    <div className="doodle-card p-5 sm:p-6 text-center flex flex-col items-center justify-center gap-3">
-      <IllustrationImg src={illustration} alt={title} className="w-28 h-28" />
+    <div className="doodle-card p-3.5 sm:p-6 text-center flex flex-col items-center justify-center gap-2 sm:gap-3 w-full max-w-md mx-auto">
+      {isPhotoAsset ? (
+        <PhotoIllustrationImg
+          src={illustration}
+          alt={title}
+          className="w-20 h-20 sm:w-26 sm:h-26"
+        />
+      ) : (
+        <IllustrationImg
+          src={illustration}
+          alt={title}
+          className="w-20 h-20 sm:w-26 sm:h-26"
+        />
+      )}
       <div className="space-y-1 max-w-md">
-        <h3 className="font-display text-lg font-bold text-[#4A2E1B]">{title}</h3>
+        <h3 className="font-display text-base sm:text-lg font-bold text-[#4A2E1B]">{title}</h3>
         <p className="text-xs sm:text-sm text-[#7B583E] leading-relaxed">{description}</p>
       </div>
       {(actionLabel || secondaryActionLabel) && (

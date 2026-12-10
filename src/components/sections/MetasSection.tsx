@@ -518,7 +518,7 @@ export function MetasSection({
 
       {/* Goals Grid (Paginated, zero scroll) */}
       {filteredGoals.length === 0 ? (
-        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
           <EmptyStateCard
             title={
               goals.length === 0

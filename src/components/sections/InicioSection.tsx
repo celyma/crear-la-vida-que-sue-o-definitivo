@@ -406,18 +406,18 @@ export function InicioSection({
                 />
               </div>
 
-              <div className="flex-1 min-h-[52px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
+              <div className="flex-1 min-h-[54px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
                 {tile.isPhotoIcon ? (
                   <PhotoIllustrationImg
                     src={tile.iconSrc}
                     alt={tile.shortTitle}
-                    className="w-12 h-12 sm:w-13 sm:h-13"
+                    className="w-12 h-12 sm:w-14 sm:h-14"
                   />
                 ) : (
                   <IllustrationImg
                     src={tile.iconSrc}
                     alt={tile.shortTitle}
-                    className="w-12 h-12 sm:w-13 sm:h-13"
+                    className="w-12 h-12 sm:w-14 sm:h-14"
                   />
                 )}
                 <p className="hidden sm:block text-xs text-[#7B583E] leading-snug line-clamp-2">

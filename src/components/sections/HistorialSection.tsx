@@ -544,7 +544,7 @@ export function HistorialSection({
           } ${periodSummaries.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} flex-col min-h-0 overflow-hidden`}
         >
           {filteredEvents.length === 0 ? (
-            <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+            <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
               <EmptyStateCard
                 title="No hay registros históricos para mostrar"
                 description="A medida que registres ingresos, gastos, presupuestos y aportes a tus metas, todo quedará documentado aquí en orden cronológico."
