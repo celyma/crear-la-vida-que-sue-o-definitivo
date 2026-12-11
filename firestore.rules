@@ -84,6 +84,80 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserServiceRates(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'pilatesPresencialAmount',
+          'pilatesPresencialCurrency',
+          'pilatesOnlineAmount',
+          'pilatesOnlineCurrency',
+          'coachingOnlineAmount',
+          'coachingOnlineCurrency',
+          'ratesUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'pilatesPresencialAmount',
+          'pilatesPresencialCurrency',
+          'pilatesOnlineAmount',
+          'pilatesOnlineCurrency',
+          'coachingOnlineAmount',
+          'coachingOnlineCurrency',
+          'ratesUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.pilatesPresencialAmount is number && data.pilatesPresencialAmount >= 0 && data.pilatesPresencialAmount <= 999999999999
+        && isValidCurrency(data.pilatesPresencialCurrency)
+        && data.pilatesOnlineAmount is number && data.pilatesOnlineAmount >= 0 && data.pilatesOnlineAmount <= 999999999999
+        && isValidCurrency(data.pilatesOnlineCurrency)
+        && data.coachingOnlineAmount is number && data.coachingOnlineAmount >= 0 && data.coachingOnlineAmount <= 999999999999
+        && isValidCurrency(data.coachingOnlineCurrency)
+        && data.ratesUpdatedAt is string && (data.ratesUpdatedAt == '' || isValidDateStr(data.ratesUpdatedAt))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServicePlan(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'serviceType',
+          'name',
+          'hoursPerMonth',
+          'amount',
+          'currency',
+          'rateUpdatedAt',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'serviceType',
+          'name',
+          'hoursPerMonth',
+          'amount',
+          'currency',
+          'rateUpdatedAt',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.serviceType is string && data.serviceType in ['secretaria_async']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.hoursPerMonth is number && data.hoursPerMonth >= 0 && data.hoursPerMonth <= 744
+        && data.amount is number && data.amount > 0 && data.amount <= 999999999999
+        && isValidCurrency(data.currency)
+        && data.rateUpdatedAt is string && (data.rateUpdatedAt == '' || isValidDateStr(data.rateUpdatedAt))
+        && data.notes is string && data.notes.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidTransaction(data, userId) {
       return data.keys().hasAll(['ownerId', 'type', 'description', 'amount', 'currency', 'category', 'date', 'notes', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['ownerId', 'type', 'description', 'amount', 'currency', 'category', 'date', 'notes', 'createdAt', 'updatedAt'])
@@ -221,6 +295,70 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinUpdatedAt', 'updatedAt'])
           && ownerExists(userId);
         allow delete: if false;
+      }
+
+      match /private/serviceRates {
+        allow get: if isValidId(userId) && isAuthorizedOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && isAuthorizedOwner(userId)
+          && isValidUserServiceRates(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isAuthorizedOwner(userId)
+          && isValidUserServiceRates(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'pilatesPresencialAmount',
+            'pilatesPresencialCurrency',
+            'pilatesOnlineAmount',
+            'pilatesOnlineCurrency',
+            'coachingOnlineAmount',
+            'coachingOnlineCurrency',
+            'ratesUpdatedAt',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if false;
+      }
+
+      match /servicePlans/{planId} {
+        allow get: if isValidId(userId) && isValidId(planId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(planId)
+          && isAuthorizedOwner(userId)
+          && isValidServicePlan(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(planId)
+          && isAuthorizedOwner(userId)
+          && isValidServicePlan(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'serviceType',
+            'name',
+            'hoursPerMonth',
+            'amount',
+            'currency',
+            'rateUpdatedAt',
+            'notes',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(planId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
       }
 
       match /transactions/{transactionId} {

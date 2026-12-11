@@ -35,6 +35,9 @@ export default async function handler(req: Request, res: Response) {
     exchangeRates: body.exchangeRates ?? null,
     goals: body.goals,
     invoicing: body.invoicing,
+    serviceRates: body.serviceRates ?? null,
+    servicePlans: Array.isArray(body.servicePlans) ? body.servicePlans : undefined,
+    benchmarks: body.benchmarks ?? null,
   });
 
   if (result.ok === false) {

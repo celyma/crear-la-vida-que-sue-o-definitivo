@@ -16,6 +16,8 @@ import {
   getPinConfigStatus,
   hashPinValue,
   loginWithPin,
+  synthesizeClaraSpeech,
+  transcribeAssistantAudio,
   verifyOwnerBearer,
   verifyPinWithRateLimit,
   type AssistantSummaryPayload,
@@ -50,7 +52,7 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -164,12 +166,50 @@ async function startServer() {
       exchangeRates: body.exchangeRates ?? null,
       goals: body.goals,
       invoicing: body.invoicing,
+      serviceRates: body.serviceRates ?? null,
+      servicePlans: Array.isArray(body.servicePlans) ? body.servicePlans : undefined,
+      benchmarks: body.benchmarks ?? null,
     });
     if (result.ok === false) {
       return res.status(result.status).json({ error: result.error });
     }
     return res.json({ reply: result.reply, sources: result.sources });
   });
+
+  app.post(
+    '/api/assistant-transcribe',
+    requireOwnerAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as { audioBase64?: unknown; mimeType?: unknown };
+      if (typeof body.audioBase64 !== 'string' || !body.audioBase64.trim()) {
+        return res.status(400).json({ error: 'Falta el audio para transcribir.' });
+      }
+      const result = await transcribeAssistantAudio({
+        audioBase64: body.audioBase64,
+        mimeType: typeof body.mimeType === 'string' ? body.mimeType : 'audio/webm',
+      });
+      if (result.ok === false) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.json({ text: result.text });
+    }
+  );
+
+  app.post(
+    '/api/assistant-speak',
+    requireOwnerAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as { text?: unknown };
+      if (typeof body.text !== 'string' || !body.text.trim()) {
+        return res.status(400).json({ error: 'Falta el texto para reproducir.' });
+      }
+      const result = await synthesizeClaraSpeech(body.text);
+      if (result.ok === false) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.json({ audioBase64: result.audioBase64, mimeType: result.mimeType });
+    }
+  );
 
   app.get('/api/export-project', requireOwnerAuth, async (_req: AuthenticatedRequest, res: Response) => {
     const tmpZip = path.join(os.tmpdir(), `creando-export-${Date.now()}.zip`);

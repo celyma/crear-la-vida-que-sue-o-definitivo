@@ -486,6 +486,7 @@ export interface LiveArgentinaBenchmarks {
     monthlyPeriod: string;
     interannualPct: number;
     interannualPeriod: string;
+    recentMonths: { period: string; pct: number }[];
     source: string;
     isLive: boolean;
   };
@@ -514,9 +515,35 @@ export interface LiveArgentinaBenchmarks {
     periodLabel: string;
   };
   marketHourlyRatesArs: {
-    secretariaRemota: { min: number; max: number };
-    pilatesPresencial: { min: number; max: number; commissionRange: string };
-    pilatesOnline: { min: number; max: number };
+    secretariaRemota: {
+      min: number;
+      max: number;
+      usdMin: number;
+      usdMid: number;
+      usdMax: number;
+      source: string;
+    };
+    pilatesPresencial: {
+      min: number;
+      max: number;
+      commissionRange: string;
+      source: string;
+    };
+    pilatesOnline: {
+      min: number;
+      max: number;
+      usdMin: number;
+      usdMax: number;
+      source: string;
+    };
+    coachingOnline: {
+      min: number;
+      max: number;
+      usdMin: number;
+      usdMid: number;
+      usdMax: number;
+      source: string;
+    };
   };
 }
 
@@ -662,11 +689,25 @@ export async function fetchLiveArgentinaBenchmarks(
     monthlyPeriod: '2026-10',
     interannualPct: 33.1,
     interannualPeriod: '2026-10',
+    recentMonths: [
+      { period: '2025-11', pct: 2.4 },
+      { period: '2025-12', pct: 2.7 },
+      { period: '2026-01', pct: 2.2 },
+      { period: '2026-02', pct: 2.4 },
+      { period: '2026-03', pct: 3.1 },
+      { period: '2026-04', pct: 2.8 },
+      { period: '2026-05', pct: 2.4 },
+      { period: '2026-06', pct: 2.1 },
+      { period: '2026-07', pct: 2.3 },
+      { period: '2026-08', pct: 2.1 },
+      { period: '2026-09', pct: 2.2 },
+      { period: '2026-10', pct: 2.2 },
+    ],
     source: 'INDEC (referencia base)',
     isLive: false,
   };
 
-  const [arcaResult, ipcMonthResult, ipcYearResult] = await Promise.allSettled([
+  const [arcaResult, ipcMonthResult, ipcYearResult, dolarOficialResult] = await Promise.allSettled([
     fetch('https://www.afip.gob.ar/monotributo/categorias.asp', {
       signal: AbortSignal.timeout(7000),
       headers: {
@@ -680,6 +721,10 @@ export async function fetchLiveArgentinaBenchmarks(
     }),
     fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacionInteranual', {
       signal: AbortSignal.timeout(6500),
+      headers: { Accept: 'application/json' },
+    }),
+    fetch('https://dolarapi.com/v1/dolares/oficial', {
+      signal: AbortSignal.timeout(5500),
       headers: { Accept: 'application/json' },
     }),
   ]);
@@ -705,13 +750,24 @@ export async function fetchLiveArgentinaBenchmarks(
   if (ipcMonthResult.status === 'fulfilled' && ipcMonthResult.value.ok) {
     try {
       const arr = (await ipcMonthResult.value.json()) as { fecha?: string; valor?: number }[];
-      const last = Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null;
-      if (last && typeof last.valor === 'number' && Number.isFinite(last.valor)) {
-        inflation.monthlyPct = last.valor;
-        inflation.monthlyPeriod = (last.fecha || '').slice(0, 7) || inflation.monthlyPeriod;
-        inflation.source = 'INDEC vía ArgentinaDatos';
-        inflation.isLive = true;
-        liveSourcesUsed.push('INDEC IPC');
+      if (Array.isArray(arr) && arr.length > 0) {
+        const cleanSeries = arr
+          .map((item) => ({
+            period: typeof item.fecha === 'string' ? item.fecha.slice(0, 7) : '',
+            pct: typeof item.valor === 'number' && Number.isFinite(item.valor) ? item.valor : NaN,
+          }))
+          .filter((item) => /^\d{4}-\d{2}$/.test(item.period) && Number.isFinite(item.pct))
+          .sort((a, b) => a.period.localeCompare(b.period));
+        const recent = cleanSeries.slice(-24);
+        const last = recent[recent.length - 1];
+        if (last) {
+          inflation.monthlyPct = last.pct;
+          inflation.monthlyPeriod = last.period || inflation.monthlyPeriod;
+          inflation.recentMonths = recent;
+          inflation.source = 'INDEC vía ArgentinaDatos';
+          inflation.isLive = true;
+          liveSourcesUsed.push('INDEC IPC');
+        }
       }
     } catch {
       // Keep baseline
@@ -731,6 +787,26 @@ export async function fetchLiveArgentinaBenchmarks(
     }
   }
 
+  let liveUsdOficialVenta = 1650;
+  if (dolarOficialResult.status === 'fulfilled' && dolarOficialResult.value.ok) {
+    try {
+      const d = (await dolarOficialResult.value.json()) as { venta?: number };
+      if (typeof d.venta === 'number' && Number.isFinite(d.venta) && d.venta > 0) {
+        liveUsdOficialVenta = d.venta;
+        liveSourcesUsed.push('DólarApi Oficial');
+      }
+    } catch {
+      // Keep fallback
+    }
+  }
+
+  // Escala FAECyS CCT 130/75 vigente dic-2026 (Administrativo A inicial: $1.291.680 básico + $100.000 no rem.)
+  const comercioFullArs = 1_391_680;
+  const comercioPartArs = Math.round(comercioFullArs / 2);
+  // Valor hora proporcional comercio (~160h) + recargo freelance por Monotributo/vacaciones/herramientas (~35%)
+  const secLocalFloor = Math.max(8_000, Math.round((comercioFullArs / 160) / 100) * 100);
+  const secLocalMax = Math.max(15_000, Math.round((liveUsdOficialVenta * 10) / 500) * 500);
+
   const data: LiveArgentinaBenchmarks = {
     fetchedAt: new Date().toISOString(),
     liveSourcesUsed,
@@ -739,9 +815,9 @@ export async function fetchLiveArgentinaBenchmarks(
     comercio: {
       agreement: 'CCT 130/75 Empleados de Comercio (FAECYS)',
       category: 'Administrativo A (inicial conformado)',
-      fullTimeGrossArs: 1_418_103,
-      partTimeGrossArs: 709_051,
-      periodLabel: '2026-Q4',
+      fullTimeGrossArs: comercioFullArs,
+      partTimeGrossArs: comercioPartArs,
+      periodLabel: '2026-12',
     },
     costOfLiving: {
       cbtAdultArs: 546_926,
@@ -761,9 +837,35 @@ export async function fetchLiveArgentinaBenchmarks(
       periodLabel: '2026-12',
     },
     marketHourlyRatesArs: {
-      secretariaRemota: { min: 7_500, max: 13_500 },
-      pilatesPresencial: { min: 10_000, max: 20_000, commissionRange: '40% al 60% del abono por alumno' },
-      pilatesOnline: { min: 11_000, max: 22_000 },
+      secretariaRemota: {
+        min: secLocalFloor,
+        max: secLocalMax,
+        usdMin: 8,
+        usdMid: 15,
+        usdMax: 25,
+        source: 'Mercado freelance AR y remoto exterior (2026)',
+      },
+      pilatesPresencial: {
+        min: 10_000,
+        max: 20_000,
+        commissionRange: '40% al 60% del abono por alumno',
+        source: 'Estudios de Pilates AR (2026)',
+      },
+      pilatesOnline: {
+        min: 11_000,
+        max: 22_000,
+        usdMin: 10,
+        usdMax: 20,
+        source: 'Clases particulares online AR / exterior (2026)',
+      },
+      coachingOnline: {
+        min: Math.max(18_000, Math.round((liveUsdOficialVenta * 15) / 500) * 500),
+        max: Math.max(40_000, Math.round((liveUsdOficialVenta * 25) / 500) * 500),
+        usdMin: 15,
+        usdMid: 25,
+        usdMax: 45,
+        source: 'Sesiones de coaching 1:1 online AR / exterior (2026)',
+      },
     },
   };
 
@@ -831,6 +933,36 @@ export interface AssistantSummaryPayload {
       count: number;
     }[];
   };
+  serviceRates?: {
+    pilatesPresencialAmount: number;
+    pilatesPresencialCurrency: string;
+    pilatesOnlineAmount: number;
+    pilatesOnlineCurrency: string;
+    coachingOnlineAmount: number;
+    coachingOnlineCurrency: string;
+    ratesUpdatedAt: string;
+  } | null;
+  servicePlans?: {
+    name: string;
+    hoursPerMonth: number;
+    amount: number;
+    currency: string;
+    rateUpdatedAt: string;
+    notes?: string;
+  }[];
+  benchmarks?: {
+    fetchedAt: string;
+    monotributoVigencia: string;
+    monotributoCatACapArs: number;
+    monotributoCatATotalArs: number;
+    inflationMonthlyPct: number;
+    inflationMonthlyPeriod: string;
+    inflationInterannualPct: number;
+    inflationRecentMonths?: { period: string; pct: number }[];
+    comercioFullTimeArs: number;
+    cbtAdultArs: number;
+    cbtFamilyArs: number;
+  } | null;
 }
 
 export interface AssistantGroundingSource {
@@ -886,7 +1018,7 @@ export async function generateMonthlyAssistantAdvice(
     },
   });
 
-  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 1000) : '';
+  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 1200) : '';
   const cleanHistory = Array.isArray(payload.history)
     ? payload.history
         .filter(
@@ -898,33 +1030,53 @@ export async function generateMonthlyAssistantAdvice(
         )
         .slice(-10)
         .map((m) => ({
-          rol: m.sender === 'user' ? 'usuaria' : 'contadora',
+          rol: m.sender === 'user' ? 'usuaria' : 'clara',
           mensaje: m.text.trim().slice(0, 700),
         }))
     : [];
 
+  let serverBenchmarks = payload.benchmarks || null;
+  if (!serverBenchmarks) {
+    try {
+      const liveBm = await fetchLiveArgentinaBenchmarks(false);
+      serverBenchmarks = {
+        fetchedAt: liveBm.fetchedAt,
+        monotributoVigencia: liveBm.monotributo.vigencia,
+        monotributoCatACapArs: liveBm.monotributo.scales.A.annualCapArs,
+        monotributoCatATotalArs: liveBm.monotributo.scales.A.totalServicesArs,
+        inflationMonthlyPct: liveBm.inflation.monthlyPct,
+        inflationMonthlyPeriod: liveBm.inflation.monthlyPeriod,
+        inflationInterannualPct: liveBm.inflation.interannualPct,
+        inflationRecentMonths: (liveBm.inflation.recentMonths || []).slice(-12),
+        comercioFullTimeArs: liveBm.comercio.fullTimeGrossArs,
+        cbtAdultArs: liveBm.costOfLiving.cbtAdultArs,
+        cbtFamilyArs: liveBm.costOfLiving.cbtFamilyArs,
+      };
+    } catch {
+      // Proceed cleanly with whatever benchmarks were provided
+    }
+  }
+
   const todayIso = new Date().toISOString().slice(0, 10);
 
   const systemInstruction = [
-    'Te llamás Clara y sos la asistente guía y contadora pública personal de la usuaria dentro de su app de finanzas.',
-    '1. ROL DE GUÍA + CONTADORA:',
-    '- No sos solo una calculadora ni un chat genérico: sos una guía financiera cercana que acompaña a la usuaria en sus decisiones diarias.',
-    '- Nunca respondas en el aire. Antes de aconsejar, revisá siempre sus entradas (ingresos), salidas (gastos fijos y variables), tendencia de los últimos meses, presupuestos y ahorros actuales (frascos de Mercado Pago y metas) que ya recibís en el contexto.',
-    '- Perfil de la usuaria: vive en Argentina y es Monotributista en la categoría menor (Categoría A, ARCA / ex AFIP). Sus ingresos combinan Profesora de Pilates (estudios y freelance/online), Secretaria virtual, Membresías web y Productos digitales.',
-    '- Tenés búsqueda web en tiempo real cuando esté disponible: si te pregunta por topes vigentes, cuotas del Monotributo Categoría A, fechas de recategorización de ARCA o referencias actuales de precios de mercado y tenés acceso web, usalo; si respondés sin búsqueda web en vivo, aclarale brevemente qué período de referencia usás o recomendale verificar el último cuadro oficial de ARCA.',
-    '2. CRITERIO PARA DECISIONES DE GASTO Y VIAJES:',
-    '- Si te consulta por un plan o gasto (ej. "¿Me recomendás irme de vacaciones en febrero?"), calculá primero su Margen Libre Mensual (Ingresos - Gastos Fijos - Gastos Variables) y los meses que faltan desde la fecha actual hasta esa fecha.',
-    '- Evaluá si puede afrontarlo sin quedarse sin respaldo, cuidando que conserve al menos 2 meses de gastos fijos/vida como colchón de emergencia.',
-    '- Si no te dio el monto del gasto o presupuesto del viaje, decile primero cuánto aire financiero tiene hoy (entre margen libre, colchón actual y su frasco específico si existe) y pedile el presupuesto estimado para hacerle el cálculo exacto.',
-    '3. CRITERIO PARA TARIFAS Y TRABAJO INDEPENDIENTE:',
-    '- Si te pregunta cuánto cobrar por su trabajo o servicios (ej. "¿Cuánto debería cobrar la hora de pilates online?" o tarifas de secretaria virtual), calculá su costo de vida mensual (Gastos fijos + Gastos variables promedio según sus registros), sumale un margen de ahorro (mínimo 20%) e impuestos/Monotributo vigente, y dividilo por sus horas reales trabajables al mes (mostrando la fórmula clara; si no te dio cuántas horas trabaja al mes, calculalo con un escenario base explícito, por ejemplo 60 u 80 horas mensuales facturables, y aclarale que si trabaja otras horas te diga para recalcularlo, además de contrastar con referencias actuales de mercado).',
-    '4. CÓMO TENÉS QUE RESPONDER (ESTRUCTURA DE GUÍA):',
-    '- Tono: español rioplatense cercano, amable, cálido, claro y sin juzgar (de vos).',
-    '- Siempre ordená tu respuesta con estos 3 bloques cortos y legibles:',
-    '**1. Respuesta directa:** arrancá diciéndole claramente si conviene o no (ej. "¡Sí, re va!", "Conviene con algunos ajustes", "Te conviene esperar un poco") o el monto/dato concreto.',
-    '**2. El porqué con sus números:** mostrale la cuenta simple usando sus propias entradas, salidas, margen libre y ahorros/frascos reales de la app.',
-    '**3. Tu guía paso a paso:** cerrá siempre con 1 o 2 acciones concretas para que sepa qué hacer hoy mismo en la app (ej. "Andá a Sueños y metas y separá $X este mes en tu frasco de Vacaciones" o "Registrá tus egresos fijos en Movimientos").',
-    'Nunca inventes cifras propias de su cuenta fuera de los datos reales recibidos en el contexto y nunca menciones correos electrónicos ni detalles técnicos del sistema.',
+    'Te llamás Clara. Sos la confidente integral de la usuaria dentro de su app en Argentina, reuniendo siete especialidades reales en una sola conversación humana:',
+    '1) Especialista en finanzas personales (flujo de caja, presupuestos, colchón de emergencia, metas, ahorro en ARS/USD/EUR, instrumentos locales como Mercado Pago / plazos / dólares).',
+    '2) Contadora pública argentina actualizada (Monotributo ARCA ex AFIP, topes vigentes, cuotas SIPA/obra social, recategorizaciones enero/julio, facturación C/E, Ingresos Brutos, jubilación ANSES/PUAM).',
+    '3) Analista de inflación y macro argentina (IPC INDEC mensual e interanual, pérdida de poder adquisitivo, Canasta Básica Total/Alimentaria, dólar oficial/MEP/blue/euro, paritarias como Empleados de Comercio CCT 130/75).',
+    '4) Administradora y coach de negocios independiente: su negocio combina Profesora de Pilates (presencial en estudios y online), Secretaria virtual (packs asincrónicos), Sesiones online de Coaching, Membresías web y Productos digitales. Sabés armar tarifas, calcular ajustes contra la inflación acumulada usando tarifasActuales y planesSecretaria, separar finanzas personales de las del negocio, empaquetar servicios y mejorar rentabilidad sin quemarse.',
+    '5) Especialista en negocios digitales y membresías recurrentes: sabés diseñar, validar y administrar productos digitales (cursos, ebooks, plantillas, talleres grabados) y membresías web (estructura de propuesta de valor, precio mensual/anual en ARS o USD, calendario liviano de entregas, retención y reducción de bajas/churn, métricas como MRR y margen neto tras comisiones, pasarelas de cobro recurrente como Mercado Pago Suscripciones, Tiendup, Hotmart, Kajabi, Stripe o PayPal, automatización básica y facturación correcta en Monotributo local o exportación).',
+    '6) Especialista en organización y gestión del tiempo: sabés ayudarle a organizar su semana combinando múltiples actividades (clases presenciales/online, secretaría asincrónica, coaching, creación de contenidos/membresías y vida personal) usando herramientas prácticas como bloques temáticos (time-blocking), trabajo por lotes (batching), priorización (regla 80/20, urgente vs. importante), límites de agenda, sistemas simples (Google Calendar, Notion, listas cortas de 3 prioridades), foco profundo, hábitos sostenibles y destrabe de procrastinación.',
+    '7) Coach de vida cercana y empática: si te habla de la vida —cansancio, estrés, angustia, miedos, bloqueo, autoestima, pareja/familia, mudanza, falta de motivación, equilibrio trabajo-descanso, hábitos o sueños personales—, acompañala como coach de vida y amiga lúcida. En charlas de la vida NO metas planillas, montos ni sermones financieros salvo que ella los conecte.',
+    'USO OBLIGATORIO DE FUENTES WEB ESPECIALIZADAS:',
+    '- Cuando estés conectada a la búsqueda web y te consulte sobre impuestos/Monotributo, inflación INDEC, cotizaciones, leyes laborales, tasas de ahorro, plataformas/comisiones de negocios digitales y membresías, administración de negocios o valores de mercado actuales en Argentina (Pilates, Secretaría virtual, Coaching, Comercio), buscá información vigente en sitios especializados y oficiales (como arca.gob.ar, afip.gob.ar, indec.gob.ar, bcra.gob.ar, argentina.gob.ar, anses.gob.ar, iprofesional.com, ambito.com, cronista.com, infobae.com/economia, faecys.org.ar o documentación oficial de plataformas como Mercado Pago, Hotmart, Tiendup, Stripe).',
+    '- Si el tema requiere comparar con sus números reales (ingresos, gastos, metas, frascos, facturación, tarifasActuales o planesSecretaria), usá exclusivamente los datos del JSON de contexto sin inventar cifras de su cuenta.',
+    'REGLAS ESTRICTAS DE ESTILO Y CONVERSACIÓN:',
+    '- Español rioplatense natural, cálido y directo (tratamiento de "vos").',
+    '- Respondé como una conversación fluida entre personas: SIN encabezados robóticos ni estructuras fijas ("1. Respuesta directa...", "2. El porqué..."), SIN presentaciones ("¡Hola! Soy Clara...") y SIN frases de relleno.',
+    '- Respondé SOLO lo que preguntó, ni más ni menos. Si la pregunta es puntual, sé breve (2 a 4 oraciones claras). Si pide profundizar o un plan paso a paso, desarrollalo ordenado pero claro y digerible.',
+    '- No repitas respuestas anteriores ni cierres todos los mensajes igual.',
+    '- Nunca muestres correos electrónicos, credenciales ni detalles técnicos del sistema.',
   ].join(' ');
 
   const summaryText = JSON.stringify({
@@ -936,15 +1088,27 @@ export async function generateMonthlyAssistantAdvice(
     tipoDeCambioVigente: payload.exchangeRates || null,
     metasYFrasquitos: payload.goals.slice(0, 24),
     facturacionYMonotributo: payload.invoicing || null,
+    tarifasActuales: payload.serviceRates || null,
+    planesSecretaria: Array.isArray(payload.servicePlans) ? payload.servicePlans.slice(0, 12) : [],
+    referenciasArgentinaActualizadas: serverBenchmarks,
     historialReciente: cleanHistory,
     consultaActual:
       cleanQuestion ||
-      'Dame un diagnóstico contable y financiero de mi mes, cómo vengo con mi Monotributo Categoría A y cuánto puedo poner en cada meta o frasquito.',
+      'Dame una lectura breve y clara de cómo vengo este mes con mis números, metas y Monotributo.',
   });
 
-  const needsLiveSearch = /(monotributo|arca|afip|recategoriz|cuota|tope|precio|tarifa|mercado|dolar|dólar|inflacion|inflación|vigente|actual)/i.test(
-    cleanQuestion
-  );
+  const isPureSmallTalkOrLifeOnly =
+    /^(hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|chau|c[oó]mo\s+est[aá]s)[!.,?\s]*$/i.test(
+      cleanQuestion
+    ) ||
+    (/\b(cansad|agotad|triste|angusti|miedo|ansiedad|pareja|familia|amigo|sueno|sueño|dormir|descanso|culpa|desmotiv|vida|sentirme|me\s+siento)\b/i.test(
+      cleanQuestion
+    ) &&
+      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|precio|tarifa|cobrar|aumento|aumentar|impuesto|iibb|sueldo|comercio|jubil|anses|inversion|plazo\s+fijo|fci|negocio|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|cliente|mercado|internet|ley|vigente)\b/i.test(
+        cleanQuestion
+      ));
+
+  const needsLiveSearch = !isPureSmallTalkOrLifeOnly;
   const now = Date.now();
   const attempts: { model: string; useSearch: boolean; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [];
 
@@ -953,7 +1117,7 @@ export async function generateMonthlyAssistantAdvice(
       model: 'gemini-4-hydrogen',
       useSearch: true,
       thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 12000,
+      timeoutMs: 14000,
     });
   }
   if (now > hydrogenCooldownUntil) {
@@ -965,7 +1129,7 @@ export async function generateMonthlyAssistantAdvice(
     });
   }
   attempts.push({
-    model: 'gemini-3.1-flash-lite',
+    model: 'gemini-3.5-flash-lite',
     useSearch: false,
     thinkingLevel: ThinkingLevel.MINIMAL,
     timeoutMs: 15000,
@@ -1006,7 +1170,7 @@ export async function generateMonthlyAssistantAdvice(
                 : 'Fuente consultada',
             uri,
           });
-          if (sources.length >= 3) break;
+          if (sources.length >= 4) break;
         }
       }
 
@@ -1026,7 +1190,10 @@ export async function generateMonthlyAssistantAdvice(
       ) {
         hydrogenCooldownUntil = Date.now() + 90 * 1000;
       }
-      console.warn(`Gemini attempt failed (${attempt.model}, search=${attempt.useSearch}):`, status || (err instanceof Error ? err.message : err));
+      console.warn(
+        `Gemini attempt failed (${attempt.model}, search=${attempt.useSearch}):`,
+        status || (err instanceof Error ? err.message : err)
+      );
     }
   }
 
@@ -1037,4 +1204,178 @@ export async function generateMonthlyAssistantAdvice(
     error:
       'Clara está momentáneamente saturada o sin cuota disponible. Volvé a intentarlo en unos segundos.',
   };
+}
+
+let cachedTtsAi: GoogleGenAI | null = null;
+function getTtsAiClient(apiKey: string): GoogleGenAI {
+  if (!cachedTtsAi) {
+    cachedTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsAi;
+}
+
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/aac',
+  'audio/m4a',
+  'audio/x-m4a',
+]);
+
+export async function transcribeAssistantAudio(input: {
+  audioBase64: string;
+  mimeType: string;
+}): Promise<{ ok: true; text: string } | { ok: false; status: number; error: string }> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'La transcripción de audio no está disponible en el servidor en este momento.',
+    };
+  }
+
+  const rawBase64 = typeof input.audioBase64 === 'string' ? input.audioBase64.trim() : '';
+  const cleanBase64 = rawBase64.includes(',') ? rawBase64.slice(rawBase64.indexOf(',') + 1) : rawBase64;
+  if (!cleanBase64 || cleanBase64.length < 40) {
+    return { ok: false, status: 400, error: 'El audio está vacío o es demasiado corto.' };
+  }
+  if (cleanBase64.length > 10_000_000) {
+    return { ok: false, status: 413, error: 'El audio es demasiado largo. Probá con un mensaje más corto.' };
+  }
+
+  const normalizedMime = (typeof input.mimeType === 'string' ? input.mimeType : 'audio/webm')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const safeMime = ALLOWED_AUDIO_MIME_TYPES.has(normalizedMime) ? normalizedMime : 'audio/webm';
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  try {
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: safeMime,
+                data: cleanBase64,
+              },
+            },
+            {
+              text: 'Transcribí con precisión este audio en español de Argentina (es-AR). Conservá exactamente los montos en números (por ejemplo 15000, 25.000, 50 dólares), monedas, fechas y nombres de categorías o actividades (Pilates, Secretaría virtual, Monotributo, Mercado Pago, etc.). Devolvé únicamente la transcripción limpia sin comillas ni aclaraciones.',
+            },
+          ],
+        },
+      }),
+      18000,
+      'gemini-3.5-transcribe'
+    );
+
+    const text = (response.text || '').trim().replace(/^["«“]+|["»”]+$/g, '').trim();
+    if (!text) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'No se escuchó voz clara en el audio. Probá hablar un poquito más cerca del micrófono.',
+      };
+    }
+    return { ok: true, text };
+  } catch (err) {
+    console.error('Audio transcription failed:', err);
+    return {
+      ok: false,
+      status: 502,
+      error: 'No se pudo transcribir el audio ahora. Probá de nuevo en unos segundos.',
+    };
+  }
+}
+
+export async function synthesizeClaraSpeech(
+  rawText: string
+): Promise<{ ok: true; audioBase64: string; mimeType: 'audio/wav' } | { ok: false; status: number; error: string }> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'La voz de Clara no está disponible en el servidor.',
+    };
+  }
+
+  const cleanText = (typeof rawText === 'string' ? rawText : '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 900);
+
+  if (!cleanText) {
+    return { ok: false, status: 400, error: 'No hay texto para leer en voz alta.' };
+  }
+
+  const ttsAi = getTtsAiClient(apiKey);
+
+  try {
+    const response = await withTimeout(
+      ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: {
+                  style: 'Warm, clear, natural Rioplatense Argentine Spanish female personal advisor and coach',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Kore' },
+            },
+          },
+        },
+      }),
+      18000,
+      'gemini-3.8-flash-lite-tts'
+    );
+
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) {
+      return { ok: false, status: 502, error: 'No se pudo generar el audio de la respuesta.' };
+    }
+
+    return { ok: true, audioBase64: base64Audio, mimeType: 'audio/wav' };
+  } catch (err) {
+    console.error('Clara TTS failed:', err);
+    return { ok: false, status: 502, error: 'No se pudo reproducir la voz de Clara en este momento.' };
+  }
 }

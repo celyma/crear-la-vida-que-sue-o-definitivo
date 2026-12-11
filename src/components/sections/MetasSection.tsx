@@ -533,7 +533,7 @@ export function MetasSection({
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 content-start overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 content-start flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {pagedGoals.map((goal) => {
               const meta = parseGoalMeta(goal.description);
               const pct =
@@ -749,7 +749,7 @@ export function MetasSection({
 
               <div className="space-y-1">
                 <span className="block text-xs font-bold text-[#7B583E]">Ilustración</span>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 min-[380px]:grid-cols-4 gap-1.5">
                   {GOAL_ILLUSTRATION_OPTIONS.map((opt) => (
                     <button
                       key={opt.key}

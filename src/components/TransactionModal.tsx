@@ -13,7 +13,7 @@ import {
   type Transaction,
   type TransactionType,
 } from '../types.ts';
-import { IllustrationImg } from './DoodleChrome.tsx';
+import { IllustrationImg, PhotoIllustrationImg } from './DoodleChrome.tsx';
 
 interface TransactionModalProps {
   open: boolean;
@@ -162,11 +162,11 @@ export function TransactionModal({
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             {hasCustomTransactionIcon(type, category) ? (
-              <img
+              <PhotoIllustrationImg
                 src={getTransactionIconSrc(type, category)}
                 alt=""
-                className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                draggable={false}
+                framed
+                className="w-9 h-9 sm:w-11 sm:h-11"
               />
             ) : (
               <IllustrationImg
@@ -289,7 +289,7 @@ export function TransactionModal({
           </div>
 
           <div className="space-y-1">
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2 sm:gap-3">
               <div className="space-y-0.5 sm:space-y-1">
                 <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-category">
                   Categoría
@@ -337,11 +337,10 @@ export function TransactionModal({
                   }`}
                 >
                   {type === 'income' && INCOME_CATEGORY_ICONS[q] && (
-                    <img
+                    <PhotoIllustrationImg
                       src={INCOME_CATEGORY_ICONS[q]}
                       alt=""
-                      className="w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-md object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                      draggable={false}
+                      className="w-5 h-5"
                     />
                   )}
                   <span>{q}</span>

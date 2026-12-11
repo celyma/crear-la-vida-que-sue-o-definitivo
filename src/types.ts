@@ -120,6 +120,35 @@ export interface UserSettings {
   updatedAt?: unknown;
 }
 
+export interface UserServiceRates {
+  ownerId: string;
+  pilatesPresencialAmount: number;
+  pilatesPresencialCurrency: CurrencyCode;
+  pilatesOnlineAmount: number;
+  pilatesOnlineCurrency: CurrencyCode;
+  coachingOnlineAmount: number;
+  coachingOnlineCurrency: CurrencyCode;
+  ratesUpdatedAt: string; // YYYY-MM-DD or ''
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ServicePlanType = 'secretaria_async';
+
+export interface ServicePlanRate {
+  id: string;
+  ownerId: string;
+  serviceType: ServicePlanType;
+  name: string;
+  hoursPerMonth: number;
+  amount: number;
+  currency: CurrencyCode;
+  rateUpdatedAt: string; // YYYY-MM-DD or ''
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface UserSecurity {
   ownerId: string;
   pinEnabled: boolean;
@@ -163,6 +192,7 @@ export interface ArgentinaBenchmarksData {
     monthlyPeriod: string;
     interannualPct: number;
     interannualPeriod: string;
+    recentMonths?: { period: string; pct: number }[];
     source: string;
     isLive: boolean;
   };
@@ -191,9 +221,35 @@ export interface ArgentinaBenchmarksData {
     periodLabel: string;
   };
   marketHourlyRatesArs: {
-    secretariaRemota: { min: number; max: number };
-    pilatesPresencial: { min: number; max: number; commissionRange: string };
-    pilatesOnline: { min: number; max: number };
+    secretariaRemota: {
+      min: number;
+      max: number;
+      usdMin?: number;
+      usdMid?: number;
+      usdMax?: number;
+      source?: string;
+    };
+    pilatesPresencial: {
+      min: number;
+      max: number;
+      commissionRange: string;
+      source?: string;
+    };
+    pilatesOnline: {
+      min: number;
+      max: number;
+      usdMin?: number;
+      usdMax?: number;
+      source?: string;
+    };
+    coachingOnline?: {
+      min: number;
+      max: number;
+      usdMin?: number;
+      usdMid?: number;
+      usdMax?: number;
+      source?: string;
+    };
   };
 }
 

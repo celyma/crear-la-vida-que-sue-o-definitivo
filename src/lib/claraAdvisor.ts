@@ -10,8 +10,10 @@ import {
   type Goal,
   type GoalContribution,
   type Invoice,
+  type ServicePlanRate,
   type Transaction,
   type TransactionType,
+  type UserServiceRates,
 } from '../types.ts';
 import type { AssistantChatHistoryItem } from './assistantSummary.ts';
 import { getLast12Periods } from './assistantSummary.ts';
@@ -32,6 +34,8 @@ export interface ClaraAdvisorInput {
   invoices: Invoice[];
   ratesData: ExchangeRatesData | null;
   benchmarks?: ArgentinaBenchmarksData | null;
+  serviceRates?: UserServiceRates | null;
+  servicePlans?: ServicePlanRate[];
   defaultCurrency: CurrencyCode;
   question: string;
   history?: AssistantChatHistoryItem[];
@@ -305,12 +309,168 @@ function parseLocalizedNumber(rawNum: string): number {
   return Number.isFinite(val) ? val : 0;
 }
 
+const SPOKEN_UNITS: Record<string, number> = {
+  uno: 1,
+  un: 1,
+  una: 1,
+  dos: 2,
+  tres: 3,
+  cuatro: 4,
+  cinco: 5,
+  seis: 6,
+  siete: 7,
+  ocho: 8,
+  nueve: 9,
+  diez: 10,
+  once: 11,
+  doce: 12,
+  trece: 13,
+  catorce: 14,
+  quince: 15,
+  dieciseis: 16,
+  diecisiete: 17,
+  dieciocho: 18,
+  diecinueve: 19,
+  veinte: 20,
+  veintiuno: 21,
+  veintiun: 21,
+  veintidos: 22,
+  veintitres: 23,
+  veinticuatro: 24,
+  veinticinco: 25,
+  veintiseis: 26,
+  veintisiete: 27,
+  veintiocho: 28,
+  veintinueve: 29,
+};
+
+const SPOKEN_TENS: Record<string, number> = {
+  treinta: 30,
+  cuarenta: 40,
+  cincuenta: 50,
+  sesenta: 60,
+  setenta: 70,
+  ochenta: 80,
+  noventa: 90,
+};
+
+const SPOKEN_HUNDREDS: Record<string, number> = {
+  cien: 100,
+  ciento: 100,
+  doscientos: 200,
+  doscientas: 200,
+  trescientos: 300,
+  trescientas: 300,
+  cuatrocientos: 400,
+  cuatrocientas: 400,
+  quinientos: 500,
+  quinientas: 500,
+  seiscientos: 600,
+  seiscientas: 600,
+  setecientos: 700,
+  setecientas: 700,
+  ochocientos: 800,
+  ochocientas: 800,
+  novecientos: 900,
+  novecientas: 900,
+};
+
+function parseSpokenSpanishChunk(words: string[]): number | null {
+  let total = 0;
+  let current = 0;
+  let consumed = false;
+
+  for (const w of words) {
+    if (w === 'y') continue;
+    if (w === 'mil') {
+      current = current === 0 ? 1000 : current * 1000;
+      total += current;
+      current = 0;
+      consumed = true;
+    } else if (w === 'millon' || w === 'millones') {
+      current = current === 0 ? 1_000_000 : current * 1_000_000;
+      total += current;
+      current = 0;
+      consumed = true;
+    } else if (w in SPOKEN_HUNDREDS) {
+      current += SPOKEN_HUNDREDS[w];
+      consumed = true;
+    } else if (w in SPOKEN_TENS) {
+      current += SPOKEN_TENS[w];
+      consumed = true;
+    } else if (w in SPOKEN_UNITS) {
+      current += SPOKEN_UNITS[w];
+      consumed = true;
+    } else {
+      return null;
+    }
+  }
+  const result = total + current;
+  return consumed && result > 0 ? result : null;
+}
+
+function replaceSpokenSpanishNumbers(norm: string): string {
+  const numWordSet = new Set([
+    ...Object.keys(SPOKEN_UNITS),
+    ...Object.keys(SPOKEN_TENS),
+    ...Object.keys(SPOKEN_HUNDREDS),
+    'mil',
+    'millon',
+    'millones',
+  ]);
+  const tokens = norm.split(/\s+/);
+  const out: string[] = [];
+  let i = 0;
+
+  while (i < tokens.length) {
+    const cleanTok = tokens[i].replace(/[.,!?;:]+$/g, '');
+    if (!numWordSet.has(cleanTok)) {
+      out.push(tokens[i]);
+      i++;
+      continue;
+    }
+    // Collect maximal contiguous span of number words (allowing 'y' between tens and units)
+    const span: string[] = [];
+    let j = i;
+    while (j < tokens.length) {
+      const t = tokens[j].replace(/[.,!?;:]+$/g, '');
+      if (numWordSet.has(t) || (t === 'y' && span.length > 0)) {
+        span.push(t);
+        j++;
+      } else {
+        break;
+      }
+    }
+    while (span.length > 0 && span[span.length - 1] === 'y') {
+      span.pop();
+      j--;
+    }
+
+    // Avoid converting lone articles "un" / "una" unless followed by mil/millon or currency
+    const nextTok = (tokens[j] || '').replace(/[.,!?;:]+$/g, '');
+    const isLoneArticle =
+      span.length === 1 &&
+      (span[0] === 'un' || span[0] === 'una') &&
+      !/^(peso|pesos|dolar|dolares|usd|euro|euros|eur|ars)$/.test(nextTok);
+
+    const parsed = isLoneArticle ? null : parseSpokenSpanishChunk(span);
+    if (parsed !== null && (parsed >= 10 || /^(peso|pesos|dolar|dolares|usd|euro|euros|eur|ars)$/.test(nextTok))) {
+      out.push(String(parsed));
+    } else {
+      for (let k = i; k < j; k++) out.push(tokens[k]);
+    }
+    i = j;
+  }
+
+  return out.join(' ');
+}
+
 function parseMoneyMention(
   question: string,
   fallbackCurrency: CurrencyCode,
   minAmount = 100
 ): { amount: number; currency: CurrencyCode; matchedText?: string } | null {
-  const norm = normalizeText(question);
+  const norm = replaceSpokenSpanishNumbers(normalizeText(question));
 
   const withoutTargets = norm.replace(
     /\b(?:a|en)\s+(?:dolar(?:es)?(?:\s+oficial)?|usd|u\$s|us\$|eur(?:os)?|pesos?|ars)\b(?:\s+y\s+(?:dolar(?:es)?(?:\s+oficial)?|usd|u\$s|us\$|eur(?:os)?|pesos?|ars)\b)?/g,
@@ -597,21 +757,21 @@ function buildCleanDescription(
   matchedAmountText: string | undefined,
   category: string
 ): string {
-  // Remove date tokens, command verbs, money tokens, type words and leading/trailing noise
-  let text = strippedRaw
+  // Remove date tokens, command verbs (including accented Spanish endings), spoken numbers & money tokens
+  let text = replaceSpokenSpanishNumbers(normalizeText(strippedRaw))
     .replace(/\b(20\d{2}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}(?:[/-]20\d{2})?)\b/gi, ' ')
     .replace(/\b(hoy|ayer|anteayer)\b/gi, ' ')
     .replace(
       /\b(?:el\s+)?\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?:\s+(?:de\s+|del\s+)?20\d{2})?\b/gi,
       ' '
     )
-    .replace(/\b(?:el\s+d[ií]a|el)\s+\d{1,2}\b/gi, ' ')
+    .replace(/\b(?:el\s+dia|el)\s+\d{1,2}\b/gi, ' ')
     .replace(
       /^(?:che\s+)?(?:clara[,!\s]+)?(?:porfa[,!\s]+|por favor[,!\s]+)?/i,
       ''
     )
     .replace(
-      /\b(?:anotame|anota|anotá|cargame|carga|cargá|registrame|registra|registrá|agregame|agrega|agregá|sumame|suma|sumá|ingresame|ingresa|ingresá|poneme|pone|poné|guardame|guarda|guardá|meteme|mete|meté|gaste|gasté|pague|pagué|compre|compré|cobre|cobré|recibi|recibí|facture|facturé|vendi|vendí)\b/gi,
+      /\b(?:anotame|anota|cargame|carga|registrame|registra|agregame|agrega|sumame|suma|ingresame|ingresa|ingresaron|poneme|pone|guardame|guarda|meteme|mete|subime|apuntame|apunta|gaste|pague|compre|transferi|transfirieron|cobre|recibi|facture|vendi|pagaron|entraron|gane)\b/gi,
       ' '
     )
     .replace(
@@ -620,14 +780,14 @@ function buildCleanDescription(
     );
 
   if (matchedAmountText) {
-    const escaped = matchedAmountText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = normalizeText(matchedAmountText).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(escaped, 'gi'), ' ');
   }
 
   text = text
-    .replace(/(?:us\$|u\$s|usd|€|\$)\s*\d[\d.,]*(?:\s*(?:millones?|mill[oó]n|mil|k))?/gi, ' ')
-    .replace(/\b\d[\d.,]*\s*(?:mil|k|millones?|usd|u\$s|us\$|d[oó]lares?|euros?|eur|pesos?|ars)\b/gi, ' ')
-    .replace(/\b(?:usd|u\$s|us\$|d[oó]lares?|euros?|eur|pesos?|ars)\b/gi, ' ')
+    .replace(/(?:us\$|u\$s|usd|€|\$)\s*\d[\d.,]*(?:\s*(?:millones?|millon|mil|k))?/gi, ' ')
+    .replace(/\b\d[\d.,]*\s*(?:mil|k|millones?|usd|u\$s|us\$|dolares?|euros?|eur|pesos?|ars)\b/gi, ' ')
+    .replace(/\b(?:usd|u\$s|us\$|dolares?|euros?|eur|pesos?|ars)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -643,7 +803,7 @@ function buildCleanDescription(
 
   text = text.replace(/^[,.\-:\s]+|[,.\-:\s]+$/g, '').trim();
 
-  if (!text || text.length < 2 || /^\d+$/.test(text)) {
+  if (!text || text.length < 2 || /^\d+$/.test(text) || text === normalizeText(category)) {
     return category.slice(0, 120);
   }
   return capitalizeFirst(text).slice(0, 120);
@@ -680,11 +840,11 @@ function tryParseTransactionCommand(
   );
 
   const hasExplicitCreateVerb =
-    /\b(anotame|anota|cargame|carga|registrame|registra|agregame|agrega|sumame|suma|ingresame|ingresa|poneme|pone|guardame|guarda|meteme|mete)\b/.test(
+    /\b(anotame|anota|cargame|carga|registrame|registra|agregame|agrega|sumame|suma|ingresame|ingresa|poneme|pone|guardame|guarda|meteme|mete|subime|apuntame|apunta)\b/.test(
       norm
     );
   const hasPastActionVerb =
-    /\b(gaste|pague|compre|transferi|me debitaron|cobre|recibi|facture|vendi|me pagaron|me entraron|gane)\b/.test(
+    /\b(gaste|pague|compre|transferi|me debitaron|cobre|recibi|facture|vendi|me pagaron|me entraron|me ingresaron|me transfirieron|gane)\b/.test(
       norm
     );
 
@@ -745,7 +905,7 @@ function tryParseTransactionCommand(
     txType = 'income';
   } else if (/\b(gaste|pague|compre|transferi|me debitaron)\b/.test(normNoDateOrNotes)) {
     txType = 'expense';
-  } else if (/\b(cobre|recibi|facture|vendi|me pagaron|me entraron|gane)\b/.test(normNoDateOrNotes)) {
+  } else if (/\b(cobre|recibi|facture|vendi|me pagaron|me entraron|me ingresaron|me transfirieron|gane)\b/.test(normNoDateOrNotes)) {
     txType = 'income';
   }
 
@@ -1019,6 +1179,10 @@ function buildBaselineSnapshot(input: ClaraAdvisorInput) {
 
 type IntentTopic =
   | 'small_talk'
+  | 'life_coach'
+  | 'digital_memberships'
+  | 'time_organization'
+  | 'business_coach'
   | 'comercio_comparison'
   | 'cost_of_living'
   | 'retirement'
@@ -1044,15 +1208,29 @@ const FALLBACK_BENCHMARKS: ArgentinaBenchmarksData = {
     monthlyPeriod: '2026-10',
     interannualPct: 33.1,
     interannualPeriod: '2026-10',
+    recentMonths: [
+      { period: '2025-11', pct: 2.4 },
+      { period: '2025-12', pct: 2.7 },
+      { period: '2026-01', pct: 2.2 },
+      { period: '2026-02', pct: 2.4 },
+      { period: '2026-03', pct: 3.1 },
+      { period: '2026-04', pct: 2.8 },
+      { period: '2026-05', pct: 2.4 },
+      { period: '2026-06', pct: 2.1 },
+      { period: '2026-07', pct: 2.3 },
+      { period: '2026-08', pct: 2.1 },
+      { period: '2026-09', pct: 2.2 },
+      { period: '2026-10', pct: 2.2 },
+    ],
     source: 'INDEC (referencia local)',
     isLive: false,
   },
   comercio: {
     agreement: 'CCT 130/75 Empleados de Comercio (FAECYS)',
     category: 'Administrativo A (inicial conformado)',
-    fullTimeGrossArs: 1_418_103,
-    partTimeGrossArs: 709_051,
-    periodLabel: '2026-Q4',
+    fullTimeGrossArs: 1_391_680,
+    partTimeGrossArs: 695_840,
+    periodLabel: '2026-12',
   },
   costOfLiving: {
     cbtAdultArs: 546_926,
@@ -1072,18 +1250,186 @@ const FALLBACK_BENCHMARKS: ArgentinaBenchmarksData = {
     periodLabel: '2026-12',
   },
   marketHourlyRatesArs: {
-    secretariaRemota: { min: 7_500, max: 13_500 },
+    secretariaRemota: {
+      min: 8_700,
+      max: 15_000,
+      usdMin: 8,
+      usdMid: 15,
+      usdMax: 25,
+      source: 'Mercado freelance AR y remoto exterior (2026)',
+    },
     pilatesPresencial: {
       min: 10_000,
       max: 20_000,
       commissionRange: '40% al 60% del abono por alumno',
+      source: 'Estudios de Pilates AR (2026)',
     },
-    pilatesOnline: { min: 11_000, max: 22_000 },
+    pilatesOnline: {
+      min: 11_000,
+      max: 22_000,
+      usdMin: 10,
+      usdMax: 20,
+      source: 'Clases particulares online AR / exterior (2026)',
+    },
+    coachingOnline: {
+      min: 22_000,
+      max: 40_000,
+      usdMin: 15,
+      usdMid: 25,
+      usdMax: 45,
+      source: 'Sesiones de coaching 1:1 online AR / exterior (2026)',
+    },
   },
 };
 
+function inferTopicFromText(norm: string): IntentTopic | null {
+  const hasExplicitFinancialOrTaxQuery =
+    /\b(cuanto|monotributo|afip|arca|recategor\w*|comercio|jubil\w*|anses|puam|dolar\w*|euro\w*|inflacion|indec|canasta\s+basica|cbt|gast[eao]\w*|ingres\w*|presupuesto\w*|fraccion|frasco\w*|cierre\s+del\s+mes)\b/.test(
+      norm
+    );
+
+  if (
+    /\b(gestion\w*\s+(?:de(?:l)?|mi)\s+tiempo|organizacion|organiz\w*\s+(?:la\s+|mi\s+)?(?:semana|dia|agenda|rutina|tiempo)|organizar(?:me|te)?|planific\w*|time\s*block\w*|bloques?\s+de\s+tiempo|prioriz\w*|procrastin\w*|rutina\w*|habito\w*|productividad|batching|agenda\s+semanal|no\s+me\s+alcanza\s+el\s+dia|muchas\s+cosas\s+a\s+la\s+vez|foco|concentrar\w*|lista\s+de\s+tareas|pendientes)\b/.test(
+      norm
+    )
+  ) {
+    return 'time_organization';
+  }
+
+  if (
+    /\b(negocios?\s+digital\w*|membresia\w*|suscripcion\w*|productos?\s+digital\w*|infoproducto\w*|curso\w*\s+grabado\w*|ebook\w*|plantilla\w*|comunidad\s+paga|hotmart|tiendup|kajabi|patreon|gumroad|skool|mrr|churn|retencion|bajas\s+de\s+la\s+membresia|cobro\s+recurrente|lanzamiento\w*|evergreen)\b/.test(
+      norm
+    )
+  ) {
+    return 'digital_memberships';
+  }
+
+  if (
+    /\b(me\s+siento|sentirme|agotad\w*|cansad\w*|quemad\w*|burnout|estres\w*|ansiedad|angusti\w*|triste\w*|bajon\w*|desmotiv\w*|frustrad\w*|miedo\w*|insegur\w*|culpa\w*|abrumad\w*|sobrepasad\w*|tiempo\s+para\s+vivir|sin\s+tiempo|descans\w*|dormir|equilibrio|vida\s+personal|salud\s+mental|vinculo\w*|pareja|familia|amistad\w*|bloquead\w*|proposit\w*|disfrutar|coach\s+de\s+vida|charlar\s+de\s+la\s+vida|sobre\s+la\s+vida)\b/.test(
+      norm
+    ) &&
+    !hasExplicitFinancialOrTaxQuery
+  ) {
+    return 'life_coach';
+  }
+
+  if (
+    /\b(administracion\s+(?:de\s+)?(?:mi\s+|un\s+)?negocio|ordenar\s+(?:el\s+|mi\s+)?negocio|mezclar\s+(?:la\s+)?plata|separar\s+(?:las\s+)?cuentas|finanzas\s+del\s+negocio|emprend\w*|escalar|delegar|embudo|conseguir\s+clientes|fidelizar|cliente\s+dificil|no\s+me\s+paga|sena|cancelacion\w*|politica\s+de\s+cancelacion|rentab\w*|modelo\s+de\s+negocio|diversificar|coach\s+de\s+negocio)\b/.test(
+      norm
+    )
+  ) {
+    return 'business_coach';
+  }
+
+  if (
+    /\b(comercio|empleado de comercio|empleada de comercio|cct\s*130|faecys|part\s*time|full\s*time|medio\s*tiempo|jornada\s*completa|comparar\s+sueldo|sueldo\s+de\s+comercio)\b/.test(
+      norm
+    )
+  ) {
+    return 'comercio_comparison';
+  }
+  if (
+    /\b(jubil\w*|anses|puam|aportes\s+jubilatorios|edad\s+jubilatoria|haber\s+minimo|superar\s+la\s+minima|mas\s+que\s+la\s+minima|tramite\w*\s+jubil\w*)\b/.test(
+      norm
+    )
+  ) {
+    return 'retirement';
+  }
+  if (
+    /\b(pilates|secretaria|coaching|sesion\w*|remota|remoto|asincronic\w*|plan(?:es)?|presencial|online|estudio\w*|valor\s+hora|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|clase\w*|aument\w*|aumento|subir\s+los\s+precios|subo|lo\s+que\s+cobro|mis\s+valores|mis\s+precios|poco\s+o\s+mucho|presupuesto\s+por|precio\s+por|clientes?\s+de\s+afuera|exterior)\b/.test(
+      norm
+    )
+  ) {
+    return 'hourly_rate';
+  }
+  if (
+    /\b(costo\s+de\s+vida|canasta\s+basica|cbt|cba|cuanto\s+cuesta\s+vivir|cuanto\s+necesito\s+para\s+vivir|inflacion)\b/.test(
+      norm
+    )
+  ) {
+    return 'cost_of_living';
+  }
+  if (
+    /\b(monotributo|afip|arca|factur\w*|recategor\w*|tope\w*|categoria\s*[abc]|cat\.?\s*[abc]|ingresos\s+brutos|iibb|comprobante\w*|factura\s+[ce]|impuesto\w*)\b/.test(
+      norm
+    )
+  ) {
+    return 'monotributo';
+  }
+  if (
+    /\b(vacacion\w*|viaj\w*|escapada\w*|verano|invierno|mudar\w*|mudanza|comprar|compro|gasto\s+grande|celular|compu|notebook|me\s+conviene\s+ir|me\s+recomendas\s+ir|puedo\s+irme)\b/.test(
+      norm
+    )
+  ) {
+    return 'travel_purchase';
+  }
+  if (
+    /\b(ahorr\w*|meta|metas|frasco\w*|mercado\s+pago|colchon|emergencia|repart\w*|separar\s+por\s+mes|cuanto\s+guardar)\b/.test(
+      norm
+    )
+  ) {
+    return 'savings_goals';
+  }
+  if (/\b(dolar\w*|usd|u\$s|us\$|euro\w*|eur|cotizacion\w*|cambio|moneda\w*|oficial|divisa\w*)\b/.test(norm)) {
+    return 'rates_currency';
+  }
+  if (
+    /\b(gasto\w*|gast\w+|presupuesto\w*|papa|wifi|servicios|fijo\w*|variable\w*|en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|balance|cierre|como\s+vengo|como\s+estoy|ingres\w*|ganancia\w*|gane|alcanza|supermercado)\b/.test(
+      norm
+    )
+  ) {
+    return 'expenses_budgets';
+  }
+  return null;
+}
+
+function inferLastTopic(history?: AssistantChatHistoryItem[]): IntentTopic | null {
+  if (!history || history.length === 0) return null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const inferred = inferTopicFromText(normalizeText(history[i].text));
+    if (inferred) return inferred;
+  }
+  return null;
+}
+
+type ServiceFocus = 'secretaria' | 'pilates_presencial' | 'pilates_online' | 'coaching_online';
+
+function inferServiceFocusFromHistory(history?: AssistantChatHistoryItem[]): ServiceFocus | null {
+  if (!history || history.length === 0) return null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const n = normalizeText(history[i].text);
+    if (/\b(coaching|sesion\w*\s+de\s+coaching)\b/.test(n)) return 'coaching_online';
+    if (/\b(secretaria|asistente\s+virtual|remota|remoto|asincronic\w*)\b/.test(n)) return 'secretaria';
+    if (/\bpilates\b/.test(n) && /\b(online|zoom|virtual)\b/.test(n)) return 'pilates_online';
+    if (/\bpilates\b/.test(n) && /\b(presencial|estudio\w*)\b/.test(n)) return 'pilates_presencial';
+  }
+  return null;
+}
+
+function isFollowUpCuestionamiento(norm: string): boolean {
+  return /\b(por\s*que|porque|de\s+donde|como\s+lo\s+calcul|como\s+lleg|en\s+base\s+a\s+que|explica\w*|fundament\w*|fuente\w*|internet|me\s+parece\s+poco|muy\s+poco|poco|barat\w*|muy\s+bajo|bajo|se\s+puede\s+cobrar\s+mas|puedo\s+cobrar\s+mas|subir|aument\w*|me\s+parece\s+mucho|muy\s+caro|caro|alto|no\s+me\s+lo\s+pagan|no\s+me\s+cierra|no\s+me\s+da|esta\s+mal|segura|seguro|y\s+si\s+no|y\s+si\s+me|y\s+si\s+le|y\s+si\s+trabaj|y\s+por\s+mes|al\s+mes|por\s+semana|mensual|semanal|cuanto\s+seria|en\s+dolares|en\s+usd|en\s+euros|en\s+pesos|para\s+afuera|exterior|extranjero|bilingue|ingles|y\s+la\s+[bc]|y\s+en\s+[bc]|que\s+incluye|cuando\s+vence|cuando\s+recategor|no\s+tengo\s+los\s+30|que\s+opinas|y\s+entonces|pero\s+yo|conviene|mejor|diferencia)\b/.test(
+    norm
+  );
+}
+
+function pickNatural(options: string[], history?: AssistantChatHistoryItem[]): string {
+  if (options.length === 0) return '';
+  if (options.length === 1) return options[0];
+  const lastAssistant = [...(history || [])]
+    .reverse()
+    .find((m) => m.sender === 'assistant')?.text;
+  const lastPrefix = lastAssistant ? normalizeText(lastAssistant).slice(0, 26) : '';
+  const filtered = lastPrefix
+    ? options.filter((opt) => normalizeText(opt).slice(0, 26) !== lastPrefix)
+    : options;
+  const pool = filtered.length > 0 ? filtered : options;
+  const idx = (history?.length || 0) % pool.length;
+  return pool[idx];
+}
+
 function detectTopic(question: string, history?: AssistantChatHistoryItem[]): IntentTopic {
   const norm = normalizeText(question);
+  const lastTopic = inferLastTopic(history);
 
   // Pure greetings / polite closings first (never attach unsolicited stats!)
   if (
@@ -1099,82 +1445,40 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
     return 'small_talk';
   }
 
-  // Comercio CCT 130/75 part-time / full-time salary comparison
+  // Follow-ups on FX while actively discussing hourly rates stay in hourly_rate
   if (
-    /\b(comercio|empleado de comercio|empleada de comercio|cct\s*130|faecys|part\s*time|full\s*time|medio\s*tiempo|jornada\s*completa|comparar\s+sueldo|sueldo\s+de\s+comercio)\b/.test(
+    lastTopic === 'hourly_rate' &&
+    /\b(en\s+dolares|en\s+usd|en\s+euros|en\s+eur|para\s+afuera|exterior|por\s+mes|al\s+mes|por\s+semana|semanal|horas)\b/.test(
       norm
-    )
-  ) {
-    return 'comercio_comparison';
-  }
-
-  // Jubilación, edad, aportes ANSES y trámites
-  if (
-    /\b(jubil\w*|anses|puam|aportes\s+jubilatorios|edad\s+jubilatoria|haber\s+minimo|superar\s+la\s+minima|mas\s+que\s+la\s+minima|tramite\w*\s+jubil\w*)\b/.test(
-      norm
-    )
-  ) {
-    return 'retirement';
-  }
-
-  // Costo de vida hoy e inflación
-  if (
-    /\b(costo\s+de\s+vida|canasta\s+basica|cbt|cba|cuanto\s+cuesta\s+vivir|cuanto\s+necesito\s+para\s+vivir|inflacion)\b/.test(
-      norm
-    )
-  ) {
-    return 'cost_of_living';
-  }
-
-  // Tarifas / valor hora de sus servicios
-  if (
-    /\b(pilates|secretaria|remota|remoto|presencial|online|estudio\w*|valor\s+hora|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|clase\w*|presupuesto\s+por|precio\s+por)\b/.test(
-      norm
-    )
+    ) &&
+    !parseMoneyMention(question, 'ARS', 1)
   ) {
     return 'hourly_rate';
   }
 
-  // Monotributo ARCA
-  if (
-    /\b(monotributo|afip|arca|factur\w*|recategor\w*|tope\w*|categoria\s*[abc]|cat\.?\s*[abc]|ingresos\s+brutos|iibb|comprobante\w*|factura\s+[ce]|impuesto\w*)\b/.test(
-      norm
-    )
-  ) {
-    return 'monotributo';
+  // Follow-up cuestionamientos without explicit new topic stay on the active topic
+  if (lastTopic && isFollowUpCuestionamiento(norm)) {
+    const explicit = inferTopicFromText(norm);
+    // Allow explicit topic switch only if they named a clearly different main domain (not just generic words like 'afuera'/'dolares'/'internet')
+    if (explicit && explicit !== 'rates_currency') {
+      return explicit;
+    }
+    if (!explicit) {
+      return lastTopic;
+    }
+    // If they just said "en dolares?" / "y en euros?" while discussing rates/monotributo/cost_of_living, convert/keep context
+    if (
+      lastTopic === 'hourly_rate' ||
+      lastTopic === 'cost_of_living' ||
+      lastTopic === 'monotributo' ||
+      lastTopic === 'comercio_comparison'
+    ) {
+      return lastTopic;
+    }
   }
 
-  // Viajes / compras grandes
-  if (
-    /\b(vacacion\w*|viaj\w*|escapada\w*|verano|invierno|mudar\w*|mudanza|comprar|compro|gasto\s+grande|celular|compu|notebook|me\s+conviene\s+ir|me\s+recomendas\s+ir|puedo\s+irme)\b/.test(
-      norm
-    )
-  ) {
-    return 'travel_purchase';
-  }
-
-  // Metas y ahorro
-  if (
-    /\b(ahorr\w*|meta|metas|frasco\w*|mercado\s+pago|colchon|emergencia|repart\w*|separar\s+por\s+mes|cuanto\s+guardar)\b/.test(
-      norm
-    )
-  ) {
-    return 'savings_goals';
-  }
-
-  // Dólar oficial / Euro / conversión
-  if (/\b(dolar\w*|usd|u\$s|us\$|euro\w*|eur|cotizacion\w*|cambio|moneda\w*|oficial|divisa\w*)\b/.test(norm)) {
-    return 'rates_currency';
-  }
-
-  // Gastos / ingresos / presupuesto del mes
-  if (
-    /\b(gasto\w*|gast\w+|presupuesto\w*|papa|wifi|servicios|fijo\w*|variable\w*|en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|balance|cierre|como\s+vengo|como\s+estoy|ingres\w*|ganancia\w*|gane|alcanza|supermercado)\b/.test(
-      norm
-    )
-  ) {
-    return 'expenses_budgets';
-  }
+  const direct = inferTopicFromText(norm);
+  if (direct) return direct;
 
   if (history && history.length > 0) {
     const lastMessages = history
@@ -1200,6 +1504,53 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   const bm = input.benchmarks || FALLBACK_BENCHMARKS;
   const monoScales = bm.monotributo?.scales || MONOTRIBUTO_SCALES;
   const normQ = normalizeText(question);
+  const lastTopic = inferLastTopic(input.history);
+  const lastServiceFocus = inferServiceFocusFromHistory(input.history);
+  const lastAssistantText = [...(input.history || [])]
+    .reverse()
+    .find((m) => m.sender === 'assistant')?.text;
+  const asksWhy = /\b(por\s*que|porque|de\s+donde|como\s+lo\s+calcul|como\s+lleg|en\s+base\s+a\s+que|explica\w*|fundament\w*)\b/.test(
+    normQ
+  );
+  const saysTooLow = /\b(poco|barat\w*|bajo|queda\s+corto|se\s+puede\s+cobrar\s+mas|puedo\s+cobrar\s+mas|cobrar\s+mas|subir)\b/.test(
+    normQ
+  );
+  const saysTooHigh = /\b(mucho|caro|alto|no\s+me\s+lo\s+pagan|bajar|cobrar\s+menos)\b/.test(normQ);
+
+  // Add INDEC inflation compounding helper for rate evaluation
+  const calcInflationSince = (updatedYmd: string): { monthsElapsed: number; pctAccumulated: number; factor: number } | null => {
+    if (!updatedYmd || !/^\d{4}-\d{2}-\d{2}$/.test(updatedYmd)) return null;
+    const startYm = updatedYmd.slice(0, 7);
+    const currentYm = formatYmd(s.now).slice(0, 7);
+    if (startYm >= currentYm) {
+      return { monthsElapsed: 0, pctAccumulated: 0, factor: 1 };
+    }
+    const series = (bm.inflation.recentMonths || []).filter(
+      (m) => m.period > startYm && m.period <= currentYm
+    );
+    const startYear = Number(startYm.slice(0, 4));
+    const startMonth = Number(startYm.slice(5, 7));
+    const endYear = Number(currentYm.slice(0, 4));
+    const endMonth = Number(currentYm.slice(5, 7));
+    const totalMonthsDiff = Math.max(0, (endYear - startYear) * 12 + (endMonth - startMonth));
+
+    let factor = 1;
+    let countedMonths = 0;
+    for (const m of series) {
+      factor *= 1 + Math.max(0, m.pct) / 100;
+      countedMonths += 1;
+    }
+    const missingMonths = Math.max(0, totalMonthsDiff - countedMonths);
+    const fallbackMonthly = Math.max(0, bm.inflation.monthlyPct || 2.2) / 100;
+    for (let i = 0; i < missingMonths; i++) {
+      factor *= 1 + fallbackMonthly;
+    }
+    return {
+      monthsElapsed: totalMonthsDiff,
+      pctAccumulated: Math.round((factor - 1) * 1000) / 10,
+      factor,
+    };
+  };
 
   // 0) CHAT-DRIVEN TRANSACTION CREATION ("anotame un gasto / ingreso ...")
   const txCmd = tryParseTransactionCommand(
@@ -1223,7 +1574,13 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     return {
       transactionToCreate: p,
-      reply: `Listo, anoté tu ${typeWord} de **${formatMoney(p.amount, p.currency)}**${fxInline} en **${p.category}** (${p.description}, ${whenText}).`,
+      reply: pickNatural(
+        [
+          `Listo, anoté tu ${typeWord} de **${formatMoney(p.amount, p.currency)}**${fxInline} en **${p.category}** (${p.description}, ${whenText}).`,
+          `Ya quedó guardado ese ${typeWord} de **${formatMoney(p.amount, p.currency)}**${fxInline} en **${p.category}** (${p.description}, ${whenText}).`,
+        ],
+        input.history
+      ),
     };
   }
 
@@ -1233,27 +1590,49 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   const hasAnyData =
     input.transactions.length > 0 || s.activeGoals.length > 0 || input.invoices.length > 0;
 
-  // 1) SALUDOS Y DESPEDIDAS — SOLO RESPONDER AL SALUDO
+  // 1) SALUDOS Y DESPEDIDAS — NATURALES Y VARIADOS
   if (topic === 'small_talk') {
     if (/\b(gracias|mil gracias|muchas gracias|genial|perfecto|joya|dale|ok|okey|listo)\b/.test(normQ)) {
-      return { reply: `¡De nada!` };
+      return {
+        reply: pickNatural([`¡De nada!`, `Por nada, cuando quieras.`, `¡De una!`], input.history),
+      };
     }
     if (/\b(chau|nos vemos|hasta luego|beso)\b/.test(normQ)) {
-      return { reply: `¡Chau! Que tengas lindo día.` };
+      return {
+        reply: pickNatural([`¡Chau! Que tengas lindo día.`, `¡Nos vemos! Cualquier cosa me escribís.`], input.history),
+      };
     }
     if (/\b(buen dia|buenos dias)\b/.test(normQ)) {
-      return { reply: `¡Buen día! ¿Cómo estás?` };
+      return {
+        reply: pickNatural([`¡Buen día! ¿Cómo estás?`, `¡Buen día! ¿Todo bien?`], input.history),
+      };
     }
     if (/\b(buenas tardes)\b/.test(normQ)) {
-      return { reply: `¡Buenas tardes! ¿Cómo estás?` };
+      return {
+        reply: pickNatural([`¡Buenas tardes! ¿Cómo estás?`, `¡Buenas tardes! ¿Cómo venís hoy?`], input.history),
+      };
     }
     if (/\b(buenas noches)\b/.test(normQ)) {
       return { reply: `¡Buenas noches!` };
     }
-    return { reply: `¡Hola! ¿Cómo estás?` };
+    if (/\b(como\s+estas|como\s+andas|que\s+tal|todo\s+bien)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [`¡Todo bien por acá! ¿Vos cómo venís?`, `¡Muy bien! ¿En qué andás hoy?`],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural([`¡Hola! ¿Cómo estás?`, `¡Hola! ¿Todo bien?`], input.history),
+    };
   }
 
   const zeroDataOkTopics: IntentTopic[] = [
+    'life_coach',
+    'digital_memberships',
+    'time_organization',
+    'business_coach',
     'monotributo',
     'rates_currency',
     'comercio_comparison',
@@ -1269,11 +1648,31 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 2) SUELDO EMPLEADOS DE COMERCIO (SOLO LO QUE PREGUNTE: SUELDO O COMPARATIVA)
+  // 2) SUELDO EMPLEADOS DE COMERCIO (PART-TIME / FULL-TIME / COMPARATIVA / CUESTIONAMIENTOS)
   if (topic === 'comercio_comparison') {
     const fullArs = bm.comercio.fullTimeGrossArs;
     const partArs = bm.comercio.partTimeGrossArs;
-    const wantsCompare = /\b(compar\w*|mio|mia|conmigo|respecto|frente|arriba|abajo|cuanto gano)\b/.test(
+    const comHourArs = roundMoney(fullArs / 160);
+
+    if (/\b(por\s+hora|la\s+hora|valor\s+hora)\b/.test(normQ)) {
+      return {
+        reply: `Si dividís el sueldo full-time de Comercio (**${formatMoney(
+          fullArs,
+          'ARS'
+        )}**) en unas 160 horas reales al mes, te da cerca de ${formatArsWithFx(
+          comHourArs,
+          ratesData
+        )} la hora brutos.`,
+      };
+    }
+
+    if (asksWhy && lastTopic === 'comercio_comparison') {
+      return {
+        reply: `Es el básico vigente de **${bm.comercio.agreement}** para **${bm.comercio.category}** (${bm.comercio.periodLabel}): incluye el sueldo base más las sumas fijas del acuerdo, y el part-time se liquida al 50% por media jornada.`,
+      };
+    }
+
+    const wantsCompare = /\b(compar\w*|mio|mia|conmigo|respecto|frente|arriba|abajo|cuanto gano|conviene)\b/.test(
       normQ
     );
     const onlyPart = /\b(part\s*time|medio\s*tiempo)\b/.test(normQ) && !/\b(full\s*time|jornada\s*completa)\b/.test(normQ);
@@ -1283,7 +1682,13 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       ? `Hoy un empleado de Comercio (${bm.comercio.category}) gana ${formatArsWithFx(partArs, ratesData)} part-time por mes.`
       : onlyFull
       ? `Hoy un empleado de Comercio (${bm.comercio.category}) gana ${formatArsWithFx(fullArs, ratesData)} full-time por mes.`
-      : `Hoy un empleado de Comercio (${bm.comercio.category}) gana ${formatArsWithFx(partArs, ratesData)} part-time y ${formatArsWithFx(fullArs, ratesData)} full-time por mes.`;
+      : pickNatural(
+          [
+            `Hoy en Comercio (${bm.comercio.category}) están en ${formatArsWithFx(partArs, ratesData)} part-time y ${formatArsWithFx(fullArs, ratesData)} full-time por mes.`,
+            `La escala actual de Comercio (${bm.comercio.category}) paga ${formatArsWithFx(partArs, ratesData)} por media jornada y ${formatArsWithFx(fullArs, ratesData)} por jornada completa.`,
+          ],
+          input.history
+        );
 
     if (!wantsCompare) {
       return { reply: salarySentence };
@@ -1310,19 +1715,46 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 3) COSTO DE VIDA HOY EN ARGENTINA / INFLACIÓN (SOLO LO QUE PREGUNTE)
+  // 3) COSTO DE VIDA HOY EN ARGENTINA / INFLACIÓN + CUESTIONAMIENTOS
   if (topic === 'cost_of_living') {
     const cbtAdult = bm.costOfLiving.cbtAdultArs;
     const cbtFamily = bm.costOfLiving.cbtFamilyArs;
     const ipcMes = bm.inflation.monthlyPct.toLocaleString('es-AR', { maximumFractionDigits: 1 });
     const ipcAnual = bm.inflation.interannualPct.toLocaleString('es-AR', { maximumFractionDigits: 1 });
 
+    if (lastTopic === 'cost_of_living' && /\b(alcanza|me da|cuanto necesito|mi caso|con lo que gano)\b/.test(normQ)) {
+      if (s.refIncomeArs <= 0) {
+        return {
+          reply: `Sin ingresos cargados este mes no te lo puedo comparar directo, pero necesitás cubrir al menos ${formatArsWithFx(cbtAdult, ratesData)} para una persona adulta.`,
+        };
+      }
+      const diffAdult = roundMoney(s.refIncomeArs - cbtAdult);
+      return {
+        reply:
+          diffAdult >= 0
+            ? `Con los **${monthIncomeTxt}** de ${s.currentStats.label}, cubrís la canasta individual y te sobran **${formatMoney(diffAdult, 'ARS')}** por encima.`
+            : `Con **${monthIncomeTxt}** hoy quedás **${formatMoney(Math.abs(diffAdult), 'ARS')}** abajo de la canasta básica individual.`,
+      };
+    }
+
+    if (asksWhy && lastTopic === 'cost_of_living') {
+      return {
+        reply: `Son los valores de la **Canasta Básica Total del INDEC** (${bm.costOfLiving.periodLabel}), que suma alimentos y servicios esenciales; la inflación más reciente fue del **${ipcMes}%** mensual.`,
+      };
+    }
+
     const asksInflation = /\binflacion\b/.test(normQ);
     const asksCostOfLiving = /\b(costo\s+de\s+vida|canasta\s+basica|cbt|cba|vivir)\b/.test(normQ);
 
     if (asksInflation && !asksCostOfLiving) {
       return {
-        reply: `La inflación más reciente es de **${ipcMes}%** en el mes y **${ipcAnual}%** anual.`,
+        reply: pickNatural(
+          [
+            `La inflación más reciente del INDEC es de **${ipcMes}%** en el mes y **${ipcAnual}%** anual.`,
+            `El último dato oficial de inflación marcó **${ipcMes}%** mensual (**${ipcAnual}%** interanual).`,
+          ],
+          input.history
+        ),
       };
     }
 
@@ -1331,19 +1763,44 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       : '';
 
     return {
-      reply: `Hoy vivir en Argentina cuesta alrededor de ${formatArsWithFx(
-        cbtAdult,
-        ratesData
-      )} al mes para una persona adulta y ${formatArsWithFx(
-        cbtFamily,
-        ratesData
-      )} para una familia tipo.${inflationNote}`,
+      reply: pickNatural(
+        [
+          `Hoy vivir en Argentina cuesta alrededor de ${formatArsWithFx(
+            cbtAdult,
+            ratesData
+          )} al mes para una persona adulta y ${formatArsWithFx(
+            cbtFamily,
+            ratesData
+          )} para una familia tipo.${inflationNote}`,
+          `Según la canasta básica actual, una persona adulta necesita unos ${formatArsWithFx(
+            cbtAdult,
+            ratesData
+          )} por mes y una familia tipo ${formatArsWithFx(
+            cbtFamily,
+            ratesData
+          )}.${inflationNote}`,
+        ],
+        input.history
+      ),
     };
   }
 
-  // 4) JUBILACIÓN (RESPONDE SOLO LO PREGUNTADO: EDAD / MÍNIMA / TRÁMITES / FONDO)
+  // 4) JUBILACIÓN + CUESTIONAMIENTOS
   if (topic === 'retirement') {
     const r = bm.retirement;
+    const asksNoYears = /\b(no\s+tengo\s+los\s+30|sin\s+aportes|faltan\s+aportes|puam|moratoria|no\s+llego\s+a\s+los\s+30)\b/.test(
+      normQ
+    );
+    if (asksNoYears) {
+      const puamArs = roundMoney(r.minPensionArs * 0.8 + r.bonusArs);
+      return {
+        reply: `Si no llegás a los **${r.requiredYears} años de aportes**, a los **${r.puamAge} años** podés pedir la **PUAM**, que hoy equivale al 80% del haber mínimo más bono, unos ${formatArsWithFx(
+          puamArs,
+          ratesData
+        )}. Por eso conviene chequear tus años en **Mi ANSES** y armar tu fondo propio desde antes.`,
+      };
+    }
+
     const asksAge = /\b(edad|cuando|anos|requisitos|aportes)\b/.test(normQ);
     const asksMin = /\b(minima|haber|cuanto\s+cobra)\b/.test(normQ);
     const asksTramites = /\b(tramite\w*|anses|mas\s+que\s+la\s+minima|superar)\b/.test(normQ);
@@ -1356,6 +1813,15 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         : s.refIncomeArs > 0
         ? roundMoney(s.refIncomeArs * 0.1)
         : 50_000;
+
+    if (asksWhy && lastTopic === 'retirement') {
+      return {
+        reply: `Porque en relación de dependencia o Monotributo muchas veces quedan períodos sin cargar en el sistema; si hacés el **Reconocimiento de Servicios** 6 meses antes en ANSES evitás demoras, y tu fondo propio compensa que la mínima (${formatMoney(
+          r.totalMinPensionArs,
+          'ARS'
+        )}) suele quedar justa frente al costo de vida.`,
+      };
+    }
 
     const pieces: string[] = [];
 
@@ -1386,7 +1852,7 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     return { reply: pieces.join(' ') };
   }
 
-  // 5) VALOR HORA PARA SUS 3 SERVICIOS (SOLO EL SERVICIO QUE PREGUNTÓ)
+  // 5) VALOR HORA PARA SUS SERVICIOS + EVALUACIÓN DE TARIFAS Y PLANES SEGÚN INFLACIÓN DE INTERNET
   if (topic === 'hourly_rate') {
     const baseCostArs =
       s.refExpenseArs > 0 ? s.refExpenseArs : bm.costOfLiving.cbtAdultArs;
@@ -1400,36 +1866,579 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     const totalNeededArs = roundMoney(inflationAdjustedCost + savings20 + monoProvision);
 
     const parsedHours = parseHoursMention(question) || 60;
-    const floorHourlyArs = Math.ceil(totalNeededArs / parsedHours / 100) * 100;
+    const isWeeklyHours = /\b(semana\w*|semanal\w*|por\s+semana)\b/.test(normQ) && parsedHours <= 50;
+    const monthlyHours = isWeeklyHours ? roundMoney(parsedHours * 4.33) : parsedHours;
+    const floorHourlyArs = Math.ceil(totalNeededArs / Math.max(1, monthlyHours) / 100) * 100;
 
-    const asksSecretaria = /\b(secretaria|remota|remoto|virtual|asistente)\b/.test(normQ);
-    const asksPresencial = /\b(presencial|estudio|estudios)\b/.test(normQ);
-    const asksOnline = /\b(online|zoom|virtual)\b/.test(normQ) && /\bpilates\b/.test(normQ);
-    const asksPilates = /\bpilates\b/.test(normQ);
-    const specificCount =
-      (asksSecretaria ? 1 : 0) + (asksPresencial ? 1 : 0) + (asksOnline ? 1 : 0);
+    const asksCoachingExplicit = /\b(coaching|sesion\w*\s+online|sesion\w*)\b/.test(normQ);
+    const asksSecretariaExplicit = /\b(secretaria|remota|remoto|asistente|asincronic\w*|plan(?:es)?)\b/.test(
+      normQ
+    );
+    const asksPresencialExplicit = /\b(presencial|estudio|estudios)\b/.test(normQ);
+    const asksOnlineExplicit = /\b(online|zoom|virtual)\b/.test(normQ) && /\bpilates\b/.test(normQ);
+    const asksPilatesExplicit = /\bpilates\b/.test(normQ);
+    const explicitCount =
+      (asksSecretariaExplicit ? 1 : 0) +
+      (asksPresencialExplicit ? 1 : 0) +
+      (asksOnlineExplicit ? 1 : 0) +
+      (asksCoachingExplicit ? 1 : 0);
 
-    const secSuggest = Math.max(floorHourlyArs, bm.marketHourlyRatesArs.secretariaRemota.min);
-    const pilEstSuggest = Math.max(
-      floorHourlyArs,
-      roundMoney((bm.marketHourlyRatesArs.pilatesPresencial.min + bm.marketHourlyRatesArs.pilatesPresencial.max) / 2)
+    // If follow-up question didn't repeat the service name, keep the service they were just asking about
+    const useHistoryFocus =
+      explicitCount === 0 && !asksPilatesExplicit && lastTopic === 'hourly_rate';
+    const focusCoaching =
+      asksCoachingExplicit || (useHistoryFocus && lastServiceFocus === 'coaching_online');
+    const focusSecretaria =
+      asksSecretariaExplicit || (useHistoryFocus && lastServiceFocus === 'secretaria');
+    const focusPresencial =
+      asksPresencialExplicit ||
+      (asksPilatesExplicit && !asksOnlineExplicit) ||
+      (useHistoryFocus && lastServiceFocus === 'pilates_presencial');
+    const focusOnline =
+      asksOnlineExplicit ||
+      (asksPilatesExplicit && !asksPresencialExplicit) ||
+      (useHistoryFocus && lastServiceFocus === 'pilates_online');
+    const focusCount =
+      (focusSecretaria ? 1 : 0) +
+      (focusPresencial ? 1 : 0) +
+      (focusOnline ? 1 : 0) +
+      (focusCoaching ? 1 : 0);
+
+    const secMarket = bm.marketHourlyRatesArs.secretariaRemota;
+    const secMin = secMarket.min || 8_700;
+    const secMax = secMarket.max || 15_000;
+    const secMarketMid = Math.ceil(((secMin + secMax) / 2) / 500) * 500;
+    const secSuggest = Math.max(secMarketMid, Math.min(secMax + 3_000, floorHourlyArs));
+    const secUsdMin = secMarket.usdMin ?? 8;
+    const secUsdMid = secMarket.usdMid ?? 15;
+    const secUsdMax = secMarket.usdMax ?? 25;
+
+    const pilEstMin = bm.marketHourlyRatesArs.pilatesPresencial.min || 10_000;
+    const pilEstMax = bm.marketHourlyRatesArs.pilatesPresencial.max || 20_000;
+    const pilEstMid = Math.ceil(((pilEstMin + pilEstMax) / 2) / 500) * 500;
+    const pilEstSuggest = Math.max(floorHourlyArs, pilEstMid);
+
+    const pilOnlMin = bm.marketHourlyRatesArs.pilatesOnline.min || 11_000;
+    const pilOnlMax = bm.marketHourlyRatesArs.pilatesOnline.max || 22_000;
+    const pilOnlMid = Math.ceil(((pilOnlMin + pilOnlMax) / 2) / 500) * 500;
+    const pilOnlSuggest = Math.max(roundMoney(floorHourlyArs * 1.1), pilOnlMid);
+
+    const coachBench = bm.marketHourlyRatesArs.coachingOnline || {
+      min: 22_000,
+      max: 40_000,
+      usdMin: 15,
+      usdMid: 25,
+      usdMax: 45,
+    };
+    const coachMin = coachBench.min || 22_000;
+    const coachMax = coachBench.max || 40_000;
+    const coachMid = Math.ceil(((coachMin + coachMax) / 2) / 500) * 500;
+    const coachSuggest = Math.max(roundMoney(floorHourlyArs * 1.25), coachMid);
+    const coachUsdMin = coachBench.usdMin ?? 15;
+    const coachUsdMax = coachBench.usdMax ?? 45;
+
+    const myRates = input.serviceRates;
+    const myPlans = input.servicePlans || [];
+    const matchedPlan = myPlans.find((pl) => {
+      const n = normalizeText(pl.name);
+      return n.length >= 3 && normQ.includes(n);
+    });
+
+    const asksEvaluationOrRaise =
+      Boolean(matchedPlan) ||
+      /\b(aument\w*|aumento|subir|subo|ajusto|ajustar|actualiz\w*|reajust\w*|quede|quedo|poco o mucho|es poco|es mucho|esta bien|lo que cobro|mis valores|mis tarifas|mis precios|mis planes|segun inflacion|con la inflacion|por la inflacion)\b/.test(
+        normQ
+      );
+
+    const formatEvaluationLine = (opts: {
+      label: string;
+      amount: number;
+      currency: CurrencyCode;
+      updatedAt: string;
+      marketMin: number;
+      marketMax: number;
+      hoursPerMonth?: number;
+      usdRange?: string;
+    }): string => {
+      const { label, amount, currency, updatedAt, marketMin, marketMax, hoursPerMonth, usdRange } = opts;
+      const arsValue = currency === 'ARS' ? amount : ratesData ? toArs(amount, currency, ratesData) : 0;
+      const effectiveHourlyArs =
+        hoursPerMonth && hoursPerMonth > 0 && arsValue > 0 ? roundMoney(arsValue / hoursPerMonth) : arsValue;
+
+      if (currency !== 'ARS') {
+        const arsLabel = arsValue > 0 ? ` (hoy ${formatMoney(arsValue, 'ARS')})` : '';
+        if (hoursPerMonth && hoursPerMonth > 0 && effectiveHourlyArs > 0) {
+          const verdict =
+            effectiveHourlyArs < marketMin
+              ? 'te quedó bajo frente al mercado local; conviene subirlo'
+              : effectiveHourlyArs <= marketMax
+              ? 'está bien ubicado en rango'
+              : 'está muy bien posicionado';
+          return `**${label}**: cobrás **${formatMoney(amount, currency)}** (${hoursPerMonth}h = ${formatMoney(
+            effectiveHourlyArs,
+            'ARS'
+          )}/h${arsLabel}) → ${verdict}.`;
+        }
+        return `**${label}**: al cobrar **${formatMoney(amount, currency)}**${arsLabel} ya acompañás el tipo de cambio${
+          usdRange ? ` (en internet está en ${usdRange})` : ''
+        }.`;
+      }
+
+      const inf = calcInflationSince(updatedAt);
+      const ipcMsg =
+        inf && inf.monthsElapsed > 0
+          ? `desde ${updatedAt.slice(0, 7)} acumuló **${inf.pctAccumulated}%** de inflación INDEC (para empatar hoy serían **${formatMoney(
+              Math.ceil((amount * inf.factor) / 500) * 500,
+              'ARS'
+            )}**)`
+          : `con la última inflación del **${bm.inflation.monthlyPct.toLocaleString('es-AR')}%** mensual, un ajuste base lo llevaría a **${formatMoney(
+              Math.ceil((amount * (1 + Math.max(0, bm.inflation.monthlyPct) / 100)) / 500) * 500,
+              'ARS'
+            )}**`;
+
+      if (hoursPerMonth && hoursPerMonth > 0) {
+        const effHour = roundMoney(amount / hoursPerMonth);
+        const marketState =
+          effHour < marketMin
+            ? `te queda **poco** (${formatMoney(effHour, 'ARS')}/h contra ${formatMoney(marketMin, 'ARS')}–${formatMoney(
+                marketMax,
+                'ARS'
+              )}/h en internet)`
+            : effHour <= marketMax
+            ? `está **en rango** (${formatMoney(effHour, 'ARS')}/h vs ${formatMoney(marketMin, 'ARS')}–${formatMoney(
+                marketMax,
+                'ARS'
+              )}/h)`
+            : `está **muy bien** arriba del piso (${formatMoney(effHour, 'ARS')}/h)`;
+        return `**${label}** (${formatMoney(amount, 'ARS')} por ${hoursPerMonth}h): ${marketState} y ${ipcMsg}.`;
+      }
+
+      const pos =
+        amount < marketMin
+          ? `es **poco** frente a internet (**${formatMoney(marketMin, 'ARS')}–${formatMoney(
+              marketMax,
+              'ARS'
+            )}**); conviene aumentar`
+          : amount <= marketMax
+          ? `está **en rango** de mercado (**${formatMoney(marketMin, 'ARS')}–${formatMoney(
+              marketMax,
+              'ARS'
+            )}**)`
+          : `está **por encima** del promedio base (**${formatMoney(marketMin, 'ARS')}–${formatMoney(
+              marketMax,
+              'ARS'
+            )}**); solo ajustalo por inflación si querés`;
+
+      return `**${label}** (**${formatMoney(amount, 'ARS')}**): ${pos}, y ${ipcMsg}.`;
+    };
+
+    if (asksEvaluationOrRaise) {
+      if (matchedPlan) {
+        return {
+          reply: formatEvaluationLine({
+            label: matchedPlan.name,
+            amount: matchedPlan.amount,
+            currency: matchedPlan.currency,
+            updatedAt: matchedPlan.rateUpdatedAt,
+            marketMin: secMin,
+            marketMax: secMax,
+            hoursPerMonth: matchedPlan.hoursPerMonth,
+          }),
+        };
+      }
+
+      const lines: string[] = [];
+      const addPresencial =
+        (focusPresencial || focusCount === 0) && (myRates?.pilatesPresencialAmount || 0) > 0;
+      const addOnline = (focusOnline || focusCount === 0) && (myRates?.pilatesOnlineAmount || 0) > 0;
+      const addCoach = (focusCoaching || focusCount === 0) && (myRates?.coachingOnlineAmount || 0) > 0;
+      const addSecPlans = (focusSecretaria || focusCount === 0) && myPlans.length > 0;
+
+      if (addPresencial && myRates) {
+        lines.push(
+          formatEvaluationLine({
+            label: 'Pilates presencial',
+            amount: myRates.pilatesPresencialAmount,
+            currency: myRates.pilatesPresencialCurrency,
+            updatedAt: myRates.ratesUpdatedAt,
+            marketMin: pilEstMin,
+            marketMax: pilEstMax,
+          })
+        );
+      }
+      if (addOnline && myRates) {
+        lines.push(
+          formatEvaluationLine({
+            label: 'Pilates online',
+            amount: myRates.pilatesOnlineAmount,
+            currency: myRates.pilatesOnlineCurrency,
+            updatedAt: myRates.ratesUpdatedAt,
+            marketMin: pilOnlMin,
+            marketMax: pilOnlMax,
+          })
+        );
+      }
+      if (addCoach && myRates) {
+        lines.push(
+          formatEvaluationLine({
+            label: 'Coaching online',
+            amount: myRates.coachingOnlineAmount,
+            currency: myRates.coachingOnlineCurrency,
+            updatedAt: myRates.ratesUpdatedAt,
+            marketMin: coachMin,
+            marketMax: coachMax,
+            usdRange: `US$ ${coachUsdMin}–${coachUsdMax}`,
+          })
+        );
+      }
+      if (addSecPlans) {
+        for (const pl of myPlans.slice(0, 4)) {
+          lines.push(
+            formatEvaluationLine({
+              label: pl.name,
+              amount: pl.amount,
+              currency: pl.currency,
+              updatedAt: pl.rateUpdatedAt || myRates?.ratesUpdatedAt || '',
+              marketMin: secMin,
+              marketMax: secMax,
+              hoursPerMonth: pl.hoursPerMonth,
+            })
+          );
+        }
+      }
+
+      if (lines.length === 1) {
+        return { reply: lines[0] };
+      }
+      if (lines.length > 1) {
+        return {
+          reply: `${lines.join('\n')}`,
+        };
+      }
+
+      // No saved rates yet for what she asked
+      if (focusCount === 1 && focusCoaching) {
+        return {
+          reply: `Todavía no cargaste tu valor actual de **Coaching online** en **Ajustes → Tarifas**. Hoy en internet una sesión 1:1 está entre **${formatMoney(
+            coachMin,
+            'ARS'
+          )}** y **${formatMoney(coachMax, 'ARS')}** (o **US$ ${coachUsdMin}–${coachUsdMax}**); cargalo así te digo si quedó corto por la inflación (**${bm.inflation.monthlyPct.toLocaleString(
+            'es-AR'
+          )}%** el último mes).`,
+        };
+      }
+      if (focusCount === 1 && focusPresencial) {
+        return {
+          reply: `Todavía no cargaste cuánto cobrás hoy la hora de **Pilates presencial** en **Ajustes → Tarifas**. En estudios hoy pagan entre **${formatMoney(
+            pilEstMin,
+            'ARS'
+          )}** y **${formatMoney(pilEstMax, 'ARS')}**/h; cargalo ahí con la fecha de tu último aumento y lo evaluamos al toque.`,
+        };
+      }
+      if (focusCount === 1 && focusOnline) {
+        return {
+          reply: `Cargá tu valor actual de **Pilates online** en **Ajustes → Tarifas** para compararlo contra el **${bm.inflation.monthlyPct.toLocaleString(
+            'es-AR'
+          )}%** de inflación e internet (hoy entre **${formatMoney(pilOnlMin, 'ARS')}** y **${formatMoney(
+            pilOnlMax,
+            'ARS'
+          )}**/h).`,
+        };
+      }
+      if (focusCount === 1 && focusSecretaria) {
+        return {
+          reply: `Todavía no cargaste tus **planes asincrónicos de Secretaria virtual** en **Ajustes → Tarifas**. Con las referencias de internet (**${formatMoney(
+            secMin,
+            'ARS'
+          )}–${formatMoney(secMax, 'ARS')}/h** o **US$ ${secUsdMin}–${secUsdMid}/h**), cargalos ahí así te digo cuáles conviene aumentar.`,
+        };
+      }
+      return {
+        reply: `Para decirte si tenés que aumentar, cargá primero tus valores actuales en **Ajustes → Tarifas** (Pilates, Coaching y tus planes de Secretaria). Mientras tanto, el último IPC de INDEC fue **${bm.inflation.monthlyPct.toLocaleString(
+          'es-AR'
+        )}%** mensual (**${bm.inflation.interannualPct.toLocaleString('es-AR')}%** anual).`,
+      };
+    }
+
+    const primaryRate =
+      focusCount === 1 && focusCoaching
+        ? coachSuggest
+        : focusCount === 1 && focusPresencial
+        ? pilEstSuggest
+        : focusCount === 1 && focusOnline
+        ? pilOnlSuggest
+        : secSuggest;
+    const primaryLabel =
+      focusCount === 1 && focusCoaching
+        ? 'Sesión online de Coaching'
+        : focusCount === 1 && focusPresencial
+        ? 'Pilates presencial en estudio'
+        : focusCount === 1 && focusOnline
+        ? 'Pilates online'
+        : 'Secretaria virtual';
+    const primaryMin =
+      focusCount === 1 && focusCoaching
+        ? coachMin
+        : focusCount === 1 && focusPresencial
+        ? pilEstMin
+        : focusCount === 1 && focusOnline
+        ? pilOnlMin
+        : secMin;
+    const primaryMax =
+      focusCount === 1 && focusCoaching
+        ? coachMax
+        : focusCount === 1 && focusPresencial
+        ? pilEstMax
+        : focusCount === 1 && focusOnline
+        ? pilOnlMax
+        : secMax;
+
+    // Follow-up cuestionamiento 1: Exterior / en dólares / bilingüe
+    const asksAbroad = /\b(afuera|exterior|extranjero|cliente\s+de\s+afuera|en\s+dolares|en\s+usd|bilingue|ingles)\b/.test(
+      normQ
     );
-    const pilOnlSuggest = Math.max(
-      roundMoney(floorHourlyArs * 1.1),
-      roundMoney((bm.marketHourlyRatesArs.pilatesOnline.min + bm.marketHourlyRatesArs.pilatesOnline.max) / 2)
-    );
+    if (asksAbroad && (focusSecretaria || focusCount === 0 || focusOnline || focusCoaching)) {
+      if (focusCoaching && !focusSecretaria) {
+        const eqMidArs = ratesData ? convertAmount(coachBench.usdMid ?? 25, 'USD', 'ARS', ratesData) : null;
+        return {
+          reply: `Para sesiones de **Coaching online** al exterior, en internet se cobra entre **US$ ${coachUsdMin} y US$ ${coachUsdMax}** por sesión${
+            eqMidArs
+              ? ` (US$ ${coachBench.usdMid ?? 25} hoy son **${formatMoney(eqMidArs, 'ARS')}** al oficial)`
+              : ''
+          }.`,
+        };
+      }
+      if (focusOnline && !focusSecretaria) {
+        const usdOnMin = bm.marketHourlyRatesArs.pilatesOnline.usdMin ?? 10;
+        const usdOnMax = bm.marketHourlyRatesArs.pilatesOnline.usdMax ?? 20;
+        const eqMidArs = ratesData ? convertAmount(15, 'USD', 'ARS', ratesData) : null;
+        return {
+          reply: `Para clientes de afuera en **Pilates online**, en internet se cobra entre **US$ ${usdOnMin} y US$ ${usdOnMax}** la hora${
+            eqMidArs ? ` (US$ 15 hoy son **${formatMoney(eqMidArs, 'ARS')}** al oficial)` : ''
+          }.`,
+        };
+      }
+      const eqBegArs = ratesData ? convertAmount(secUsdMin, 'USD', 'ARS', ratesData) : null;
+      const eqMidArs = ratesData ? convertAmount(secUsdMid, 'USD', 'ARS', ratesData) : null;
+      return {
+        reply: `Para clientes del exterior como **Secretaria virtual**, las referencias de internet arrancan en **US$ ${secUsdMin}–${secUsdMid}** la hora (y **US$ ${secUsdMid}–${secUsdMax}** con experiencia o inglés)${
+          eqBegArs && eqMidArs
+            ? ` — hoy **US$ ${secUsdMin}** son **${formatMoney(eqBegArs, 'ARS')}** y **US$ ${secUsdMid}** son **${formatMoney(eqMidArs, 'ARS')}** al dólar oficial`
+            : ''
+        }.`,
+      };
+    }
+
+    // Follow-up cuestionamiento 2: "¿Cuánto sería por mes / por semana?" o cambió cantidad de horas
+    const asksMonthlyOrCustomHours =
+      parseHoursMention(question) !== null ||
+      /\b(por\s+mes|al\s+mes|mensual|por\s+semana|semanal|cuanto\s+seria)\b/.test(normQ);
+    if (asksMonthlyOrCustomHours && lastTopic === 'hourly_rate') {
+      const monthlyEarned = roundMoney(primaryRate * monthlyHours);
+      const label = focusCount === 1 || useHistoryFocus ? primaryLabel : 'Secretaria virtual';
+      return {
+        reply: `Si trabajás **${monthlyHours} horas al mes** como **${label}** a **${formatMoney(
+          primaryRate,
+          'ARS'
+        )}** la hora, facturarías ${formatArsWithFx(monthlyEarned, ratesData)} por mes.`,
+      };
+    }
+
+    // Follow-up cuestionamiento 3: "¿Por qué ese valor / de dónde sale?"
+    if (asksWhy && lastTopic === 'hourly_rate') {
+      const comercioRef = formatMoney(roundMoney(bm.comercio.fullTimeGrossArs / 160), 'ARS');
+      return {
+        reply: `Para **${primaryLabel}** tomo los valores actuales de internet en Argentina (**${formatMoney(
+          primaryMin,
+          'ARS'
+        )} a ${formatMoney(
+          primaryMax,
+          'ARS'
+        )}**, tomando de base Comercio a ${comercioRef}/h más Monotributo) y la inflación más reciente (${bm.inflation.monthlyPct.toLocaleString(
+          'es-AR'
+        )}% mensual).`,
+      };
+    }
+
+    // Follow-up cuestionamiento 4: "Me parece poco / puedo cobrar más?"
+    if (saysTooLow) {
+      return {
+        reply:
+          focusCoaching
+            ? `Totalmente podés cobrar más: **${formatMoney(
+                coachSuggest,
+                'ARS'
+              )}** es el promedio local, y sesiones 1:1 consolidadas llegan a **${formatMoney(
+                coachMax,
+                'ARS'
+              )}** acá o **US$ ${coachUsdMax}** afuera.`
+            : focusSecretaria || (!focusPresencial && !focusOnline)
+            ? `Sí, podés cobrar más: **${formatMoney(
+                secSuggest,
+                'ARS'
+              )}** es el punto medio local. Si armás planes asincrónicos completos o atendés clientes de afuera, se cobra hasta **${formatMoney(
+                secMax,
+                'ARS'
+              )}/h** acá o **US$ ${secUsdMid}–${secUsdMax}/h** afuera.`
+            : `Totalmente podés pedir más: **${formatMoney(
+                primaryRate,
+                'ARS'
+              )}** es un promedio, y en estudios o clases personalizadas con experiencia se llega a **${formatMoney(
+                primaryMax,
+                'ARS'
+              )}** la hora.`,
+      };
+    }
+
+    // Follow-up cuestionamiento 5: "Me parece mucho / caro / no me lo van a pagar"
+    if (saysTooHigh) {
+      return {
+        reply: `Si querés arrancar más accesible para cerrar clientes rápido, el piso razonable en internet hoy está cerca de ${formatArsWithFx(
+          primaryMin,
+          ratesData
+        )}, o podés armar paquetes mensuales cerrados de horas para que al cliente le cierre mejor.`,
+      };
+    }
+
+    // Follow-up cuestionamiento 6: "Solo en euros / en dólares cuánto es?"
+    if (lastTopic === 'hourly_rate' && /\b(en\s+euros|en\s+eur|en\s+dolares|en\s+usd)\b/.test(normQ)) {
+      return {
+        reply: `Para **${primaryLabel}**, esos **${formatMoney(
+          primaryRate,
+          'ARS'
+        )}** equivalen hoy a ${formatArsWithFx(primaryRate, ratesData)}.`,
+      };
+    }
+
+    // Main answers grounded in internet market ranges
+    if (focusCoaching && focusCount === 1) {
+      const savedNote =
+        (myRates?.coachingOnlineAmount || 0) > 0 && myRates
+          ? ` Vos hoy tenés cargado **${formatMoney(
+              myRates.coachingOnlineAmount,
+              myRates.coachingOnlineCurrency
+            )}**.`
+          : '';
+      return {
+        reply: `Para una **sesión online de Coaching**, en internet se cobra entre **${formatMoney(
+          coachMin,
+          'ARS'
+        )}** y **${formatMoney(
+          coachMax,
+          'ARS'
+        )}** en Argentina (o **US$ ${coachUsdMin}–${coachUsdMax}** afuera). Un valor equilibrado hoy ronda ${formatArsWithFx(
+          coachSuggest,
+          ratesData
+        )}.${savedNote}`,
+      };
+    }
+
+    if (focusSecretaria && focusCount === 1) {
+      const wasSameQuestion =
+        lastTopic === 'hourly_rate' &&
+        lastServiceFocus === 'secretaria' &&
+        Boolean(lastAssistantText);
+
+      if (wasSameQuestion) {
+        return {
+          reply: `Como referencia para negociar en Argentina: el mínimo razonable está en **${formatMoney(
+            secMin,
+            'ARS'
+          )}/h**, un valor equilibrado en **${formatMoney(
+            secSuggest,
+            'ARS'
+          )}/h**, y si armás planes asincrónicos completos podés pedir hasta **${formatMoney(
+            secMax,
+            'ARS'
+          )}/h** (o **US$ ${secUsdMin}–${secUsdMid}/h** afuera).`,
+        };
+      }
+
+      return {
+        reply: pickNatural(
+          [
+            `Según valores actuales de internet en Argentina, una **secretaria virtual** cobra entre **${formatMoney(
+              secMin,
+              'ARS'
+            )}** y **${formatMoney(
+              secMax,
+              'ARS'
+            )}** la hora para clientes locales (y **US$ ${secUsdMin} a US$ ${secUsdMid}** para el exterior). Con tus números, te conviene apuntar a ${formatArsWithFx(
+              secSuggest,
+              ratesData
+            )} la hora acá.`,
+            `Hoy en el mercado online de Argentina la hora de **secretaria virtual** se mueve entre **${formatMoney(
+              secMin,
+              'ARS'
+            )}** y **${formatMoney(
+              secMax,
+              'ARS'
+            )}** (y **US$ ${secUsdMin}–${secUsdMid}/h** afuera). Para cubrir bien tus costos e inflación, te conviene cobrar alrededor de ${formatArsWithFx(
+              secSuggest,
+              ratesData
+            )} la hora.`,
+          ],
+          input.history
+        ),
+      };
+    }
+
+    if (focusPresencial && focusCount === 1) {
+      const savedNote =
+        (myRates?.pilatesPresencialAmount || 0) > 0 && myRates
+          ? ` Hoy tenés cargado **${formatMoney(
+              myRates.pilatesPresencialAmount,
+              myRates.pilatesPresencialCurrency
+            )}/h**.`
+          : '';
+      return {
+        reply: `En estudios de Argentina hoy se paga entre **${formatMoney(
+          pilEstMin,
+          'ARS'
+        )}** y **${formatMoney(
+          pilEstMax,
+          'ARS'
+        )}** la hora de **Pilates presencial** (o ${bm.marketHourlyRatesArs.pilatesPresencial.commissionRange}). Con tus costos actuales, te conviene cobrar ${formatArsWithFx(
+          pilEstSuggest,
+          ratesData
+        )} la hora.${savedNote}`,
+      };
+    }
+
+    if (focusOnline && focusCount === 1) {
+      const savedNote =
+        (myRates?.pilatesOnlineAmount || 0) > 0 && myRates
+          ? ` Hoy tenés cargado **${formatMoney(
+              myRates.pilatesOnlineAmount,
+              myRates.pilatesOnlineCurrency
+            )}/h**.`
+          : '';
+      return {
+        reply: `Para **Pilates online**, en internet el rango hoy está entre **${formatMoney(
+          pilOnlMin,
+          'ARS'
+        )}** y **${formatMoney(
+          pilOnlMax,
+          'ARS'
+        )}** la hora en Argentina. Te conviene ubicarte cerca de ${formatArsWithFx(
+          pilOnlSuggest,
+          ratesData
+        )} la hora.${savedNote}`,
+      };
+    }
 
     const parts: string[] = [];
-    if (asksSecretaria || specificCount === 0) {
-      parts.push(`para **Secretaria remota**, ${formatArsWithFx(secSuggest, ratesData)} la hora`);
+    if (focusSecretaria || focusCount === 0) {
+      parts.push(`**Secretaria virtual**: ${formatArsWithFx(secSuggest, ratesData)}/h`);
     }
-    if (asksPresencial || (asksPilates && !asksOnline) || specificCount === 0) {
-      parts.push(
-        `para **Pilates presencial en estudio**, ${formatArsWithFx(pilEstSuggest, ratesData)} la hora`
-      );
+    if (focusPresencial || focusCount === 0) {
+      parts.push(`**Pilates presencial**: ${formatArsWithFx(pilEstSuggest, ratesData)}/h`);
     }
-    if (asksOnline || (asksPilates && !asksPresencial) || specificCount === 0) {
-      parts.push(`para **Pilates online**, ${formatArsWithFx(pilOnlSuggest, ratesData)} la hora`);
+    if (focusOnline || focusCount === 0) {
+      parts.push(`**Pilates online**: ${formatArsWithFx(pilOnlSuggest, ratesData)}/h`);
+    }
+    if (focusCoaching || focusCount === 0) {
+      parts.push(`**Coaching online**: ${formatArsWithFx(coachSuggest, ratesData)}/sesión`);
     }
 
     const ratesText =
@@ -1437,10 +2446,10 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         ? parts[0]
         : parts.length === 2
         ? `${parts[0]} y ${parts[1]}`
-        : `${parts[0]}, ${parts[1]} y ${parts[2]}`;
+        : `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
 
     return {
-      reply: `Con tus números y la inflación de hoy, te conviene cobrar ${ratesText}.`,
+      reply: `Tomando las referencias de mercado de internet y la inflación actual, te conviene cobrar ${ratesText}.`,
     };
   }
 
@@ -1532,12 +2541,25 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 8) MONOTRIBUTO ACTUALIZADO (ARCA) — SOLO CUOTA O TOPE SEGÚN LO QUE PREGUNTE
+  // 8) MONOTRIBUTO ACTUALIZADO (ARCA) + CUESTIONAMIENTOS
   if (topic === 'monotributo') {
-    const requestedCat: 'A' | 'B' | 'C' = /\b(cat\.?\s*c|categoria c)\b/.test(normQ)
+    const lastMonoText = lastTopic === 'monotributo' && lastAssistantText ? normalizeText(lastAssistantText) : '';
+    const inheritedCat: 'A' | 'B' | 'C' | null = /\bcategoria\s*c\b/.test(lastMonoText)
       ? 'C'
-      : /\b(cat\.?\s*b|categoria b)\b/.test(normQ)
+      : /\bcategoria\s*b\b/.test(lastMonoText)
       ? 'B'
+      : /\bcategoria\s*a\b/.test(lastMonoText)
+      ? 'A'
+      : null;
+
+    const requestedCat: 'A' | 'B' | 'C' = /\b(cat\.?\s*c|categoria c|y\s+la\s+c|la\s+c)\b/.test(normQ)
+      ? 'C'
+      : /\b(cat\.?\s*b|categoria b|y\s+la\s+b|la\s+b)\b/.test(normQ)
+      ? 'B'
+      : /\b(cat\.?\s*a|categoria a|y\s+la\s+a|la\s+a)\b/.test(normQ)
+      ? 'A'
+      : inheritedCat
+      ? inheritedCat
       : s.last12BilledArs > monoScales.B.annualCapArs
       ? 'C'
       : s.last12BilledArs > monoScales.A.annualCapArs
@@ -1546,7 +2568,29 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     const scale = monoScales[requestedCat];
     const usedPct = roundMoney((s.last12BilledArs / scale.annualCapArs) * 100);
-    const asksCapOrBilled = /\b(tope\w*|limite|factur\w*|recategor\w*|como vengo)\b/.test(normQ);
+
+    if (/\b(que\s+incluye|que\s+paga|composicion|detalle)\b/.test(normQ)) {
+      return {
+        reply: `La cuota de **Categoría ${scale.code}** (**${formatMoney(
+          scale.totalServicesArs,
+          'ARS'
+        )}**) incluye **${formatMoney(scale.integratedTaxServicesArs, 'ARS')}** de impuesto integrado, **${formatMoney(
+          scale.sipaArs,
+          'ARS'
+        )}** de aporte jubilatorio (SIPA) y **${formatMoney(scale.obraSocialArs, 'ARS')}** de obra social.`,
+      };
+    }
+
+    if (/\b(cuando\s+recategor|recategoriz\w*|me\s+paso|si\s+me\s+paso)\b/.test(normQ)) {
+      return {
+        reply: `La recategorización del Monotributo es en **enero** y **julio** mirando lo facturado en los últimos 12 meses; si superás los **${formatMoney(
+          scale.annualCapArs,
+          'ARS'
+        )}** de la Categoría ${scale.code}, pasás a la siguiente escala en esa ventana.`,
+      };
+    }
+
+    const asksCapOrBilled = /\b(tope\w*|limite|factur\w*|como\s+vengo)\b/.test(normQ);
 
     if (asksCapOrBilled) {
       return {
@@ -1558,10 +2602,19 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     }
 
     return {
-      reply: `La cuota del **Monotributo Categoría ${scale.code}** hoy es de ${formatArsWithFx(
-        scale.totalServicesArs,
-        ratesData
-      )} por mes y vence el día ${MONOTRIBUTO_DUE_DAY}.`,
+      reply: pickNatural(
+        [
+          `La cuota del **Monotributo Categoría ${scale.code}** hoy es de ${formatArsWithFx(
+            scale.totalServicesArs,
+            ratesData
+          )} por mes y vence el día ${MONOTRIBUTO_DUE_DAY}.`,
+          `Hoy la **Categoría ${scale.code}** del Monotributo está en ${formatArsWithFx(
+            scale.totalServicesArs,
+            ratesData
+          )} mensuales (vence el ${MONOTRIBUTO_DUE_DAY}).`,
+        ],
+        input.history
+      ),
     };
   }
 
@@ -1607,9 +2660,22 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 10) GASTOS, INGRESOS Y PRESUPUESTOS DEL MES
+  // 10) GASTOS, INGRESOS Y PRESUPUESTOS DEL MES + CUESTIONAMIENTOS
   if (topic === 'expenses_budgets') {
-    const asksSpent = /\b(gasto\w*|gast\w+|en\s+que\s+gaste|en\s+que\s+se\s+me\s+va)\b/.test(normQ);
+    if (/\b(en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|mayor\s+gasto|bajar\s+gastos|por\s+que\s+me\s+queda\s+poco)\b/.test(normQ)) {
+      const topExp = s.currentStats.topExpenseCategories[0];
+      if (!topExp) {
+        return { reply: `Todavía no tenés gastos cargados en ${s.currentStats.label}.` };
+      }
+      return {
+        reply: `Tu gasto más fuerte en ${s.currentStats.label} fue **${topExp.category}** con **${formatMoney(
+          topExp.amountArs,
+          'ARS'
+        )}** (${s.currentStats.fixedExpenseArs > 0 ? `${formatMoney(s.currentStats.fixedExpenseArs, 'ARS')} son gastos fijos y ${formatMoney(s.currentStats.variableExpenseArs, 'ARS')} variables` : 'todo en gastos variables'}).`,
+      };
+    }
+
+    const asksSpent = /\b(gasto\w*|gast\w+)\b/.test(normQ);
     const asksIncome = /\b(ingres\w*|ganancia\w*|gane|entro)\b/.test(normQ);
     const asksBudget = /\b(presupuesto\w*)\b/.test(normQ);
 
@@ -1647,18 +2713,211 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 11) CUALQUIER OTRA CONSULTA
-  const emotionalStress = /\b(cansad|estres|preocup|miedo|no llego|mal|bajon|complicad|agobiad|triste|dificil)\b/.test(
-    normQ
-  );
-  if (emotionalStress) {
+  // 11) COACH DE VIDA (charlas personales, energía, miedos, equilibrio y propósito)
+  if (topic === 'life_coach') {
+    if (/\b(culpa\w*|miedo\w*\s+a?\s*(?:cobrar|aument|subir)|no\s+me\s+animo\s+a\s+cobrar)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Es re normal sentir vértigo al poner límites o actualizar lo que cobrás, pero tu tiempo, formación y energía valen. Si no actualizás tus honorarios, terminás financiando vos la inflación con tu cansancio.`,
+            `Cobrar bien no es codicia: es lo que te permite sostener tus proyectos, descansar sin culpa y dar un mejor servicio.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(agotad\w*|cansad\w*|quemad\w*|burnout|sin\s+tiempo|tiempo\s+para\s+vivir|descans\w*|dormir|equilibrio)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Cuando sentís que corrés todo el día y no te queda aire para vos, la salida casi nunca es esforzarte más sino frenar y recortar. Bloqueá primero en tu agenda tus horas de descanso como un turno sagrado, y revisemos qué actividad te consume más energía por menos retorno.`,
+            `Te escucho: vivir a mil cansa hasta lo que amás hacer. Elegí esta semana una sola obligación que puedas soltar, postergar o delegar, y guardate un rato real sin pantallas ni pendientes.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(miedo\w*|ansiedad|bloquead\w*|insegur\w*|no\s+se\s+por\s+donde)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `El bloqueo suele aparecer cuando querés resolver todo junto en la cabeza. Achicá el paso de hoy a algo mínimo que te lleve 15 minutos, sin exigirte tener el mapa entero resuelto ahora.`,
+            `Tener miedo antes de un cambio no quiere decir que vayas mal, sino que te importa. ¿Qué parte puntual es la que más te frena hoy? Lo desarmamos en chiquito juntas.`,
+          ],
+          input.history
+        ),
+      };
+    }
     return {
-      reply: `Tranquila, lo vemos paso a paso. ¿Qué querés revisar?`,
+      reply: pickNatural(
+        [
+          `Te leo con calma: no todo en la vida se mide en productividad o planillas. Contame qué te está pesando o qué tenés ganas de ordenar hoy y lo charlamos.`,
+          `Qué bueno que te frenes a registrarte cómo estás. ¿Sentís que es cansancio físico, cabeza saturada o ganas de cambiar algo de tu rutina?`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 12) NEGOCIOS DIGITALES Y MEMBRESÍAS RECURRENTES
+  if (topic === 'digital_memberships') {
+    if (/\b(plataforma\w*|cobro\w*|comision\w*|hotmart|tiendup|kajabi|patreon|stripe|paypal|mercado\s+pago)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para cobrar en pesos en Argentina lo más directo es **Mercado Pago Suscripciones** o **Tiendup**; para clientes del exterior, **Hotmart**, **PayPal** o **Stripe** (si tenés estructura afuera). Siempre restá comisiones de pasarela y herramientas fijas antes de mirar tu ganancia neta.`,
+            `Elegí la plataforma más simple que automatice altas y bajas para no perseguir transferencias a mano: en Argentina suele rendir **Mercado Pago Suscripciones** o **Tiendup**, y para USD **Hotmart** o **Patreon**.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(retencion|churn|baja\w*|renuev\w*|mantener|no\s+se\s+vayan|administr\w*|gestion\w*|organiz\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para administrar una membresía sin quemarte, mantené una promesa simple y repetible (por ejemplo, 1 contenido clave por semana o 2 encuentros al mes) y medí tres números cada cierre de mes: **miembros activos**, **ingreso recurrente neto (MRR)** y **tasa de bajas**.`,
+            `La clave para sostener una membresía en el tiempo es no sobreprometer volumen: mejor poco contenido súper aplicable, un buen mensaje de bienvenida en los primeros 7 días y cobro automático para no gastar energía persiguiendo pagos.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(precio\w*|cobrar|cuanto|valor|plan\s+anual|mensual)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `En membresías conviene ofrecer un plan mensual accesible que se ajuste cada 3–4 meses por inflación (en ARS) o en USD fijo si vendés afuera, más un plan anual con 2 meses bonificados para mejorar tu flujo de caja y bajar cancelaciones.`,
+            `Para ponerle precio a un producto digital o membresía, mirá el valor del problema que resuelve y asegurate de cubrir plataforma, comisiones, Monotributo y las horas de mantenimiento con margen libre.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Un negocio digital sano se apoya en dos patas: **productos digitales evergreen** (que vendés todo el año sin entregar tu hora) y una **membresía liviana** que te da ingresos recurrentes previsibles. Siempre separá su caja, descontá herramientas y revisá el MRR mes a mes.`,
+          `Para que tus productos digitales y membresías funcionen sin robarte la vida, validá primero con un grupo chico de clientas actuales, automatizá el cobro y armá un calendario mensual fijo para crear contenido en bloque.`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 13) ORGANIZACIÓN Y GESTIÓN DEL TIEMPO
+  if (topic === 'time_organization') {
+    if (/\b(procrastin\w*|cuesta\s+arrancar|pospong\w*|dejo\s+para\s+despues|bloqueo)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Cuando procrastinás casi nunca es vagancia: suele ser una tarea demasiado grande o difusa. Partila en una acción ridículamente chica de **10 o 15 minutos** y poné un temporizador; arrancar baja el 80% de la resistencia.`,
+            `Para cortar la procrastinación, elegí la tarea que más venís esquivando, definí solo el primer micro-paso concreto (abrir el documento, escribir 3 líneas) y hacelo a primera hora antes de abrir WhatsApp o redes.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(semana|agenda|muchas\s+cosas|varios\s+trabajos|bloques|time\s*block\w*|planificar|rutina\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Con varias actividades distintas (clases, trabajo asincrónico, coaching y proyectos digitales), lo que mejor funciona es **time-blocking por roles**: agrupá clases/sesiones en franjas fijas, reservá bloques cerrados para trabajo asincrónico y dejá un bloque semanal intocable para crear tus digitales y ordenar números.`,
+            `Planificá tu semana el domingo o lunes temprano en 15 minutos: poné primero tus horarios fijos y descansos, después definí solo **3 prioridades reales por día** y agrupá tareas parecidas (responder mensajes, facturar, grabar) en un mismo bloque.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(prioriz\w*|pendientes|lista\s+de\s+tareas|no\s+me\s+alcanza|foco|concentrar\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Si tenés una lista eterna de pendientes, filtrá con la regla **80/20**: elegí las 2 o 3 tareas que hoy realmente mueven tus ingresos o tu tranquilidad, y el resto pasalo a "esta semana" o descartalo sin culpa.`,
+            `Para proteger tu foco, trabajá en bloques de **45–60 minutos** con el celular en silencio y un solo objetivo abierto; revisar mensajes cada 10 minutos te hace perder más de un tercio del día.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Organizarte bien no es llenar cada minuto libre, sino darle un lugar claro a lo importante: **3 prioridades por día**, bloques temáticos para no saltar entre tareas y un cierre semanal de 15 minutos para ajustar.`,
+          `Contame qué parte de tu semana sentís más desordenada —agenda de clases, trabajo asincrónico, crear contenido o descansos— y armamos un esquema simple que puedas sostener.`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 14) ADMINISTRACIÓN Y COACH DE NEGOCIOS
+  if (topic === 'business_coach') {
+    if (/\b(mezclar|separar|administracion\s+(?:de\s+)?(?:mi\s+)?negocio|ordenar\s+(?:el\s+|mi\s+)?negocio|finanzas\s+del\s+negocio)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `La regla de oro es separar dos cajas desde el día uno: todo lo que cobrás entra a la cuenta del negocio, de ahí pagás herramientas, Monotributo y un 10–15% de reserva, y un día fijo del mes te transferís un "sueldo" a tu cuenta personal.`,
+            `Para ordenar tu negocio sin volverte loca, separá los cobros de tus gastos de vida: definí un día de transferencia semanal o mensual para vos, dejá siempre apartado el Monotributo y medí qué servicio (Pilates, Secretaría, Coaching o digitales) te rinde mejor por hora.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(cliente\w*|no\s+me\s+paga|sena|cancelacion\w*|politica|fidelizar|conseguir\s+clientes)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `En servicios como Pilates, Coaching o Secretaría virtual te protege tener reglas claras por escrito antes de empezar: pago adelantado del pack o seña para reservar turno, y aviso mínimo de 24 horas para reprogramar sin perder la clase.`,
+            `Para atraer mejores clientes sin regalar tu hora, mostrá resultados concretos y armá paquetes cerrados (por ejemplo, abono mensual o pack asincrónico de horas) en vez de vender horas sueltas.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(escalar|delegar|diversificar|rentab\w*|modelo\s+de\s+negocio)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para escalar sin multiplicar tus horas de trabajo, estandarizá tus procesos repetitivos, subí el ticket de tus servicios 1:1 y sumá ingresos recurrentes con membresías o productos digitales.`,
+            `Revisá cada trimestre qué servicio te deja mejor margen por hora real trabajada y enfocá ahí tu energía; lo que te consume mucho tiempo y deja poco conviene reempaquetarlo o subirlo.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Como dueña de tu propio trabajo, tu mayor activo es cuidar tu margen y tu energía. ¿Querés que revisemos precios, orden de caja, políticas con clientes o cómo escalar un servicio?`,
+          `Contame qué parte de tu negocio querés destrabar hoy —precios, clientes, agenda o productos digitales— y armamos un paso simple y concreto.`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 13) CONVERSACIÓN ABIERTA Y DUDAS HUMANAS
+  if (/\b(que\s+opinas|que\s+hago|ayud\w*|no\s+se\s+que|decime|vos\s+que\s+decis|como\s+ves)\b/.test(normQ)) {
+    return {
+      reply: pickNatural(
+        [
+          `Contame puntualmente qué duda tenés —de tus números, tu negocio, el Monotributo o algo personal— y lo vemos juntas.`,
+          `Tirame el caso concreto y lo charlamos claro y al grano.`,
+        ],
+        input.history
+      ),
     };
   }
 
   return {
-    reply: `No te entendí esa pregunta, ¿me la decís de otra forma?`,
+    reply: pickNatural(
+      [
+        `Te leo. ¿Querés que lo miremos por el lado de tus números, de tu negocio o simplemente charlarlo como un tema personal?`,
+        `Contame un poquito más de lo que tenés en la cabeza así te respondo justo a lo que necesitás.`,
+      ],
+      input.history
+    ),
   };
 }
 

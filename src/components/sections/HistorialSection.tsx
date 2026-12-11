@@ -14,7 +14,7 @@ import {
   type GoalContribution,
   type Transaction,
 } from '../../types.ts';
-import { EmptyStateCard, IllustrationImg } from '../DoodleChrome.tsx';
+import { EmptyStateCard, IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 
 interface HistorialSectionProps {
   transactions: Transaction[];
@@ -386,7 +386,7 @@ export function HistorialSection({
               </select>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 items-center">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-1.5 items-center">
               <div className="flex items-center gap-1.5">
                 <label htmlFor="hist-from" className="text-[11px] font-bold text-[#7B583E] shrink-0">
                   Desde:
@@ -465,7 +465,7 @@ export function HistorialSection({
             <h2 id="hist-balances-heading" className="shrink-0 font-display text-sm sm:text-base font-bold text-[#4A2E1B]">
               Balances y presupuestos
             </h2>
-            <div className="space-y-1.5 sm:space-y-2 flex-1 min-h-0 overflow-hidden">
+            <div className="space-y-1.5 sm:space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
               {pagedPeriods.map((p) => (
                 <div
                   key={p.period}
@@ -562,7 +562,7 @@ export function HistorialSection({
                 </h2>
                 <span className="text-[10.5px] sm:text-[11px] text-[#7B583E]">Solo lectura</span>
               </div>
-              <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-hidden">
+              <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {pagedEvents.map((ev) => (
                   <div
                     key={ev.id}
@@ -570,11 +570,11 @@ export function HistorialSection({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       {Object.values(INCOME_CATEGORY_ICONS).includes(ev.iconSrc) ? (
-                        <img
+                        <PhotoIllustrationImg
                           src={ev.iconSrc}
                           alt=""
-                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                          draggable={false}
+                          framed
+                          className="w-8 h-8 sm:w-9 sm:h-9"
                         />
                       ) : (
                         <IllustrationImg src={ev.iconSrc} alt="" className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />

@@ -156,6 +156,64 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserServiceRates": {
+      "title": "UserServiceRates",
+      "description": "Owner current hourly/session rates for Pilates presencial, Pilates online, and Coaching online",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "pilatesPresencialAmount": { "type": "number" },
+        "pilatesPresencialCurrency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "pilatesOnlineAmount": { "type": "number" },
+        "pilatesOnlineCurrency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "coachingOnlineAmount": { "type": "number" },
+        "coachingOnlineCurrency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "ratesUpdatedAt": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "pilatesPresencialAmount",
+        "pilatesPresencialCurrency",
+        "pilatesOnlineAmount",
+        "pilatesOnlineCurrency",
+        "coachingOnlineAmount",
+        "coachingOnlineCurrency",
+        "ratesUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServicePlanRate": {
+      "title": "ServicePlanRate",
+      "description": "Custom asynchronous Secretaria virtual monthly or hourly plan rate",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "serviceType": { "type": "string", "enum": ["secretaria_async"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hoursPerMonth": { "type": "number" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "rateUpdatedAt": { "type": "string", "maxLength": 10 },
+        "notes": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "serviceType",
+        "name",
+        "hoursPerMonth",
+        "amount",
+        "currency",
+        "rateUpdatedAt",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -170,6 +228,14 @@
     "/users/{userId}/private/security": {
       "schema": { "$ref": "#/entities/UserSecurity" },
       "description": "Owner hashed PIN metadata"
+    },
+    "/users/{userId}/private/serviceRates": {
+      "schema": { "$ref": "#/entities/UserServiceRates" },
+      "description": "Owner current hourly/session rates for Pilates and Coaching"
+    },
+    "/users/{userId}/servicePlans/{planId}": {
+      "schema": { "$ref": "#/entities/ServicePlanRate" },
+      "description": "Owner custom asynchronous Secretaria virtual plans"
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },

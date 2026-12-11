@@ -253,7 +253,7 @@ export function InicioSection({
             alt=""
             className="w-8 h-8 sm:hidden shrink-0"
           />
-          <h1 className="font-display text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+          <h1 className="font-display text-[15px] min-[380px]:text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
             Creando la vida que sueño
           </h1>
         </div>
@@ -335,7 +335,7 @@ export function InicioSection({
 
           <div className="flex items-baseline justify-between gap-2">
             <p
-              className={`font-numeric font-bold text-2xl sm:text-3xl tracking-tight truncate ${
+              className={`font-numeric font-bold text-xl min-[380px]:text-2xl sm:text-3xl tracking-tight truncate ${
                 focusedSummary.balance >= 0 ? 'text-[#4A2E1B]' : 'text-[#C5422D]'
               }`}
             >
@@ -393,10 +393,10 @@ export function InicioSection({
               key={tile.id}
               type="button"
               onClick={() => onNavigate(tile.id)}
-              className={`doodle-card text-center sm:text-left transition-all duration-150 active:scale-[0.97] cursor-pointer px-2.5 py-2.5 sm:p-3.5 flex flex-col items-center sm:items-stretch justify-between gap-2 min-h-[112px] sm:min-h-[124px] ${tile.bgClass}`}
+              className={`doodle-card text-center sm:text-left transition-all duration-150 active:scale-[0.97] cursor-pointer px-2 py-2 sm:p-3.5 flex flex-col items-center sm:items-stretch justify-between gap-1.5 sm:gap-2 min-h-[96px] min-[380px]:min-h-[110px] sm:min-h-[124px] ${tile.bgClass}`}
             >
               <div className="w-full flex items-center justify-center sm:justify-between gap-1.5 shrink-0">
-                <p className="font-display font-bold text-[12.5px] sm:text-base text-[#4A2E1B] truncate leading-tight">
+                <p className="font-display font-bold text-[12px] min-[380px]:text-[12.5px] sm:text-base text-[#4A2E1B] truncate leading-tight">
                   <span className="sm:hidden">{tile.shortTitle}</span>
                   <span className="hidden sm:inline">{tile.title}</span>
                 </p>
@@ -406,11 +406,12 @@ export function InicioSection({
                 />
               </div>
 
-              <div className="flex-1 min-h-[54px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
+              <div className="flex-1 min-h-[50px] sm:min-h-[54px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
                 {tile.isPhotoIcon ? (
                   <PhotoIllustrationImg
                     src={tile.iconSrc}
                     alt={tile.shortTitle}
+                    framed
                     className="w-12 h-12 sm:w-14 sm:h-14"
                   />
                 ) : (

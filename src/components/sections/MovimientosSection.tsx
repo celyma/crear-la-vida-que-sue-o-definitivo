@@ -12,7 +12,7 @@ import {
   type Transaction,
   type TransactionType,
 } from '../../types.ts';
-import { ConfirmModal, EmptyStateCard, IllustrationImg } from '../DoodleChrome.tsx';
+import { ConfirmModal, EmptyStateCard, IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 
 interface MovimientosSectionProps {
   transactions: Transaction[];
@@ -273,7 +273,7 @@ export function MovimientosSection({
 
       {/* Per-Currency Totals Strip */}
       {totalsByCurrency.length > 0 && (
-        <div className="shrink-0 grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div className="shrink-0 grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-2">
           {totalsByCurrency.slice(0, 3).map((row) => (
             <div key={row.currency} className="doodle-card py-1.5 px-3 flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
@@ -318,37 +318,33 @@ export function MovimientosSection({
         </div>
       ) : (
         <div className="flex-1 min-h-0 doodle-card flex flex-col justify-between overflow-hidden">
-          <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-hidden">
+          <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {pagedTransactions.map((tx) => (
               <div
                 key={tx.id}
-                className="py-2 px-3 sm:px-3.5 flex items-center justify-between gap-2 hover:bg-[#FBF5E6]/60 transition-colors"
+                className="py-2 px-2.5 sm:px-3.5 flex items-center justify-between gap-2 hover:bg-[#FBF5E6]/60 transition-colors"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
-                      hasCustomTransactionIcon(tx.type, tx.category)
-                        ? 'bg-[#FAF4E4]'
-                        : tx.type === 'income'
-                        ? 'bg-[#E8F2DF]'
-                        : 'bg-[#FCE79C]'
-                    }`}
-                  >
-                    {hasCustomTransactionIcon(tx.type, tx.category) ? (
-                      <img
-                        src={getTransactionIconSrc(tx.type, tx.category)}
-                        alt={`Ingreso ${tx.category}`}
-                        className="w-full h-full object-contain rounded-lg"
-                        draggable={false}
-                      />
-                    ) : (
+                <div className="flex items-center gap-2 min-w-0">
+                  {hasCustomTransactionIcon(tx.type, tx.category) ? (
+                    <PhotoIllustrationImg
+                      src={getTransactionIconSrc(tx.type, tx.category)}
+                      alt={`Ingreso ${tx.category}`}
+                      framed
+                      className="w-9 h-9 sm:w-10 sm:h-10"
+                    />
+                  ) : (
+                    <div
+                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
+                        tx.type === 'income' ? 'bg-[#E8F2DF]' : 'bg-[#FCE79C]'
+                      }`}
+                    >
                       <IllustrationImg
                         src={getTransactionIconSrc(tx.type, tx.category)}
                         alt={tx.type === 'income' ? 'Ingreso' : 'Gasto'}
                         className="w-6 h-6 sm:w-7 sm:h-7"
                       />
-                    )}
-                  </div>
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       {tx.description}
@@ -442,11 +438,11 @@ export function MovimientosSection({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 {hasCustomTransactionIcon(detailTx.type, detailTx.category) ? (
-                  <img
+                  <PhotoIllustrationImg
                     src={getTransactionIconSrc(detailTx.type, detailTx.category)}
                     alt=""
-                    className="w-11 h-11 rounded-xl border-2 border-[#4A2E1B] object-contain p-0.5 bg-[#FAF4E4] shrink-0"
-                    draggable={false}
+                    framed
+                    className="w-11 h-11"
                   />
                 ) : (
                   <IllustrationImg

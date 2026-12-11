@@ -254,7 +254,7 @@ export function PresupuestoSection({
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {pagedBudgets.map((b) => (
               <article key={b.id} className="doodle-card p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
@@ -314,7 +314,7 @@ export function PresupuestoSection({
                   />
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5 text-center rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6] p-2">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-1.5 text-left min-[360px]:text-center rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6] p-2">
                   <div className="min-w-0">
                     <p className="text-[10px] text-[#7B583E]">Límite</p>
                     <p className="font-numeric font-bold text-[11px] sm:text-xs text-[#4A2E1B] truncate">

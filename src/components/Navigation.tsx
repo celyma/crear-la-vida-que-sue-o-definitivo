@@ -161,7 +161,7 @@ export function Navigation({
         }`}
       >
         {item.isPhotoIcon ? (
-          <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10" />
+          <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-9 h-9 lg:w-10 lg:h-10" />
         ) : (
           <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10" />
         )}
@@ -201,7 +201,7 @@ export function Navigation({
         type="button"
         onClick={() => handleSelectSection(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`relative flex flex-col items-center justify-center py-0.5 px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
+        className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 min-[360px]:px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
           active
             ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
             : isAssistant
@@ -215,10 +215,40 @@ export function Navigation({
           <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
         )}
         <span
-          className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+          className={`text-[9.5px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
             active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
           }`}
         >
+          {item.shortLabel}
+        </span>
+      </button>
+    );
+  };
+
+  const renderTabletRailButton = (item: NavItem) => {
+    const active = activeSection === item.id;
+    const isAssistant = item.id === 'asistente';
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleSelectSection(item.id)}
+        aria-current={active ? 'page' : undefined}
+        title={item.label}
+        className={`w-full py-1 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer border-2 min-h-[50px] ${
+          active
+            ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D] text-[#4A2E1B]'
+            : isAssistant
+            ? 'bg-[#FCE79C]/35 border-[#4A2E1B]/20 text-[#4A2E1B]'
+            : 'bg-transparent border-transparent hover:bg-[#FBF5E6] text-[#7B583E]'
+        }`}
+      >
+        {item.isPhotoIcon ? (
+          <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-7 h-7" />
+        ) : (
+          <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
+        )}
+        <span className="text-[10px] font-display font-bold leading-tight truncate max-w-full">
           {item.shortLabel}
         </span>
       </button>
@@ -230,7 +260,7 @@ export function Navigation({
       {/* 1) TABLET NATIVE NAVIGATION RAIL (768px - 1023px: iPad / Android Tablet portrait & compact landscape) */}
       <aside
         aria-label="Barra lateral de tableta"
-        className="hidden md:flex lg:hidden flex-col w-[86px] shrink-0 h-full px-1.5 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
+        className="hidden md:flex lg:hidden flex-col w-[90px] shrink-0 h-full px-1.5 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
       >
         <div className="flex flex-col items-center gap-1.5 shrink-0 pb-1.5 border-b border-[#4A2E1B]/10">
           <button
@@ -264,35 +294,11 @@ export function Navigation({
         </div>
 
         <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center gap-1 py-1.5">
-          {NAV_ITEMS.map((item) => {
-            const active = activeSection === item.id;
-            const isAssistant = item.id === 'asistente';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelectSection(item.id)}
-                aria-current={active ? 'page' : undefined}
-                title={item.label}
-                className={`w-full py-1 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer border-2 min-h-[52px] ${
-                  active
-                    ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D] text-[#4A2E1B]'
-                    : isAssistant
-                    ? 'bg-[#FCE79C]/35 border-[#4A2E1B]/20 text-[#4A2E1B]'
-                    : 'bg-transparent border-transparent hover:bg-[#FBF5E6] text-[#7B583E]'
-                }`}
-              >
-                {item.isPhotoIcon ? (
-                  <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
-                ) : (
-                  <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
-                )}
-                <span className="text-[10px] font-display font-bold leading-tight truncate max-w-full">
-                  {item.shortLabel}
-                </span>
-              </button>
-            );
-          })}
+          {mainItems.map(renderTabletRailButton)}
+          <div className="w-10 border-t border-[#4A2E1B]/15 my-0.5 shrink-0" aria-hidden="true" />
+          {planningItems.map(renderTabletRailButton)}
+          <div className="w-10 border-t border-[#4A2E1B]/15 my-0.5 shrink-0" aria-hidden="true" />
+          {systemItems.map(renderTabletRailButton)}
         </nav>
 
         <div className="shrink-0 pt-1.5 border-t border-[#4A2E1B]/10 flex flex-col items-center gap-1">
@@ -366,24 +372,24 @@ export function Navigation({
             </button>
           </div>
 
-          <nav className="space-y-1.5">
+          <nav className="space-y-2">
             <div className="space-y-0.5">
               <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
-                Principal
+                Día a día
               </p>
               {mainItems.map(renderDesktopItem)}
             </div>
 
             <div className="space-y-0.5">
               <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
-                Planificación
+                Planificación y metas
               </p>
               {planningItems.map(renderDesktopItem)}
             </div>
 
             <div className="space-y-0.5">
               <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
-                Sistema
+                Cuenta y tarifas
               </p>
               {systemItems.map(renderDesktopItem)}
             </div>
@@ -510,9 +516,17 @@ export function Navigation({
                 : 'bg-transparent border-2 border-transparent'
             }`}
           >
-            <LayoutGrid className="w-5 h-5 text-[#4A2E1B] shrink-0" />
+            <div className="relative">
+              <LayoutGrid className="w-5 h-5 text-[#4A2E1B] shrink-0" />
+              {isOverflowSectionActive && !moreDrawerOpen && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#F58E3C] border border-[#4A2E1B]"
+                />
+              )}
+            </div>
             <span
-              className={`text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+              className={`text-[9.5px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
                 moreDrawerOpen || isOverflowSectionActive
                   ? 'font-bold text-[#4A2E1B]'
                   : 'font-semibold text-[#7B583E]'
@@ -541,7 +555,7 @@ export function Navigation({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="font-display font-bold text-base text-[#4A2E1B]">
-                  Menú completo
+                  Todas las secciones
                 </h2>
                 <p className="text-[11px] text-[#7B583E] inline-flex items-center gap-1">
                   {renderSyncIcon()}
@@ -583,31 +597,68 @@ export function Navigation({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              {NAV_ITEMS.map((item) => {
-                const active = activeSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectSection(item.id)}
-                    className={`rounded-2xl border-2 p-2 flex flex-col items-center justify-center gap-1 text-center min-h-[76px] active:scale-95 transition-transform cursor-pointer ${
-                      active
-                        ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D]'
-                        : 'bg-[#FBF5E6] border-[#4A2E1B]/20 hover:border-[#4A2E1B]'
-                    }`}
-                  >
-                    {item.isPhotoIcon ? (
-                      <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
-                    ) : (
-                      <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
-                    )}
-                    <span className="font-display font-bold text-[11px] text-[#4A2E1B] leading-tight truncate max-w-full">
-                      {item.shortLabel}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="space-y-3">
+              {(
+                [
+                  {
+                    title: 'Día a día',
+                    items: mainItems,
+                    gridClass: 'grid-cols-2 min-[420px]:grid-cols-4',
+                  },
+                  {
+                    title: 'Planificación y metas',
+                    items: planningItems,
+                    gridClass: 'grid-cols-2 min-[420px]:grid-cols-4',
+                  },
+                  {
+                    title: 'Cuenta y tarifas',
+                    items: systemItems,
+                    gridClass: 'grid-cols-1',
+                  },
+                ] as const
+              ).map((group) => (
+                <div key={group.title} className="space-y-1.5">
+                  <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]">
+                    {group.title}
+                  </p>
+                  <div className={`grid ${group.gridClass} gap-2`}>
+                    {group.items.map((item) => {
+                      const active = activeSection === item.id;
+                      const isCompactSingle = group.items.length === 1;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectSection(item.id)}
+                          className={`rounded-2xl border-2 p-2 transition-transform active:scale-95 cursor-pointer ${
+                            isCompactSingle
+                              ? 'flex items-center justify-between gap-2 px-3 min-h-[54px]'
+                              : 'flex flex-col items-center justify-center gap-1 text-center min-h-[72px]'
+                          } ${
+                            active
+                              ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D]'
+                              : 'bg-[#FBF5E6] border-[#4A2E1B]/20 hover:border-[#4A2E1B]'
+                          }`}
+                        >
+                          <div className={`flex items-center ${isCompactSingle ? 'gap-2.5 min-w-0' : 'flex-col gap-1 max-w-full'}`}>
+                            {item.isPhotoIcon ? (
+                              <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-9 h-9" />
+                            ) : (
+                              <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
+                            )}
+                            <span className="font-display font-bold text-[11px] sm:text-xs text-[#4A2E1B] leading-tight truncate max-w-full">
+                              {isCompactSingle ? 'Ajustes, tarifas y seguridad' : item.shortLabel}
+                            </span>
+                          </div>
+                          {isCompactSingle && (
+                            <span className="text-[10px] font-bold text-[#7B583E] shrink-0">Abrir ›</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="pt-1 pb-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#4A2E1B]/10">

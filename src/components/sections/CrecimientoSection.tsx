@@ -228,10 +228,10 @@ export function CrecimientoSection({
             src={ILLUSTRATIONS.crecimiento}
             alt="Crecimiento económico"
             framed
-            className="w-10 h-10 sm:w-12 sm:h-12"
+            className="w-11 h-11 sm:w-12 sm:h-12"
           />
           <div className="min-w-0">
-            <h1 className="font-display text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-[15px] min-[380px]:text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Crecimiento económico
             </h1>
             <p className="hidden sm:block text-xs text-[#7B583E] truncate">
@@ -314,7 +314,7 @@ export function CrecimientoSection({
       ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
           {/* 3 Clean KPI Metrics */}
-          <div className="shrink-0 grid grid-cols-3 gap-1.5 sm:gap-2.5">
+          <div className="shrink-0 grid grid-cols-2 min-[420px]:grid-cols-3 gap-1.5 sm:gap-2.5">
             <div className="doodle-card px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-0">
               <p className="text-[9.5px] sm:text-[11px] font-semibold text-[#7B583E] truncate">
                 {buckets.length > 1 ? 'Evolución del período' : 'Saldo neto actual'}
@@ -354,7 +354,7 @@ export function CrecimientoSection({
               </p>
             </div>
 
-            <div className="doodle-card px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-0">
+            <div className="col-span-2 min-[420px]:col-span-1 doodle-card px-2.5 py-1.5 sm:px-3.5 sm:py-2 min-w-0">
               <p className="text-[9.5px] sm:text-[11px] font-semibold text-[#7B583E] truncate">
                 Mejor resultado
               </p>

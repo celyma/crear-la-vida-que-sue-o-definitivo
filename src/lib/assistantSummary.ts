@@ -1,11 +1,14 @@
 import {
   CURRENCIES,
   parseGoalMeta,
+  type ArgentinaBenchmarksData,
   type Budget,
   type ExchangeRatesData,
   type Goal,
   type Invoice,
+  type ServicePlanRate,
   type Transaction,
+  type UserServiceRates,
 } from '../types.ts';
 import { convertAmount, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
 
@@ -79,6 +82,36 @@ export interface ClientAssistantRequestPayload {
       count: number;
     }[];
   };
+  serviceRates?: {
+    pilatesPresencialAmount: number;
+    pilatesPresencialCurrency: string;
+    pilatesOnlineAmount: number;
+    pilatesOnlineCurrency: string;
+    coachingOnlineAmount: number;
+    coachingOnlineCurrency: string;
+    ratesUpdatedAt: string;
+  } | null;
+  servicePlans?: {
+    name: string;
+    hoursPerMonth: number;
+    amount: number;
+    currency: string;
+    rateUpdatedAt: string;
+    notes?: string;
+  }[];
+  benchmarks?: {
+    fetchedAt: string;
+    monotributoVigencia: string;
+    monotributoCatACapArs: number;
+    monotributoCatATotalArs: number;
+    inflationMonthlyPct: number;
+    inflationMonthlyPeriod: string;
+    inflationInterannualPct: number;
+    inflationRecentMonths?: { period: string; pct: number }[];
+    comercioFullTimeArs: number;
+    cbtAdultArs: number;
+    cbtFamilyArs: number;
+  } | null;
 }
 
 export function getLast12Periods(anchorPeriod: string): string[] {
@@ -109,6 +142,9 @@ export function buildAssistantSummaryPayload(params: {
   goals: Goal[];
   invoices: Invoice[];
   ratesData: ExchangeRatesData | null;
+  serviceRates?: UserServiceRates | null;
+  servicePlans?: ServicePlanRate[];
+  benchmarks?: ArgentinaBenchmarksData | null;
   question?: string;
   history?: AssistantChatHistoryItem[];
 }): ClientAssistantRequestPayload {
@@ -119,6 +155,9 @@ export function buildAssistantSummaryPayload(params: {
     goals,
     invoices,
     ratesData,
+    serviceRates,
+    servicePlans = [],
+    benchmarks,
     question,
     history,
   } = params;
@@ -274,6 +313,47 @@ export function buildAssistantSummaryPayload(params: {
         }
       : null;
 
+  const mappedServiceRates =
+    serviceRates &&
+    (serviceRates.pilatesPresencialAmount > 0 ||
+      serviceRates.pilatesOnlineAmount > 0 ||
+      serviceRates.coachingOnlineAmount > 0)
+      ? {
+          pilatesPresencialAmount: serviceRates.pilatesPresencialAmount,
+          pilatesPresencialCurrency: serviceRates.pilatesPresencialCurrency,
+          pilatesOnlineAmount: serviceRates.pilatesOnlineAmount,
+          pilatesOnlineCurrency: serviceRates.pilatesOnlineCurrency,
+          coachingOnlineAmount: serviceRates.coachingOnlineAmount,
+          coachingOnlineCurrency: serviceRates.coachingOnlineCurrency,
+          ratesUpdatedAt: serviceRates.ratesUpdatedAt,
+        }
+      : null;
+
+  const mappedServicePlans = servicePlans.slice(0, 12).map((pl) => ({
+    name: pl.name,
+    hoursPerMonth: pl.hoursPerMonth,
+    amount: pl.amount,
+    currency: pl.currency,
+    rateUpdatedAt: pl.rateUpdatedAt,
+    notes: pl.notes || undefined,
+  }));
+
+  const mappedBenchmarks = benchmarks
+    ? {
+        fetchedAt: benchmarks.fetchedAt,
+        monotributoVigencia: benchmarks.monotributo.vigencia,
+        monotributoCatACapArs: benchmarks.monotributo.scales.A.annualCapArs,
+        monotributoCatATotalArs: benchmarks.monotributo.scales.A.totalServicesArs,
+        inflationMonthlyPct: benchmarks.inflation.monthlyPct,
+        inflationMonthlyPeriod: benchmarks.inflation.monthlyPeriod,
+        inflationInterannualPct: benchmarks.inflation.interannualPct,
+        inflationRecentMonths: (benchmarks.inflation.recentMonths || []).slice(-12),
+        comercioFullTimeArs: benchmarks.comercio.fullTimeGrossArs,
+        cbtAdultArs: benchmarks.costOfLiving.cbtAdultArs,
+        cbtFamilyArs: benchmarks.costOfLiving.cbtFamilyArs,
+      }
+    : null;
+
   return {
     periodLabel: getMonthLabelEs(selectedPeriod),
     question,
@@ -290,5 +370,8 @@ export function buildAssistantSummaryPayload(params: {
       monthInvoicesCount: monthInvoices.length,
       byActivity: Array.from(activityGroupMap.values()).sort((a, b) => b.amount - a.amount),
     },
+    serviceRates: mappedServiceRates,
+    servicePlans: mappedServicePlans,
+    benchmarks: mappedBenchmarks,
   };
 }

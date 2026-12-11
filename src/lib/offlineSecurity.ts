@@ -132,6 +132,9 @@ export function readCachedSecurityMeta(uid: string): CachedSecurityMeta | null {
   }
 }
 
+const OFFLINE_SERVICE_RATES_KEY = 'cely_offline_service_rates_v1';
+const OFFLINE_SERVICE_PLANS_KEY = 'cely_offline_service_plans_v1';
+
 export function writeCachedSettings<T>(uid: string, settings: T): void {
   try {
     localStorage.setItem(OFFLINE_SETTINGS_KEY, JSON.stringify({ uid, settings }));
@@ -151,6 +154,50 @@ export function readCachedSettings<T>(uid: string): T | null {
     return null;
   } catch {
     return null;
+  }
+}
+
+export function writeCachedServiceRates<T>(uid: string, serviceRates: T): void {
+  try {
+    localStorage.setItem(OFFLINE_SERVICE_RATES_KEY, JSON.stringify({ uid, serviceRates }));
+  } catch {
+    // Ignore
+  }
+}
+
+export function readCachedServiceRates<T>(uid: string): T | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_SERVICE_RATES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { uid?: string; serviceRates?: T };
+    if (parsed && parsed.uid === uid && parsed.serviceRates) {
+      return parsed.serviceRates;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedServicePlans<T>(uid: string, servicePlans: T[]): void {
+  try {
+    localStorage.setItem(OFFLINE_SERVICE_PLANS_KEY, JSON.stringify({ uid, servicePlans }));
+  } catch {
+    // Ignore
+  }
+}
+
+export function readCachedServicePlans<T>(uid: string): T[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_SERVICE_PLANS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { uid?: string; servicePlans?: T[] };
+    if (parsed && parsed.uid === uid && Array.isArray(parsed.servicePlans)) {
+      return parsed.servicePlans;
+    }
+    return [];
+  } catch {
+    return [];
   }
 }
 

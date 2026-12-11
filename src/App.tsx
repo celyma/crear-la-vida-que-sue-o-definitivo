@@ -19,7 +19,11 @@ import { MetasSection } from './components/sections/MetasSection.tsx';
 import { MovimientosSection } from './components/sections/MovimientosSection.tsx';
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
-import { type AssistantChatHistoryItem } from './lib/assistantSummary.ts';
+import {
+  buildAssistantSummaryPayload,
+  type AssistantChatHistoryItem,
+  type AssistantGroundingSource,
+} from './lib/assistantSummary.ts';
 import { askClaraWithActions } from './lib/claraAdvisor.ts';
 import { getCurrentPeriod } from './lib/currency.ts';
 import {
@@ -29,11 +33,15 @@ import {
   hasBiometricEnrolled,
   isBiometricPlatformSupported,
   readCachedSecurityMeta,
+  readCachedServicePlans,
+  readCachedServiceRates,
   readCachedSettings,
   saveOfflinePinVerifier,
   verifyDeviceBiometric,
   verifyOfflinePin,
   writeCachedSecurityMeta,
+  writeCachedServicePlans,
+  writeCachedServiceRates,
   writeCachedSettings,
 } from './lib/offlineSecurity.ts';
 import { AUTHORIZED_EMAIL, auth, googleProvider } from './lib/firebase.ts';
@@ -42,6 +50,7 @@ import {
   createBudget,
   createGoal,
   createInvoice,
+  createServicePlan,
   createTransaction,
   disableSecurityPin,
   ensureOwnerBootstrap,
@@ -49,6 +58,7 @@ import {
   removeBudget,
   removeGoal,
   removeInvoice,
+  removeServicePlan,
   removeTransaction,
   saveSecurityPin,
   subscribeBudgets,
@@ -56,13 +66,17 @@ import {
   subscribeGoals,
   subscribeInvoices,
   subscribeSecurity,
+  subscribeServicePlans,
+  subscribeServiceRates,
   subscribeSettings,
   subscribeTransactions,
   updateBudget,
   updateGoal,
   updateInvoice,
+  updateServicePlan,
   updateSettings,
   updateTransaction,
+  upsertServiceRates,
 } from './lib/firestoreService.ts';
 import {
   ILLUSTRATIONS,
@@ -76,9 +90,11 @@ import {
   type Invoice,
   type SaveStatus,
   type SectionId,
+  type ServicePlanRate,
   type Transaction,
   type TransactionType,
   type UserSecurity,
+  type UserServiceRates,
   type UserSettings,
 } from './types.ts';
 
@@ -167,6 +183,8 @@ function FinanceAppContent() {
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [serviceRates, setServiceRates] = useState<UserServiceRates | null>(null);
+  const [servicePlans, setServicePlans] = useState<ServicePlanRate[]>([]);
   const [security, setSecurity] = useState<UserSecurity | null>(null);
   const [securityLoaded, setSecurityLoaded] = useState(false);
 
@@ -296,6 +314,14 @@ function FinanceAppContent() {
     if (cachedSettings) {
       setSettings(cachedSettings);
     }
+    const cachedServiceRates = readCachedServiceRates<UserServiceRates>(user.uid);
+    if (cachedServiceRates) {
+      setServiceRates(cachedServiceRates);
+    }
+    const cachedServicePlans = readCachedServicePlans<ServicePlanRate>(user.uid);
+    if (cachedServicePlans.length > 0) {
+      setServicePlans(cachedServicePlans);
+    }
 
     let resolvedFromSnapshot = false;
     const offlineFallbackTimer = window.setTimeout(() => {
@@ -353,6 +379,7 @@ function FinanceAppContent() {
       setGoals([]);
       setGoalContributions([]);
       setInvoices([]);
+      setServicePlans([]);
       return;
     }
     setSyncError(null);
@@ -365,6 +392,24 @@ function FinanceAppContent() {
             setSettings(next);
             writeCachedSettings(user.uid, next);
           }
+        },
+        (msg) => setSyncError(msg)
+      ),
+      subscribeServiceRates(
+        user.uid,
+        (next) => {
+          if (next) {
+            setServiceRates(next);
+            writeCachedServiceRates(user.uid, next);
+          }
+        },
+        (msg) => setSyncError(msg)
+      ),
+      subscribeServicePlans(
+        user.uid,
+        (list) => {
+          setServicePlans(list);
+          writeCachedServicePlans(user.uid, list);
         },
         (msg) => setSyncError(msg)
       ),
@@ -513,7 +558,66 @@ function FinanceAppContent() {
   }, []);
 
   const askContadoraLocal = useCallback(
-    async (question: string, history?: AssistantChatHistoryItem[]) => {
+    async (
+      question: string,
+      history?: AssistantChatHistoryItem[]
+    ): Promise<{ reply: string; sources?: AssistantGroundingSource[] }> => {
+      let currentRates = ratesData;
+      let currentBenchmarks = benchmarksData;
+      let idToken: string | null = null;
+
+      const isBenchStale =
+        !currentBenchmarks?.fetchedAt ||
+        Date.now() - new Date(currentBenchmarks.fetchedAt).getTime() > 30 * 60 * 1000;
+      const isRatesStale =
+        !currentRates?.updatedAt ||
+        Date.now() - new Date(currentRates.updatedAt).getTime() > 30 * 60 * 1000;
+      const explicitInternetAsk =
+        /\b(actualiz|en internet|de internet|hoy|mercado|valores de hoy|inflacion|inflación|aumentar|aumento|poco|mucho|coaching|monotributo|arca|afip|recategor|negocio|inversion|plazo\s+fijo|fci)\b/i.test(
+          question
+        );
+
+      if (user && isUnlocked && isOnline) {
+        try {
+          idToken = await user.getIdToken();
+          if (idToken && (!currentRates || !currentBenchmarks || isRatesStale || isBenchStale || explicitInternetAsk)) {
+            const needRates = !currentRates || isRatesStale || explicitInternetAsk;
+            const needBench = !currentBenchmarks || isBenchStale || explicitInternetAsk;
+            const suffix = explicitInternetAsk ? '?refresh=1' : '';
+            if (needRates || needBench) {
+              const [rRes, bRes] = await Promise.allSettled([
+                needRates
+                  ? fetch(`/api/exchange-rates${suffix}`, { headers: { Authorization: `Bearer ${idToken}` } })
+                  : Promise.resolve(null),
+                needBench
+                  ? fetch(`/api/argentina-benchmarks${suffix}`, {
+                      headers: { Authorization: `Bearer ${idToken}` },
+                    })
+                  : Promise.resolve(null),
+              ]);
+              if (rRes.status === 'fulfilled' && rRes.value && rRes.value.ok) {
+                const rJson = await safeReadJson<ExchangeRatesData>(rRes.value);
+                if (rJson?.rates) {
+                  currentRates = rJson;
+                  setRatesData(rJson);
+                  writeCachedRates(rJson);
+                }
+              }
+              if (bRes.status === 'fulfilled' && bRes.value && bRes.value.ok) {
+                const bJson = await safeReadJson<ArgentinaBenchmarksData>(bRes.value);
+                if (bJson?.monotributo?.scales?.A) {
+                  currentBenchmarks = bJson;
+                  setBenchmarksData(bJson);
+                  writeCachedBenchmarks(bJson);
+                }
+              }
+            }
+          }
+        } catch {
+          // Use existing cached state seamlessly
+        }
+      }
+
       const result = askClaraWithActions({
         selectedPeriod,
         transactions,
@@ -521,8 +625,10 @@ function FinanceAppContent() {
         goals,
         goalContributions,
         invoices,
-        ratesData,
-        benchmarks: benchmarksData,
+        ratesData: currentRates,
+        benchmarks: currentBenchmarks,
+        serviceRates,
+        servicePlans,
         defaultCurrency: settings.defaultCurrency,
         question,
         history,
@@ -544,12 +650,62 @@ function FinanceAppContent() {
             }. Revisá e intentá de nuevo.`,
           };
         }
+        return { reply: result.reply };
+      }
+
+      const trimmedQ = question.trim();
+      const isTinyGreeting =
+        /^(?:hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|nos\s+vemos|ok|okey|dale|listo)[!.,?\s]*$/i.test(
+          trimmedQ
+        );
+
+      if (isOnline && idToken && !isTinyGreeting) {
+        try {
+          const payload = buildAssistantSummaryPayload({
+            selectedPeriod,
+            transactions,
+            budgets,
+            goals,
+            invoices,
+            ratesData: currentRates,
+            serviceRates,
+            servicePlans,
+            benchmarks: currentBenchmarks,
+            question,
+            history,
+          });
+          const aiRes = await fetch('/api/assistant', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(19000),
+          });
+          if (aiRes.ok) {
+            const aiData = await safeReadJson<{
+              reply?: string;
+              sources?: AssistantGroundingSource[];
+            }>(aiRes);
+            if (aiData && typeof aiData.reply === 'string' && aiData.reply.trim()) {
+              return {
+                reply: aiData.reply.trim(),
+                sources: Array.isArray(aiData.sources) && aiData.sources.length > 0 ? aiData.sources : undefined,
+              };
+            }
+          }
+        } catch {
+          // Seamless offline / fallback to deterministic Clara advisor
+        }
       }
 
       return { reply: result.reply };
     },
     [
       user,
+      isUnlocked,
+      isOnline,
       runMutation,
       selectedPeriod,
       transactions,
@@ -559,6 +715,8 @@ function FinanceAppContent() {
       invoices,
       ratesData,
       benchmarksData,
+      serviceRates,
+      servicePlans,
       settings.defaultCurrency,
     ]
   );
@@ -569,6 +727,15 @@ function FinanceAppContent() {
     },
     [askContadoraLocal]
   );
+
+  const getAuthToken = useCallback(async (): Promise<string | null> => {
+    if (!user) return null;
+    try {
+      return await user.getIdToken();
+    } catch {
+      return null;
+    }
+  }, [user]);
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
@@ -760,6 +927,8 @@ function FinanceAppContent() {
       setGoals([]);
       setGoalContributions([]);
       setInvoices([]);
+      setServiceRates(null);
+      setServicePlans([]);
       setFloatingChatOpen(false);
       setFarewellScreen(true);
     } finally {
@@ -902,7 +1071,11 @@ function FinanceAppContent() {
       />
 
       {(!isOnline || saveStatus !== 'idle' || syncError) && (
-        <div className="md:hidden fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+        <div
+          className={`md:hidden fixed ${
+            activeSection === 'inicio' ? 'top-2' : 'top-12'
+          } left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all`}
+        >
           {!isOnline ? (
             <div className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
               <CloudOff className="w-3.5 h-3.5 text-[#B85B14]" />
@@ -930,7 +1103,7 @@ function FinanceAppContent() {
         </div>
       )}
 
-      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
+      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
         {activeSection !== 'inicio' && (
           <header className="md:hidden shrink-0 pb-1.5 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-2 pt-safe">
             <button
@@ -1020,6 +1193,8 @@ function FinanceAppContent() {
                 onAskAssistant={async (summary) => {
                   return askContadoraLocal(summary.question || '', summary.history);
                 }}
+                isOnline={isOnline}
+                getAuthToken={getAuthToken}
                 onNavigate={setActiveSection}
               />
             )}
@@ -1172,6 +1347,8 @@ function FinanceAppContent() {
               <ConfiguracionSection
                 settings={settings}
                 security={security}
+                serviceRates={serviceRates}
+                servicePlans={servicePlans}
                 ratesData={ratesData}
                 ratesError={ratesError}
                 ratesLoading={ratesLoading}
@@ -1182,6 +1359,18 @@ function FinanceAppContent() {
                 isOnline={isOnline}
                 onSaveSettings={async (next) => {
                   await runMutation(() => updateSettings(user.uid, next));
+                }}
+                onSaveServiceRates={async (next) => {
+                  await runMutation(() => upsertServiceRates(user.uid, next));
+                }}
+                onCreateServicePlan={async (next) => {
+                  await runMutation(() => createServicePlan(user.uid, next));
+                }}
+                onUpdateServicePlan={async (id, next) => {
+                  await runMutation(() => updateServicePlan(user.uid, id, next));
+                }}
+                onRemoveServicePlan={async (id) => {
+                  await runMutation(() => removeServicePlan(user.uid, id));
                 }}
                 onRefreshRates={() => fetchRates(true)}
                 onConfigurePin={handleConfigurePin}
@@ -1288,6 +1477,8 @@ function FinanceAppContent() {
           onToggleOpen={setFloatingChatOpen}
           presetPrompt={floatingChatPrompt}
           onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
+          isOnline={isOnline}
+          getAuthToken={getAuthToken}
           onSendMessage={handleFloatingChatSend}
         />
       )}

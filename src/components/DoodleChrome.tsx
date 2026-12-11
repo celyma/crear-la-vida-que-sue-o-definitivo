@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ILLUSTRATIONS } from '../types.ts';
 
 export function SparkleAccent({
@@ -35,10 +35,21 @@ export function IllustrationImg({
   alt: string;
   className?: string;
 }) {
+  const [resolvedSrc, setResolvedSrc] = useState(src);
+
+  useEffect(() => {
+    setResolvedSrc(src);
+  }, [src]);
+
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
+      onError={() => {
+        if (resolvedSrc !== ILLUSTRATIONS.estrella) {
+          setResolvedSrc(ILLUSTRATIONS.estrella);
+        }
+      }}
       className={`${className} max-w-full max-h-full object-contain object-center select-none pointer-events-none shrink-0`}
       draggable={false}
       loading="eager"
@@ -58,31 +69,32 @@ export function PhotoIllustrationImg({
   className?: string;
   framed?: boolean;
 }) {
-  if (framed) {
-    return (
-      <span
-        className={`${className} inline-flex items-center justify-center rounded-xl border border-[#4A2E1B]/25 bg-[#FAF4E4] p-0.5 shrink-0`}
-      >
-        <img
-          src={src}
-          alt={alt}
-          className="w-full h-full object-contain object-center mix-blend-multiply select-none pointer-events-none"
-          draggable={false}
-          loading="eager"
-          decoding="async"
-        />
-      </span>
-    );
-  }
+  const [resolvedSrc, setResolvedSrc] = useState(src);
+
+  useEffect(() => {
+    setResolvedSrc(src);
+  }, [src]);
+
   return (
-    <img
-      src={src}
-      alt={alt}
-      className={`${className} max-w-full max-h-full object-contain object-center mix-blend-multiply rounded-md select-none pointer-events-none shrink-0`}
-      draggable={false}
-      loading="eager"
-      decoding="async"
-    />
+    <span
+      className={`${className} inline-flex items-center justify-center rounded-xl bg-[#FAF4E4] overflow-hidden p-1 shrink-0 ${
+        framed ? 'border-2 border-[#4A2E1B]/45 shadow-[0_1px_0_rgba(74,46,27,0.12)]' : 'border border-[#4A2E1B]/20'
+      }`}
+    >
+      <img
+        src={resolvedSrc}
+        alt={alt}
+        onError={() => {
+          if (resolvedSrc !== ILLUSTRATIONS.estrella) {
+            setResolvedSrc(ILLUSTRATIONS.estrella);
+          }
+        }}
+        className="w-full h-full max-w-full max-h-full object-contain object-center mix-blend-multiply select-none pointer-events-none"
+        draggable={false}
+        loading="eager"
+        decoding="async"
+      />
+    </span>
   );
 }
 
@@ -205,13 +217,14 @@ export function EmptyStateCard({
         <PhotoIllustrationImg
           src={illustration}
           alt={title}
-          className="w-20 h-20 sm:w-26 sm:h-26"
+          framed
+          className="w-20 h-20 sm:w-24 sm:h-24"
         />
       ) : (
         <IllustrationImg
           src={illustration}
           alt={title}
-          className="w-20 h-20 sm:w-26 sm:h-26"
+          className="w-20 h-20 sm:w-24 sm:h-24"
         />
       )}
       <div className="space-y-1 max-w-md">
@@ -290,9 +303,12 @@ export function ConfirmModal({
     >
       <div className="doodle-card max-w-md w-full p-6 space-y-4">
         <div className="flex items-start gap-3">
-          {illustration && (
-            <IllustrationImg src={illustration} alt="" className="w-14 h-14 shrink-0" />
-          )}
+          {illustration &&
+            (/\.(jpe?g|webp)$/i.test(illustration) ? (
+              <PhotoIllustrationImg src={illustration} alt="" framed className="w-14 h-14 shrink-0" />
+            ) : (
+              <IllustrationImg src={illustration} alt="" className="w-14 h-14 shrink-0" />
+            ))}
           <div className="space-y-1">
             <h3 className="font-display text-lg font-bold text-[#4A2E1B]">{title}</h3>
             <p className="text-sm text-[#7B583E] leading-relaxed">{message}</p>

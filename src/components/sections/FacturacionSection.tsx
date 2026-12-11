@@ -476,10 +476,10 @@ export function FacturacionSection({
             src={ILLUSTRATIONS.facturacion}
             alt="Carpetas de facturación"
             framed
-            className="w-10 h-10 sm:w-12 sm:h-12"
+            className="w-11 h-11 sm:w-13 sm:h-13"
           />
           <div className="min-w-0">
-            <h1 className="font-display text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-[15px] min-[380px]:text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
               Facturación mensual
             </h1>
             <p className="hidden sm:block text-xs text-[#7B583E] truncate">
@@ -514,7 +514,7 @@ export function FacturacionSection({
       </div>
 
       {/* Monotributo & Monthly Totals Bar */}
-      <div className="shrink-0 grid grid-cols-3 gap-1.5 sm:gap-2">
+      <div className="shrink-0 grid grid-cols-2 min-[420px]:grid-cols-3 gap-1.5 sm:gap-2">
         <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0">
           <p className="text-[9.5px] sm:text-[11px] text-[#7B583E] truncate">
             {getMonthNameShort(activePeriod)} {activeYear}
@@ -531,7 +531,7 @@ export function FacturacionSection({
             {formatMoney(monotributoStats.last12Ars, 'ARS')}
           </p>
         </div>
-        <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0">
+        <div className="col-span-2 min-[420px]:col-span-1 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0">
           <p className="text-[9.5px] sm:text-[11px] text-[#7B583E] truncate">
             Año {activeYear}
           </p>
@@ -575,7 +575,7 @@ export function FacturacionSection({
             mobilePane === 'folders' ? 'flex' : 'hidden lg:flex'
           } lg:col-span-4 doodle-card p-3 flex-col justify-between gap-2 min-h-0 overflow-hidden`}
         >
-          <div className="space-y-2 min-h-0 overflow-hidden">
+          <div className="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {/* Year Folders */}
             <div className="space-y-1">
               <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B583E]">
@@ -614,7 +614,7 @@ export function FacturacionSection({
               <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B583E]">
                 Meses de {activeYear}
               </p>
-              <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 min-[380px]:grid-cols-3 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
                 {monthFolders.slice(0, 6).map((mf) => {
                   const active = mf.period === activePeriod;
                   return (
@@ -742,7 +742,7 @@ export function FacturacionSection({
             </div>
           ) : (
             <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
-              <ul className="space-y-2 min-h-0 overflow-hidden">
+              <ul className="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
                 {pagedInvoices.map((inv) => {
                   const icon = getActivityIcon(inv.activity);
                   const hasLocalFile = localFileIds.has(inv.id);
@@ -756,12 +756,13 @@ export function FacturacionSection({
                   return (
                     <li
                       key={inv.id}
-                      className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-3 py-2 flex items-center justify-between gap-2.5"
+                      className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-2.5 sm:px-3 py-2 flex items-center justify-between gap-2"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                         <PhotoIllustrationImg
                           src={icon.src}
                           alt=""
+                          framed
                           className="w-10 h-10"
                         />
                         <div className="min-w-0">
@@ -929,7 +930,7 @@ export function FacturacionSection({
               {/* Activity Selector */}
               <div className="space-y-1">
                 <span className="block text-xs font-bold text-[#7B583E]">Actividad / Rubro</span>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {INVOICE_ACTIVITIES.map((act) => {
                     const icon = getActivityIcon(act);
                     const active = activity === act;
@@ -947,7 +948,8 @@ export function FacturacionSection({
                         <PhotoIllustrationImg
                           src={icon.src}
                           alt=""
-                          className="w-6 h-6"
+                          framed
+                          className="w-7 h-7"
                         />
                         <span className="truncate">{act}</span>
                       </button>

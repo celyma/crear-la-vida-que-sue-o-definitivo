@@ -23,9 +23,12 @@ import type {
   Invoice,
   InvoiceVoucherType,
   PilatesWorkMode,
+  ServicePlanRate,
+  ServicePlanType,
   Transaction,
   TransactionType,
   UserSecurity,
+  UserServiceRates,
   UserSettings,
 } from '../types.ts';
 import { deleteInvoiceFileBlob, saveInvoiceFileBlob } from './invoiceFileStore.ts';
@@ -137,6 +140,34 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
       return;
     }
     handleFirestoreError(err, OperationType.WRITE, securityPath);
+  }
+
+  const serviceRatesPath = `users/${user.uid}/private/serviceRates`;
+  const serviceRatesRef = doc(db, 'users', user.uid, 'private', 'serviceRates');
+  try {
+    const ratesSnap = await safeGetDoc(serviceRatesRef);
+    if (!ratesSnap.exists()) {
+      const writePromise = setDoc(serviceRatesRef, {
+        ownerId: user.uid,
+        pilatesPresencialAmount: 0,
+        pilatesPresencialCurrency: 'ARS',
+        pilatesOnlineAmount: 0,
+        pilatesOnlineCurrency: 'ARS',
+        coachingOnlineAmount: 0,
+        coachingOnlineCurrency: 'ARS',
+        ratesUpdatedAt: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        await writePromise;
+      }
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return;
+    }
+    handleFirestoreError(err, OperationType.WRITE, serviceRatesPath);
   }
 }
 
@@ -289,6 +320,50 @@ export function subscribeInvoices(
     (err) => {
       if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar tus facturas.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export function subscribeServiceRates(
+  uid: string,
+  onData: (rates: UserServiceRates | null) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/private/serviceRates`;
+  return onSnapshot(
+    doc(db, 'users', uid, 'private', 'serviceRates'),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as UserServiceRates) : null);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar tus tarifas de servicios.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export function subscribeServicePlans(
+  uid: string,
+  onData: (plans: ServicePlanRate[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/servicePlans`;
+  const q = query(collection(db, 'users', uid, 'servicePlans'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ServicePlanRate, 'id'>),
+      }));
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar tus planes de secretaria.');
       console.error('Firestore listener error:', path, err);
     }
   );
@@ -768,5 +843,142 @@ export async function disableSecurityPin(uid: string): Promise<void> {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export interface ServiceRatesInput {
+  pilatesPresencialAmount: number;
+  pilatesPresencialCurrency: CurrencyCode;
+  pilatesOnlineAmount: number;
+  pilatesOnlineCurrency: CurrencyCode;
+  coachingOnlineAmount: number;
+  coachingOnlineCurrency: CurrencyCode;
+  ratesUpdatedAt: string;
+}
+
+export async function upsertServiceRates(uid: string, input: ServiceRatesInput): Promise<void> {
+  const path = `users/${uid}/private/serviceRates`;
+  const ref = doc(db, 'users', uid, 'private', 'serviceRates');
+  const pilatesPresencialAmount = roundMoney(Math.max(0, input.pilatesPresencialAmount || 0));
+  const pilatesOnlineAmount = roundMoney(Math.max(0, input.pilatesOnlineAmount || 0));
+  const coachingOnlineAmount = roundMoney(Math.max(0, input.coachingOnlineAmount || 0));
+  const ratesUpdatedAt =
+    input.ratesUpdatedAt && /^\d{4}-\d{2}-\d{2}$/.test(input.ratesUpdatedAt)
+      ? input.ratesUpdatedAt
+      : '';
+
+  try {
+    const snap = await safeGetDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        pilatesPresencialAmount,
+        pilatesPresencialCurrency: input.pilatesPresencialCurrency,
+        pilatesOnlineAmount,
+        pilatesOnlineCurrency: input.pilatesOnlineCurrency,
+        coachingOnlineAmount,
+        coachingOnlineCurrency: input.coachingOnlineCurrency,
+        ratesUpdatedAt,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        pilatesPresencialAmount,
+        pilatesPresencialCurrency: input.pilatesPresencialCurrency,
+        pilatesOnlineAmount,
+        pilatesOnlineCurrency: input.pilatesOnlineCurrency,
+        coachingOnlineAmount,
+        coachingOnlineCurrency: input.coachingOnlineCurrency,
+        ratesUpdatedAt,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export interface ServicePlanInput {
+  serviceType?: ServicePlanType;
+  name: string;
+  hoursPerMonth: number;
+  amount: number;
+  currency: CurrencyCode;
+  rateUpdatedAt: string;
+  notes: string;
+}
+
+export async function createServicePlan(uid: string, input: ServicePlanInput): Promise<void> {
+  const id = assertSafeId('pln');
+  const path = `users/${uid}/servicePlans/${id}`;
+  const name = clampStr(input.name, 80);
+  const hoursPerMonth = Math.min(744, Math.max(0, Math.round((input.hoursPerMonth || 0) * 100) / 100));
+  const amount = roundMoney(input.amount);
+  const rateUpdatedAt =
+    input.rateUpdatedAt && /^\d{4}-\d{2}-\d{2}$/.test(input.rateUpdatedAt)
+      ? input.rateUpdatedAt
+      : '';
+  const notes = clampStr(input.notes || '', 200);
+  if (!name || amount <= 0) {
+    throw new Error('Completa el nombre y el valor del plan antes de guardar.');
+  }
+  try {
+    await setDoc(doc(db, 'users', uid, 'servicePlans', id), {
+      ownerId: uid,
+      serviceType: input.serviceType || 'secretaria_async',
+      name,
+      hoursPerMonth,
+      amount,
+      currency: input.currency,
+      rateUpdatedAt,
+      notes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateServicePlan(
+  uid: string,
+  id: string,
+  input: ServicePlanInput
+): Promise<void> {
+  const path = `users/${uid}/servicePlans/${id}`;
+  const name = clampStr(input.name, 80);
+  const hoursPerMonth = Math.min(744, Math.max(0, Math.round((input.hoursPerMonth || 0) * 100) / 100));
+  const amount = roundMoney(input.amount);
+  const rateUpdatedAt =
+    input.rateUpdatedAt && /^\d{4}-\d{2}-\d{2}$/.test(input.rateUpdatedAt)
+      ? input.rateUpdatedAt
+      : '';
+  const notes = clampStr(input.notes || '', 200);
+  if (!name || amount <= 0) {
+    throw new Error('Completa el nombre y el valor del plan antes de guardar.');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'servicePlans', id), {
+      serviceType: input.serviceType || 'secretaria_async',
+      name,
+      hoursPerMonth,
+      amount,
+      currency: input.currency,
+      rateUpdatedAt,
+      notes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeServicePlan(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/servicePlans/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'servicePlans', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
