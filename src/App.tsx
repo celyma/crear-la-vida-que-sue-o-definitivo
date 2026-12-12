@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AlertCircle, Check, ChevronLeft, CloudOff, Loader2, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AuthGate } from './components/AuthGate.tsx';
@@ -8,7 +8,7 @@ import { IllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { FloatingAssistant } from './components/FloatingAssistant.tsx';
 import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
-import { TransactionModal } from './components/TransactionModal.tsx';
+import { TransactionModal, type TransactionDraft } from './components/TransactionModal.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
 import { CrecimientoSection } from './components/sections/CrecimientoSection.tsx';
@@ -44,12 +44,29 @@ import {
   writeCachedServiceRates,
   writeCachedSettings,
 } from './lib/offlineSecurity.ts';
-import { AUTHORIZED_EMAIL, auth, googleProvider } from './lib/firebase.ts';
+import {
+  AUTHORIZED_EMAIL,
+  auth,
+  clearInMemoryGoogleAccessToken,
+  getInMemoryGoogleAccessToken,
+  googleProvider,
+  setInMemoryGoogleAccessToken,
+} from './lib/firebase.ts';
+import {
+  CalendarAuthExpiredError,
+  clearCachedCalendarEvents,
+  evaluateUpcomingCalendarEvents,
+  fetchGoogleCalendarUpcomingEvents,
+  readCachedCalendarEvents,
+  writeCachedCalendarEvents,
+  type CalendarEventItem,
+} from './lib/googleCalendar.ts';
 import {
   contributeToGoal,
   createBudget,
   createGoal,
   createInvoice,
+  createPaymentReminder,
   createServicePlan,
   createTransaction,
   disableSecurityPin,
@@ -58,6 +75,7 @@ import {
   removeBudget,
   removeGoal,
   removeInvoice,
+  removePaymentReminder,
   removeServicePlan,
   removeTransaction,
   saveSecurityPin,
@@ -65,6 +83,7 @@ import {
   subscribeGoalContributions,
   subscribeGoals,
   subscribeInvoices,
+  subscribePaymentReminders,
   subscribeSecurity,
   subscribeServicePlans,
   subscribeServiceRates,
@@ -73,11 +92,13 @@ import {
   updateBudget,
   updateGoal,
   updateInvoice,
+  updatePaymentReminder,
   updateServicePlan,
   updateSettings,
   updateTransaction,
   upsertServiceRates,
 } from './lib/firestoreService.ts';
+import { DEFAULT_PAYMENT_REMINDERS, evaluatePaymentReminders } from './lib/paymentReminders.ts';
 import {
   ILLUSTRATIONS,
   type ArgentinaBenchmarksData,
@@ -88,6 +109,7 @@ import {
   type GoalContribution,
   type GoalIllustrationKey,
   type Invoice,
+  type PaymentReminder,
   type SaveStatus,
   type SectionId,
   type ServicePlanRate,
@@ -182,6 +204,12 @@ function FinanceAppContent() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [paymentReminders, setPaymentReminders] = useState<PaymentReminder[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [calendarSyncedAt, setCalendarSyncedAt] = useState<string | null>(null);
+  const [calendarConnectedInSession, setCalendarConnectedInSession] = useState(false);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [serviceRates, setServiceRates] = useState<UserServiceRates | null>(null);
   const [servicePlans, setServicePlans] = useState<ServicePlanRate[]>([]);
@@ -206,6 +234,7 @@ function FinanceAppContent() {
   // Transaction Modal
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<TransactionType>('expense');
+  const [txModalDraft, setTxModalDraft] = useState<TransactionDraft | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
 
   // Floating Secretary / Accountant Chat
@@ -219,6 +248,7 @@ function FinanceAppContent() {
   const [quickContribGoal, setQuickContribGoal] = useState<Goal | null>(null);
   const [celebratingGoalName, setCelebratingGoalName] = useState<string | null>(null);
   const ratesFetchedThisSessionRef = useRef(false);
+  const calendarFetchedThisSessionRef = useRef(false);
 
   useEffect(() => {
     if (!farewellScreen) return;
@@ -271,6 +301,11 @@ function FinanceAppContent() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       if (!nextUser) {
+        clearInMemoryGoogleAccessToken();
+        setCalendarConnectedInSession(false);
+        setCalendarEvents([]);
+        setCalendarSyncedAt(null);
+        calendarFetchedThisSessionRef.current = false;
         setUser(null);
         setPinUnlocked(false);
         setSecurity(null);
@@ -379,10 +414,20 @@ function FinanceAppContent() {
       setGoals([]);
       setGoalContributions([]);
       setInvoices([]);
+      setPaymentReminders([]);
+      setCalendarEvents([]);
+      setCalendarSyncedAt(null);
       setServicePlans([]);
       return;
     }
     setSyncError(null);
+
+    const cachedCal = readCachedCalendarEvents(user.uid);
+    if (cachedCal.events.length > 0 || cachedCal.syncedAt) {
+      setCalendarEvents(cachedCal.events);
+      setCalendarSyncedAt(cachedCal.syncedAt);
+    }
+    setCalendarConnectedInSession(Boolean(getInMemoryGoogleAccessToken()));
 
     const unsubs = [
       subscribeSettings(
@@ -436,6 +481,11 @@ function FinanceAppContent() {
       subscribeInvoices(
         user.uid,
         (list) => setInvoices(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribePaymentReminders(
+        user.uid,
+        (list) => setPaymentReminders(list),
         (msg) => setSyncError(msg)
       ),
     ];
@@ -523,6 +573,110 @@ function FinanceAppContent() {
     invoices.forEach((inv) => set.add(inv.period));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [transactions, budgets, invoices, selectedPeriod]);
+
+  const remindersOverview = useMemo(
+    () =>
+      evaluatePaymentReminders({
+        reminders: paymentReminders,
+        transactions,
+        invoices,
+      }),
+    [paymentReminders, transactions, invoices]
+  );
+
+  const calendarOverview = useMemo(
+    () =>
+      evaluateUpcomingCalendarEvents({
+        events: calendarEvents,
+        syncedAt: calendarSyncedAt,
+        connectedInSession: calendarConnectedInSession,
+      }),
+    [calendarEvents, calendarSyncedAt, calendarConnectedInSession]
+  );
+
+  const syncGoogleCalendar = useCallback(
+    async (interactiveIfNeeded = false) => {
+      if (!user || !isUnlocked) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (interactiveIfNeeded) {
+          setCalendarError('Necesitás conexión a internet para sincronizar Google Calendar.');
+        }
+        return;
+      }
+
+      setCalendarLoading(true);
+      setCalendarError(null);
+      try {
+        let token = getInMemoryGoogleAccessToken();
+        if (!token) {
+          if (!interactiveIfNeeded) {
+            setCalendarConnectedInSession(false);
+            return;
+          }
+          const cred = await signInWithPopup(auth, googleProvider);
+          if (cred.user.email !== AUTHORIZED_EMAIL || !cred.user.emailVerified) {
+            await signOut(auth);
+            clearInMemoryGoogleAccessToken();
+            setCalendarConnectedInSession(false);
+            setCalendarError('Cuenta no autorizada para acceder a tu calendario.');
+            return;
+          }
+          const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+          token = oauthCred?.accessToken || null;
+          if (!token) {
+            throw new Error(
+              'Google no devolvió permiso de lectura para Calendar. Probá aceptando el permiso del calendario.'
+            );
+          }
+          setInMemoryGoogleAccessToken(token);
+          setCalendarConnectedInSession(true);
+        }
+
+        const { events, syncedAt } = await fetchGoogleCalendarUpcomingEvents(token);
+        setCalendarEvents(events);
+        setCalendarSyncedAt(syncedAt);
+        setCalendarConnectedInSession(true);
+        writeCachedCalendarEvents(user.uid, events, syncedAt);
+      } catch (err) {
+        if (err instanceof CalendarAuthExpiredError) {
+          clearInMemoryGoogleAccessToken();
+          setCalendarConnectedInSession(false);
+          setCalendarError('El permiso de Google Calendar expiró. Tocá Conectar para renovarlo.');
+        } else {
+          setCalendarError(
+            err instanceof Error ? err.message : 'No se pudo sincronizar Google Calendar.'
+          );
+        }
+      } finally {
+        setCalendarLoading(false);
+      }
+    },
+    [user, isUnlocked]
+  );
+
+  const handleDisconnectGoogleCalendar = useCallback(() => {
+    clearInMemoryGoogleAccessToken();
+    setCalendarConnectedInSession(false);
+    setCalendarEvents([]);
+    setCalendarSyncedAt(null);
+    setCalendarError(null);
+    if (user) {
+      clearCachedCalendarEvents(user.uid);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (
+      isUnlocked &&
+      isOnline &&
+      !calendarLoading &&
+      !calendarFetchedThisSessionRef.current &&
+      getInMemoryGoogleAccessToken()
+    ) {
+      calendarFetchedThisSessionRef.current = true;
+      void syncGoogleCalendar(false);
+    }
+  }, [isUnlocked, isOnline, calendarLoading, syncGoogleCalendar]);
 
   const runMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     setMutationBusy(true);
@@ -629,6 +783,10 @@ function FinanceAppContent() {
         benchmarks: currentBenchmarks,
         serviceRates,
         servicePlans,
+        paymentReminders,
+        calendarEvents,
+        calendarSyncedAt,
+        calendarConnected: calendarConnectedInSession,
         defaultCurrency: settings.defaultCurrency,
         question,
         history,
@@ -646,6 +804,69 @@ function FinanceAppContent() {
         } catch (err) {
           return {
             reply: `Entendí el movimiento, pero no lo pude guardar todavía: ${
+              err instanceof Error ? err.message : 'error al escribir en la base'
+            }. Revisá e intentá de nuevo.`,
+          };
+        }
+        return { reply: result.reply };
+      }
+
+      if (result.invoiceToCreate) {
+        if (!user) {
+          return {
+            reply:
+              'Necesito que inicies sesión primero para poder archivar esa factura en Facturación.',
+          };
+        }
+        try {
+          await runMutation(() =>
+            createInvoice(user.uid, {
+              ...result.invoiceToCreate!,
+              file: null,
+            })
+          );
+        } catch (err) {
+          return {
+            reply: `Entendí la factura, pero no la pude archivar todavía: ${
+              err instanceof Error ? err.message : 'error al escribir en la base'
+            }. Revisá e intentá de nuevo.`,
+          };
+        }
+        return { reply: result.reply };
+      }
+
+      if (result.reminderToCreate) {
+        if (!user) {
+          return {
+            reply:
+              'Necesito que inicies sesión primero para poder guardar ese recordatorio de pago.',
+          };
+        }
+        try {
+          await runMutation(async () => {
+            const incoming = result.reminderToCreate!;
+            if (paymentReminders.length === 0) {
+              const incomingNameLower = incoming.name.toLowerCase();
+              for (const def of DEFAULT_PAYMENT_REMINDERS) {
+                if (def.name.toLowerCase() === incomingNameLower) continue;
+                await createPaymentReminder(user.uid, {
+                  name: def.name,
+                  category: def.category,
+                  dueDay: def.dueDay,
+                  advanceDays: def.advanceDays,
+                  requiresInvoiceCheck: def.requiresInvoiceCheck,
+                  expectedAmount: def.expectedAmount,
+                  currency: def.currency,
+                  enabled: def.enabled,
+                  notes: def.notes,
+                });
+              }
+            }
+            await createPaymentReminder(user.uid, incoming);
+          });
+        } catch (err) {
+          return {
+            reply: `Entendí el recordatorio, pero no lo pude guardar todavía: ${
               err instanceof Error ? err.message : 'error al escribir en la base'
             }. Revisá e intentá de nuevo.`,
           };
@@ -671,6 +892,10 @@ function FinanceAppContent() {
             serviceRates,
             servicePlans,
             benchmarks: currentBenchmarks,
+            paymentReminders,
+            calendarEvents,
+            calendarSyncedAt,
+            calendarConnectedInSession,
             question,
             history,
           });
@@ -713,6 +938,10 @@ function FinanceAppContent() {
       goals,
       goalContributions,
       invoices,
+      paymentReminders,
+      calendarEvents,
+      calendarSyncedAt,
+      calendarConnectedInSession,
       ratesData,
       benchmarksData,
       serviceRates,
@@ -729,13 +958,16 @@ function FinanceAppContent() {
   );
 
   const getAuthToken = useCallback(async (): Promise<string | null> => {
-    if (!user) return null;
-    try {
-      return await user.getIdToken();
-    } catch {
-      return null;
+    if (user) {
+      try {
+        const token = await user.getIdToken();
+        if (token) return token;
+      } catch {
+        // fall through to PIN session token if present
+      }
     }
-  }, [user]);
+    return pinSessionToken || null;
+  }, [user, pinSessionToken]);
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
@@ -743,11 +975,17 @@ function FinanceAppContent() {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user.email !== AUTHORIZED_EMAIL || !cred.user.emailVerified) {
+        clearInMemoryGoogleAccessToken();
         await signOut(auth);
         setAuthError(
           `Acceso denegado para ${cred.user.email || 'esta cuenta'}. Esta aplicación es privada.`
         );
         return;
+      }
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken) {
+        setInMemoryGoogleAccessToken(oauthCred.accessToken);
+        setCalendarConnectedInSession(true);
       }
       setPinUnlocked(true);
       setPinPreVerified(false);
@@ -918,7 +1156,16 @@ function FinanceAppContent() {
   const handleSignOut = async () => {
     setAuthBusy(true);
     try {
+      const prevUid = user?.uid;
+      clearInMemoryGoogleAccessToken();
       await signOut(auth);
+      if (prevUid) {
+        clearCachedCalendarEvents(prevUid);
+      }
+      setCalendarConnectedInSession(false);
+      setCalendarEvents([]);
+      setCalendarSyncedAt(null);
+      calendarFetchedThisSessionRef.current = false;
       setPinUnlocked(false);
       setPinSessionToken(null);
       setPinPreVerified(false);
@@ -1059,6 +1306,7 @@ function FinanceAppContent() {
         onSelect={(s) => setActiveSection(s)}
         onQuickAddTransaction={(type) => {
           setEditingTx(null);
+          setTxModalDraft(null);
           setTxModalType(type);
           setTxModalOpen(true);
         }}
@@ -1154,13 +1402,22 @@ function FinanceAppContent() {
                 budgets={budgets}
                 goals={goals}
                 invoices={invoices}
+                remindersOverview={remindersOverview}
+                calendarOverview={calendarOverview}
+                calendarLoading={calendarLoading}
+                onConnectCalendar={() => void syncGoogleCalendar(true)}
                 settings={settings}
                 ratesData={ratesData}
                 pinEnabled={pinLockAvailable}
                 onLock={handleLock}
                 onNavigate={setActiveSection}
-                onQuickAddTransaction={(type) => {
+                onAskClara={(presetQuestion) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
+                }}
+                onQuickAddTransaction={(type, draft) => {
                   setEditingTx(null);
+                  setTxModalDraft(draft || null);
                   setTxModalType(type);
                   setTxModalOpen(true);
                 }}
@@ -1205,10 +1462,12 @@ function FinanceAppContent() {
                 busy={mutationBusy}
                 onOpenNew={(type) => {
                   setEditingTx(null);
+                  setTxModalDraft(null);
                   setTxModalType(type);
                   setTxModalOpen(true);
                 }}
                 onOpenEdit={(tx) => {
+                  setTxModalDraft(null);
                   setEditingTx(tx);
                   setTxModalType(tx.type);
                   setTxModalOpen(true);
@@ -1225,6 +1484,8 @@ function FinanceAppContent() {
                 selectedPeriod={selectedPeriod}
                 defaultCurrency={settings.defaultCurrency}
                 ratesData={ratesData}
+                benchmarksData={benchmarksData}
+                unbilledIncomeStreams={remindersOverview.unbilledIncomeStreams}
                 busy={mutationBusy}
                 onCreateInvoice={async (input, alsoAddIncome) => {
                   await runMutation(async () => {
@@ -1337,8 +1598,13 @@ function FinanceAppContent() {
                 ratesData={ratesData}
                 onQuickAddTransaction={(type) => {
                   setEditingTx(null);
+                  setTxModalDraft(null);
                   setTxModalType(type);
                   setTxModalOpen(true);
+                }}
+                onAskClara={(presetQuestion) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
                 }}
               />
             )}
@@ -1349,6 +1615,12 @@ function FinanceAppContent() {
                 security={security}
                 serviceRates={serviceRates}
                 servicePlans={servicePlans}
+                paymentReminders={paymentReminders}
+                calendarOverview={calendarOverview}
+                calendarLoading={calendarLoading}
+                calendarError={calendarError}
+                onConnectCalendar={() => void syncGoogleCalendar(true)}
+                onDisconnectCalendar={handleDisconnectGoogleCalendar}
                 ratesData={ratesData}
                 ratesError={ratesError}
                 ratesLoading={ratesLoading}
@@ -1371,6 +1643,15 @@ function FinanceAppContent() {
                 }}
                 onRemoveServicePlan={async (id) => {
                   await runMutation(() => removeServicePlan(user.uid, id));
+                }}
+                onCreatePaymentReminder={async (next) => {
+                  await runMutation(() => createPaymentReminder(user.uid, next));
+                }}
+                onUpdatePaymentReminder={async (id, next) => {
+                  await runMutation(() => updatePaymentReminder(user.uid, id, next));
+                }}
+                onRemovePaymentReminder={async (id) => {
+                  await runMutation(() => removePaymentReminder(user.uid, id));
                 }}
                 onRefreshRates={() => fetchRates(true)}
                 onConfigurePin={handleConfigurePin}
@@ -1402,6 +1683,10 @@ function FinanceAppContent() {
                   a.remove();
                   URL.revokeObjectURL(url);
                 }}
+                onAskClara={(presetQuestion) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
+                }}
               />
             )}
           </motion.div>
@@ -1411,12 +1696,14 @@ function FinanceAppContent() {
       <TransactionModal
         open={txModalOpen}
         initialType={txModalType}
+        initialDraft={txModalDraft}
         defaultCurrency={settings.defaultCurrency}
         editingTransaction={editingTx}
         busy={mutationBusy}
         onClose={() => {
           setTxModalOpen(false);
           setEditingTx(null);
+          setTxModalDraft(null);
         }}
         onSubmit={async (payload) => {
           if (editingTx) {
@@ -1477,6 +1764,10 @@ function FinanceAppContent() {
           onToggleOpen={setFloatingChatOpen}
           presetPrompt={floatingChatPrompt}
           onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
+          remindersOverview={remindersOverview}
+          calendarOverview={calendarOverview}
+          calendarLoading={calendarLoading}
+          onConnectCalendar={() => void syncGoogleCalendar(true)}
           isOnline={isOnline}
           getAuthToken={getAuthToken}
           onSendMessage={handleFloatingChatSend}

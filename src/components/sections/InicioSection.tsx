@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRight, Lock } from 'lucide-react';
+import { BellRing, CalendarDays, ChevronRight, FileText, Lock } from 'lucide-react';
 import {
   convertAmount,
   formatMoney,
@@ -7,6 +7,8 @@ import {
   roundMoney,
   sumMoney,
 } from '../../lib/currency.ts';
+import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
+import type { PaymentRemindersOverview } from '../../lib/paymentReminders.ts';
 import {
   CURRENCIES,
   ILLUSTRATIONS,
@@ -21,6 +23,8 @@ import {
   type UserSettings,
 } from '../../types.ts';
 import { IllustrationImg, PhotoIllustrationImg, SlimProgressBar } from '../DoodleChrome.tsx';
+import { GoogleCalendarConnectButton } from '../GoogleCalendarConnectButton.tsx';
+import type { TransactionDraft } from '../TransactionModal.tsx';
 
 interface InicioSectionProps {
   selectedPeriod: string;
@@ -30,12 +34,17 @@ interface InicioSectionProps {
   budgets: Budget[];
   goals: Goal[];
   invoices?: Invoice[];
+  remindersOverview?: PaymentRemindersOverview;
+  calendarOverview?: CalendarEventsOverview;
+  calendarLoading?: boolean;
+  onConnectCalendar?: () => void;
   settings: UserSettings;
   ratesData: ExchangeRatesData | null;
   pinEnabled?: boolean;
   onLock?: () => void;
   onNavigate: (section: SectionId) => void;
-  onQuickAddTransaction: (type: TransactionType) => void;
+  onAskClara?: (presetQuestion: string) => void;
+  onQuickAddTransaction: (type: TransactionType, draft?: TransactionDraft) => void;
 }
 
 interface SectionTile {
@@ -56,11 +65,16 @@ export function InicioSection({
   budgets,
   goals,
   invoices = [],
+  remindersOverview,
+  calendarOverview,
+  calendarLoading = false,
+  onConnectCalendar,
   settings,
   ratesData,
   pinEnabled = false,
   onLock,
   onNavigate,
+  onAskClara,
   onQuickAddTransaction,
 }: InicioSectionProps) {
   const [selectedCurrencyIdx, setSelectedCurrencyIdx] = useState(0);
@@ -381,6 +395,225 @@ export function InicioSection({
           )}
         </section>
       )}
+
+      {/* Proactive Clara Payment, Monotributo & Google Calendar Strip */}
+      {(remindersOverview || calendarOverview) && (() => {
+        const hasOverdueOrToday = Boolean(
+          remindersOverview?.urgentItems.some(
+            (i) => i.status === 'overdue' || i.status === 'due_today'
+          )
+        );
+        const hasUrgent = Boolean(remindersOverview && remindersOverview.urgentItems.length > 0);
+        const displayItems =
+          remindersOverview && remindersOverview.urgentItems.length > 0
+            ? remindersOverview.urgentItems.slice(0, 2)
+            : remindersOverview?.pendingItems.slice(0, 2) || [];
+        const showInvoiceShortcut = Boolean(
+          remindersOverview &&
+            (remindersOverview.hasMonotributoInvoiceWarning ||
+              remindersOverview.unbilledIncomeStreams.length > 0)
+        );
+        const calEventsSoon = calendarOverview?.anticipationEvents || [];
+        const topCalEvent = calEventsSoon[0] || null;
+        const needsCalendarConnect = Boolean(
+          calendarOverview && !calendarOverview.connectedInSession && onConnectCalendar
+        );
+
+        const hasAnyContent =
+          displayItems.length > 0 ||
+          showInvoiceShortcut ||
+          Boolean(topCalEvent) ||
+          needsCalendarConnect;
+
+        if (!hasAnyContent) return null;
+
+        return (
+          <section
+            aria-label="Avisos de Clara sobre pagos, facturas y calendario"
+            className={`shrink-0 rounded-2xl border-2 border-[#4A2E1B] px-2.5 py-2 sm:px-3.5 sm:py-2.5 space-y-2 ${
+              hasOverdueOrToday
+                ? 'bg-[#FAD3CB]/75'
+                : hasUrgent || showInvoiceShortcut || Boolean(topCalEvent)
+                ? 'bg-[#FFF3CF]'
+                : 'bg-[#FFFDF7]'
+            }`}
+          >
+            {/* Row 1: Payment & Monotributo Reminders */}
+            {(displayItems.length > 0 || showInvoiceShortcut) && remindersOverview && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0 flex items-start gap-2">
+                  <span className="mt-0.5 w-7 h-7 rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] flex items-center justify-center shrink-0">
+                    <BellRing className="w-3.5 h-3.5 text-[#B85B14]" />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-display font-bold text-xs sm:text-[13px] text-[#4A2E1B] leading-tight">
+                        {hasUrgent ? 'Avisos de Clara' : 'Próximos vencimientos'}
+                      </p>
+                      {remindersOverview.hasMonotributoInvoiceWarning && (
+                        <span className="text-[10px] font-bold text-[#B85B14]">
+                          · Sin facturas en {remindersOverview.currentPeriodLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-[#4A2E1B]/90 leading-snug line-clamp-2">
+                      {displayItems.length > 0
+                        ? displayItems.map((item) => item.shortAlertText).join(' · ')
+                        : remindersOverview.briefingText}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
+                  {showInvoiceShortcut && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('facturacion')}
+                      className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>Facturas</span>
+                    </button>
+                  )}
+                  {onAskClara && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAskClara(
+                          '¿Qué pagos se me vienen este mes, ya cargué factura para el monotributo y qué me recomendás organizar?'
+                        )
+                      }
+                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[32px]"
+                    >
+                      Hablar con Clara
+                    </button>
+                  )}
+                  {displayItems.length > 0 ? (
+                    displayItems.slice(0, 2).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          onQuickAddTransaction('expense', {
+                            type: 'expense',
+                            category: item.category,
+                            description: item.name,
+                            amount: item.estimatedAmount > 0 ? item.estimatedAmount : undefined,
+                            currency: item.currency,
+                            notes: item.notes || 'Pago mensual desde Avisos de Clara',
+                          })
+                        }
+                        className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[32px] whitespace-nowrap"
+                      >
+                        + {item.name}
+                      </button>
+                    ))
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddTransaction('expense')}
+                      className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[32px]"
+                    >
+                      + Pago
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Row 2: Google Calendar 7-Day Anticipation OR Quick Connect */}
+            {(topCalEvent || needsCalendarConnect) && (
+              <div
+                className={`${
+                  displayItems.length > 0 || showInvoiceShortcut
+                    ? 'pt-1.5 border-t border-[#4A2E1B]/15'
+                    : ''
+                } flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
+              >
+                {topCalEvent ? (
+                  <>
+                    <div className="min-w-0 flex items-start gap-2">
+                      <span className="mt-0.5 w-7 h-7 rounded-xl border-2 border-[#4A2E1B] bg-[#E8F2DF] flex items-center justify-center shrink-0">
+                        <CalendarDays className="w-3.5 h-3.5 text-[#3C6E29]" />
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="font-display font-bold text-xs sm:text-[13px] text-[#4A2E1B] leading-tight truncate">
+                          {topCalEvent.anticipateHeadline}
+                          {calEventsSoon.length > 1 ? ` (+${calEventsSoon.length - 1} más)` : ''}
+                        </p>
+                        <p className="text-[11px] sm:text-xs text-[#4A2E1B]/90 leading-snug line-clamp-2">
+                          {topCalEvent.proactiveQuestion}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
+                      {(() => {
+                        const isGiftEvent =
+                          topCalEvent.kind === 'birthday' || topCalEvent.kind === 'celebration';
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onQuickAddTransaction('expense', {
+                                type: 'expense',
+                                category: isGiftEvent ? 'Ropa y compras' : 'Café y salidas',
+                                description: isGiftEvent
+                                  ? `Regalo ${topCalEvent.title}`
+                                  : topCalEvent.title,
+                                currency: settings.defaultCurrency,
+                                notes: `Evento Calendar (${topCalEvent.dateLabelEs})`,
+                              })
+                            }
+                            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[32px] whitespace-nowrap"
+                          >
+                            {isGiftEvent ? '+ Regalo' : '+ Gasto'}
+                          </button>
+                        );
+                      })()}
+                      {onAskClara && (
+                        <button
+                          type="button"
+                          onClick={() => onAskClara(topCalEvent.claraChatPrompt)}
+                          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[32px]"
+                        >
+                          Responder a Clara
+                        </button>
+                      )}
+                      {needsCalendarConnect && onConnectCalendar && (
+                        <GoogleCalendarConnectButton
+                          compact
+                          loading={calendarLoading}
+                          label="Actualizar"
+                          onClick={onConnectCalendar}
+                        />
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  needsCalendarConnect &&
+                  onConnectCalendar && (
+                    <div className="w-full flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CalendarDays className="w-4 h-4 text-[#7B583E] shrink-0" />
+                        <p className="text-[11px] sm:text-xs text-[#7B583E] truncate">
+                          Conectá Google Calendar para que Clara te avise 7 días antes de cada cumpleaños o evento.
+                        </p>
+                      </div>
+                      <GoogleCalendarConnectButton
+                        compact
+                        loading={calendarLoading}
+                        label="Conectar Calendar"
+                        onClick={onConnectCalendar}
+                      />
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Kawaii App Tiles Grid (2-col square pastel tiles on phone, 3-col tablet, 4-col PC) */}
       <section

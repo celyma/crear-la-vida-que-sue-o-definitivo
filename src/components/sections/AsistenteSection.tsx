@@ -13,6 +13,7 @@ import {
   Send,
   Square,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useVoiceAssistant } from '../../hooks/useVoiceAssistant.ts';
@@ -740,6 +741,7 @@ export function AsistenteSection({
   };
 
   const handleAskAI = async (presetOrEvent?: string | React.FormEvent) => {
+    voice.primeAudioPlayback();
     let questionText = aiQuestion.trim();
     if (typeof presetOrEvent === 'string') {
       questionText = presetOrEvent;
@@ -785,6 +787,7 @@ export function AsistenteSection({
       });
       setAiReply(result.reply);
       setAiSources(result.sources || []);
+      voice.speakIfAutoEnabled('asistente-reply', result.reply);
       if (questionText) {
         setAiHistory((prev) => [
           ...prev.slice(-4),
@@ -835,6 +838,7 @@ export function AsistenteSection({
             type="button"
             disabled={aiLoading || voice.isTranscribing}
             onClick={() => {
+              voice.primeAudioPlayback();
               if (voice.isRecording) {
                 voice.stopAndSendRecording();
               } else {
@@ -864,6 +868,29 @@ export function AsistenteSection({
                 <span className="hidden sm:inline">Audio</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={voice.toggleAutoSpeak}
+            title={
+              voice.autoSpeak
+                ? 'Voz de Clara activada (tocá para silenciar)'
+                : 'Voz de Clara silenciada (tocá para activar)'
+            }
+            aria-label={voice.autoSpeak ? 'Silenciar voz de Clara' : 'Activar voz de Clara'}
+            className={`doodle-pill-btn px-2.5 py-1 font-display font-bold text-xs inline-flex items-center gap-1 cursor-pointer ${
+              voice.autoSpeak
+                ? 'bg-[#E8F2DF] text-[#3C6E29]'
+                : 'bg-[#FFFDF7] text-[#7B583E]'
+            }`}
+          >
+            {voice.autoSpeak ? (
+              <Volume2 className="w-3.5 h-3.5" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">{voice.autoSpeak ? 'Voz' : 'Silencio'}</span>
           </button>
 
           {currencySummaries.length > 1 && (
@@ -942,10 +969,37 @@ export function AsistenteSection({
               framed
               className="w-9 h-9 sm:w-10 sm:h-10"
             />
-            <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2">
+            <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2 flex items-start justify-between gap-2">
               <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
                 {assistantPromptText}
               </p>
+              <button
+                type="button"
+                onClick={() => void voice.toggleSpeakText(`step-prompt-${step}`, assistantPromptText)}
+                title={
+                  voice.speakingId === `step-prompt-${step}`
+                    ? 'Detener voz'
+                    : 'Escuchar a Clara'
+                }
+                aria-label={
+                  voice.speakingId === `step-prompt-${step}`
+                    ? 'Detener voz'
+                    : 'Escuchar a Clara'
+                }
+                className={`shrink-0 w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                  voice.speakingId === `step-prompt-${step}`
+                    ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
+                    : 'border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#7B583E]'
+                }`}
+              >
+                {voice.loadingSpeechId === `step-prompt-${step}` ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : voice.speakingId === `step-prompt-${step}` ? (
+                  <Square className="w-2.5 h-2.5 fill-current" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
           </div>
 
@@ -1539,7 +1593,10 @@ export function AsistenteSection({
                       <button
                         type="button"
                         disabled={aiLoading || voice.isTranscribing}
-                        onClick={() => void voice.startRecording()}
+                        onClick={() => {
+                          voice.primeAudioPlayback();
+                          void voice.startRecording();
+                        }}
                         aria-label="Hablar con Clara por audio"
                         title="Grabar audio para Clara"
                         className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] hover:bg-[#F6D55C] flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0"

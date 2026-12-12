@@ -69,10 +69,39 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+const AUTO_SPEAK_STORAGE_KEY = 'clara_auto_speak_v1';
+const AUTO_SPEAK_EVENT = 'clara-autospeak-changed';
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function readStoredAutoSpeak(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(AUTO_SPEAK_STORAGE_KEY);
+    if (raw === '0' || raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 function stripMarkdownForSpeech(text: string): string {
   return text
+    .replace(/https?:\/\/\S+/gi, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/[*_`#]/g, '')
+    .replace(/[*_`#•]/g, '')
+    .replace(/\$\s*([\d.]+),00\s*ARS\b/gi, '$1 pesos')
+    .replace(/\$\s*([\d.]+),(\d{2})\s*ARS\b/gi, '$1 con $2 pesos')
+    .replace(/\bUS\$\s*([\d.]+),00(?:\s*USD)?\b/gi, '$1 dólares')
+    .replace(/\bUS\$\s*([\d.]+),(\d{2})(?:\s*USD)?\b/gi, '$1 con $2 dólares')
+    .replace(/€\s*([\d.]+),00(?:\s*EUR)?\b/gi, '$1 euros')
+    .replace(/\bARS\b/g, 'pesos')
+    .replace(/\bUSD\b/g, 'dólares')
+    .replace(/\bEUR\b/g, 'euros')
+    .replace(/\s*→\s*/g, ', ')
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/\.\s*\./g, '.')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -96,6 +125,7 @@ export function useVoiceAssistant({
   const [liveTranscript, setLiveTranscript] = useState('');
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [loadingSpeechId, setLoadingSpeechId] = useState<string | null>(null);
+  const [autoSpeak, setAutoSpeak] = useState<boolean>(() => readStoredAutoSpeak());
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -104,8 +134,18 @@ export function useVoiceAssistant({
   const timerRef = useRef<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const recognitionTranscriptRef = useRef('');
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const activeObjectUrlRef = useRef<string | null>(null);
+  const sharedAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioPrimedRef = useRef(false);
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const speechSeqRef = useRef(0);
+  const autoSpeakRef = useRef(autoSpeak);
+  autoSpeakRef.current = autoSpeak;
+  const onTranscriptReadyRef = useRef(onTranscriptReady);
+  onTranscriptReadyRef.current = onTranscriptReady;
+  const onVoiceErrorRef = useRef(onVoiceError);
+  onVoiceErrorRef.current = onVoiceError;
+  const getAuthTokenRef = useRef(getAuthToken);
+  getAuthTokenRef.current = getAuthToken;
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -127,19 +167,60 @@ export function useVoiceAssistant({
     }
   }, []);
 
+  const ensureAudioElement = useCallback((): HTMLAudioElement | null => {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!sharedAudioElRef.current) {
+      const el = new Audio();
+      el.preload = 'auto';
+      sharedAudioElRef.current = el;
+    }
+    return sharedAudioElRef.current;
+  }, []);
+
+  const primeAudioPlayback = useCallback(() => {
+    if (audioPrimedRef.current) return;
+    const el = ensureAudioElement();
+    if (!el) return;
+    try {
+      el.muted = true;
+      el.src = SILENT_WAV_DATA_URI;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            try {
+              el.pause();
+              el.currentTime = 0;
+            } catch {
+              // ignore
+            }
+            el.muted = false;
+            audioPrimedRef.current = true;
+          })
+          .catch(() => {
+            el.muted = false;
+          });
+      } else {
+        el.pause();
+        el.muted = false;
+        audioPrimedRef.current = true;
+      }
+    } catch {
+      el.muted = false;
+    }
+  }, [ensureAudioElement]);
+
   const stopSpeaking = useCallback(() => {
-    if (audioElRef.current) {
+    speechSeqRef.current += 1;
+    if (sharedAudioElRef.current) {
       try {
-        audioElRef.current.pause();
-        audioElRef.current.currentTime = 0;
+        sharedAudioElRef.current.onended = null;
+        sharedAudioElRef.current.onerror = null;
+        sharedAudioElRef.current.pause();
+        sharedAudioElRef.current.currentTime = 0;
       } catch {
         // ignore
       }
-      audioElRef.current = null;
-    }
-    if (activeObjectUrlRef.current) {
-      URL.revokeObjectURL(activeObjectUrlRef.current);
-      activeObjectUrlRef.current = null;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -152,7 +233,39 @@ export function useVoiceAssistant({
     setLoadingSpeechId(null);
   }, []);
 
+  const toggleAutoSpeak = useCallback(() => {
+    primeAudioPlayback();
+    setAutoSpeak((prev) => {
+      const next = !prev;
+      if (!next) {
+        stopSpeaking();
+      }
+      try {
+        window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, next ? '1' : '0');
+        window.dispatchEvent(new CustomEvent<boolean>(AUTO_SPEAK_EVENT, { detail: next }));
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  }, [primeAudioPlayback, stopSpeaking]);
+
   useEffect(() => {
+    const onSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<boolean>).detail;
+      if (typeof detail === 'boolean') {
+        setAutoSpeak(detail);
+        if (!detail) stopSpeaking();
+      }
+    };
+    window.addEventListener(AUTO_SPEAK_EVENT, onSync);
+    return () => {
+      window.removeEventListener(AUTO_SPEAK_EVENT, onSync);
+    };
+  }, [stopSpeaking]);
+
+  useEffect(() => {
+    const cache = audioCacheRef.current;
     return () => {
       clearTimer();
       releaseStream();
@@ -165,6 +278,14 @@ export function useVoiceAssistant({
         recognitionRef.current = null;
       }
       stopSpeaking();
+      cache.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      });
+      cache.clear();
     };
   }, [clearTimer, releaseStream, stopSpeaking]);
 
@@ -194,9 +315,9 @@ export function useVoiceAssistant({
 
       rec.onerror = (ev) => {
         if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-          onVoiceError?.('Activá el permiso del micrófono en tu navegador para hablarle a Clara.');
+          onVoiceErrorRef.current?.('Activá el permiso del micrófono en tu navegador para hablarle a Clara.');
         } else if (ev.error && ev.error !== 'aborted' && ev.error !== 'no-speech') {
-          onVoiceError?.('No pude escuchar el audio. Probá de nuevo o escribile a Clara.');
+          onVoiceErrorRef.current?.('No pude escuchar el audio. Probá de nuevo o escribile a Clara.');
         }
       };
 
@@ -208,7 +329,7 @@ export function useVoiceAssistant({
         const text = recognitionTranscriptRef.current.trim();
         setLiveTranscript('');
         if (!cancelledRef.current && text) {
-          onTranscriptReady(text);
+          onTranscriptReadyRef.current(text);
         }
       };
 
@@ -223,14 +344,13 @@ export function useVoiceAssistant({
     } catch {
       return false;
     }
-  }, [clearTimer, onTranscriptReady, onVoiceError]);
+  }, [clearTimer]);
 
   const startRecording = useCallback(async () => {
     if (isRecording || isTranscribing) return;
     stopSpeaking();
-    onVoiceError?.(null);
+    onVoiceErrorRef.current?.(null);
 
-    // Offline or no MediaRecorder: try browser SpeechRecognition directly
     const canMediaRecord =
       typeof navigator !== 'undefined' &&
       Boolean(navigator.mediaDevices?.getUserMedia) &&
@@ -239,7 +359,7 @@ export function useVoiceAssistant({
     if (!isOnline || !canMediaRecord) {
       const started = startBrowserDictation();
       if (!started) {
-        onVoiceError?.(
+        onVoiceErrorRef.current?.(
           isOnline
             ? 'Tu navegador no permite grabar audio desde acá. Probá escribirle a Clara.'
             : 'Sin conexión este navegador no permite dictado por voz; podés escribirle igual a Clara offline.'
@@ -249,7 +369,13 @@ export function useVoiceAssistant({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       mediaStreamRef.current = stream;
       chunksRef.current = [];
       cancelledRef.current = false;
@@ -281,16 +407,16 @@ export function useVoiceAssistant({
         const blob = new Blob(chunksRef.current, { type: rawMime });
         chunksRef.current = [];
 
-        if (blob.size < 250) {
-          onVoiceError?.('El audio quedó muy cortito. Mantenelo un par de segundos mientras hablás.');
+        if (blob.size < 100) {
+          onVoiceErrorRef.current?.('El audio quedó muy cortito. Hablá un segundo más y tocá Enviar.');
           return;
         }
 
         setIsTranscribing(true);
         try {
-          const token = await getAuthToken();
+          const token = await getAuthTokenRef.current();
           if (!token) {
-            onVoiceError?.('Iniciá sesión primero para enviarle audios a Clara.');
+            onVoiceErrorRef.current?.('Iniciá sesión primero para enviarle audios a Clara.');
             return;
           }
           const audioBase64 = await blobToBase64(blob);
@@ -301,7 +427,7 @@ export function useVoiceAssistant({
               Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({ audioBase64, mimeType: rawMime }),
-            signal: AbortSignal.timeout(22000),
+            signal: AbortSignal.timeout(24000),
           });
           const data = (await res.json().catch(() => null)) as {
             text?: string;
@@ -309,14 +435,14 @@ export function useVoiceAssistant({
           } | null;
 
           if (!res.ok || !data?.text) {
-            onVoiceError?.(
+            onVoiceErrorRef.current?.(
               data?.error || 'No pude transcribir el audio. Probá de nuevo o escribile a Clara.'
             );
             return;
           }
-          onTranscriptReady(data.text.trim());
+          onTranscriptReadyRef.current(data.text.trim());
         } catch {
-          onVoiceError?.(
+          onVoiceErrorRef.current?.(
             'No se pudo procesar el audio por un corte de conexión. Probá de nuevo o escribile.'
           );
         } finally {
@@ -325,7 +451,8 @@ export function useVoiceAssistant({
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start(250);
+      // Record as a single complete container for maximum compatibility across Chrome/Safari/Android
+      recorder.start();
       setIsRecording(true);
       setRecordingSeconds(0);
       timerRef.current = window.setInterval(() => {
@@ -341,29 +468,26 @@ export function useVoiceAssistant({
       releaseStream();
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        onVoiceError?.('Necesito permiso del micrófono para escucharte. Habilitalo y probá de nuevo.');
+        onVoiceErrorRef.current?.('Necesito permiso del micrófono para escucharte. Habilitalo y probá de nuevo.');
       } else {
-        // Fallback to SpeechRecognition if getUserMedia fails on specific browsers
         const started = startBrowserDictation();
         if (!started) {
-          onVoiceError?.('No pude acceder al micrófono en este dispositivo.');
+          onVoiceErrorRef.current?.('No pude acceder al micrófono en este dispositivo.');
         }
       }
     }
   }, [
     clearTimer,
-    getAuthToken,
     isOnline,
     isRecording,
     isTranscribing,
-    onTranscriptReady,
-    onVoiceError,
     releaseStream,
     startBrowserDictation,
     stopSpeaking,
   ]);
 
   const stopAndSendRecording = useCallback(() => {
+    primeAudioPlayback();
     cancelledRef.current = false;
     if (recognitionRef.current) {
       try {
@@ -380,7 +504,7 @@ export function useVoiceAssistant({
         // ignore
       }
     }
-  }, []);
+  }, [primeAudioPlayback]);
 
   const cancelRecording = useCallback(() => {
     cancelledRef.current = true;
@@ -420,11 +544,14 @@ export function useVoiceAssistant({
       const utter = new SpeechSynthesisUtterance(cleanText);
       utter.lang = 'es-AR';
       const voices = window.speechSynthesis.getVoices();
-      const esVoice =
-        voices.find((v) => v.lang.toLowerCase().startsWith('es-ar')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('es'));
-      if (esVoice) utter.voice = esVoice;
-      utter.rate = 1.02;
+      const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
+      const preferredVoice =
+        esVoices.find((v) => /natural|neural|google|elena|paulina|monica|sabina|sofia/i.test(v.name) && v.lang.toLowerCase().startsWith('es-ar')) ||
+        esVoices.find((v) => /natural|neural|google|elena|paulina|monica|sabina|sofia/i.test(v.name)) ||
+        esVoices.find((v) => v.lang.toLowerCase().startsWith('es-ar')) ||
+        esVoices[0];
+      if (preferredVoice) utter.voice = preferredVoice;
+      utter.rate = 1.0;
       utter.onend = () => setSpeakingId((cur) => (cur === id ? null : cur));
       utter.onerror = () => setSpeakingId((cur) => (cur === id ? null : cur));
       setSpeakingId(id);
@@ -434,69 +561,148 @@ export function useVoiceAssistant({
     }
   }, []);
 
-  const toggleSpeakText = useCallback(
-    async (id: string, text: string) => {
-      if (speakingId === id || loadingSpeechId === id) {
-        stopSpeaking();
-        return;
+  const playWavUrl = useCallback(
+    async (id: string, url: string, seq: number): Promise<'played' | 'blocked' | 'failed'> => {
+      const audio = ensureAudioElement();
+      if (!audio) return 'failed';
+      try {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.muted = false;
+        audio.src = url;
+        audio.currentTime = 0;
+        audio.onended = () => {
+          if (seq === speechSeqRef.current) stopSpeaking();
+        };
+        audio.onerror = () => {
+          if (seq === speechSeqRef.current) stopSpeaking();
+        };
+        setLoadingSpeechId(null);
+        setSpeakingId(id);
+        await audio.play();
+        audioPrimedRef.current = true;
+        return 'played';
+      } catch (err) {
+        if (seq !== speechSeqRef.current) return 'played';
+        setSpeakingId((cur) => (cur === id ? null : cur));
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'NotAllowedError') {
+          return 'blocked';
+        }
+        return 'failed';
       }
+    },
+    [ensureAudioElement, stopSpeaking]
+  );
+
+  const speakText = useCallback(
+    async (id: string, text: string) => {
       stopSpeaking();
+      const seq = speechSeqRef.current;
       const clean = stripMarkdownForSpeech(text);
       if (!clean) return;
+
+      const cacheKey = `${id}::${clean.slice(0, 80)}::${clean.length}`;
+      const cachedUrl = audioCacheRef.current.get(cacheKey);
+      if (cachedUrl) {
+        const outcome = await playWavUrl(id, cachedUrl, seq);
+        if (outcome === 'played' || outcome === 'blocked') return;
+      }
 
       if (isOnline) {
         setLoadingSpeechId(id);
         try {
-          const token = await getAuthToken();
+          const token = await getAuthTokenRef.current();
+          if (seq !== speechSeqRef.current) return;
           if (token) {
-            const res = await fetch('/api/assistant-speak', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({ text: clean }),
-              signal: AbortSignal.timeout(18000),
-            });
-            if (res.ok) {
-              const data = (await res.json().catch(() => null)) as {
-                audioBase64?: string;
-                mimeType?: string;
-              } | null;
-              if (data?.audioBase64) {
-                const binary = atob(data.audioBase64);
-                const bytes = new Uint8Array(binary.length);
-                for (let i = 0; i < binary.length; i++) {
-                  bytes[i] = binary.charCodeAt(i);
+            let data: { audioBase64?: string; mimeType?: string } | null = null;
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const res = await fetch('/api/assistant-speak', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                  },
+                  body: JSON.stringify({ text: clean }),
+                  signal: AbortSignal.timeout(22000),
+                });
+                if (seq !== speechSeqRef.current) return;
+                if (res.ok) {
+                  data = (await res.json().catch(() => null)) as {
+                    audioBase64?: string;
+                    mimeType?: string;
+                  } | null;
+                  if (data?.audioBase64) break;
                 }
-                const wavBlob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
-                const url = URL.createObjectURL(wavBlob);
-                activeObjectUrlRef.current = url;
-                const audio = new Audio(url);
-                audioElRef.current = audio;
-                audio.onended = () => {
-                  stopSpeaking();
-                };
-                audio.onerror = () => {
-                  stopSpeaking();
-                };
-                setLoadingSpeechId(null);
-                setSpeakingId(id);
-                await audio.play();
+                if (res.status < 500) break;
+              } catch {
+                if (seq !== speechSeqRef.current) return;
+              }
+            }
+
+            if (seq !== speechSeqRef.current) return;
+            if (data?.audioBase64) {
+              const binary = atob(data.audioBase64);
+              const bytes = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+              }
+              const wavBlob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
+              const url = URL.createObjectURL(wavBlob);
+
+              // Keep cache bounded to 12 clips
+              if (audioCacheRef.current.size >= 12) {
+                const oldestKey = audioCacheRef.current.keys().next().value;
+                if (oldestKey) {
+                  const oldUrl = audioCacheRef.current.get(oldestKey);
+                  if (oldUrl) URL.revokeObjectURL(oldUrl);
+                  audioCacheRef.current.delete(oldestKey);
+                }
+              }
+              audioCacheRef.current.set(cacheKey, url);
+
+              const outcome = await playWavUrl(id, url, seq);
+              // Never downgrade to robotic browser speechSynthesis when we already have Clara's natural voice
+              if (outcome === 'played' || outcome === 'blocked') {
                 return;
               }
             }
           }
         } catch {
-          // Fall back smoothly to local browser speechSynthesis
+          if (seq !== speechSeqRef.current) return;
         } finally {
           setLoadingSpeechId((cur) => (cur === id ? null : cur));
         }
       }
 
-      speakWithBrowserFallback(id, clean);
+      if (seq !== speechSeqRef.current) return;
+      if (!isOnline) {
+        speakWithBrowserFallback(id, clean);
+      }
     },
-    [getAuthToken, isOnline, loadingSpeechId, speakWithBrowserFallback, speakingId, stopSpeaking]
+    [isOnline, playWavUrl, speakWithBrowserFallback, stopSpeaking]
+  );
+
+  const speakIfAutoEnabled = useCallback(
+    (id: string, text: string) => {
+      if (!autoSpeakRef.current) return;
+      void speakText(id, text);
+    },
+    [speakText]
+  );
+
+  const toggleSpeakText = useCallback(
+    async (id: string, text: string) => {
+      primeAudioPlayback();
+      if (speakingId === id || loadingSpeechId === id) {
+        stopSpeaking();
+        return;
+      }
+      await speakText(id, text);
+    },
+    [loadingSpeechId, primeAudioPlayback, speakText, speakingId, stopSpeaking]
   );
 
   return {
@@ -506,9 +712,14 @@ export function useVoiceAssistant({
     liveTranscript,
     speakingId,
     loadingSpeechId,
+    autoSpeak,
+    toggleAutoSpeak,
+    primeAudioPlayback,
     startRecording,
     stopAndSendRecording,
     cancelRecording,
+    speakText,
+    speakIfAutoEnabled,
     toggleSpeakText,
     stopSpeaking,
   };

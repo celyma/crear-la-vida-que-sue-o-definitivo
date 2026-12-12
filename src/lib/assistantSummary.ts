@@ -6,11 +6,14 @@ import {
   type ExchangeRatesData,
   type Goal,
   type Invoice,
+  type PaymentReminder,
   type ServicePlanRate,
   type Transaction,
   type UserServiceRates,
 } from '../types.ts';
 import { convertAmount, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
+import { evaluateUpcomingCalendarEvents, type CalendarEventItem } from './googleCalendar.ts';
+import { evaluatePaymentReminders } from './paymentReminders.ts';
 
 export interface AssistantChatHistoryItem {
   sender: 'user' | 'assistant';
@@ -112,6 +115,51 @@ export interface ClientAssistantRequestPayload {
     cbtAdultArs: number;
     cbtFamilyArs: number;
   } | null;
+  paymentRemindersSummary?: {
+    currentPeriod: string;
+    todayDay: number;
+    monthInvoicesCount: number;
+    monthInvoicesTotalArs: number;
+    hasMonotributoInvoiceWarning: boolean;
+    unbilledIncomeStreams: { category: string; incomeArs: number }[];
+    briefingText: string;
+    items: {
+      name: string;
+      category: string;
+      dueDay: number;
+      advanceDays: number;
+      daysUntilDue: number;
+      status: string;
+      paidThisMonth: boolean;
+      paidAmountThisMonth: number;
+      estimatedAmount: number;
+      currency: string;
+      requiresInvoiceCheck: boolean;
+      hasInvoicesThisMonth: boolean;
+    }[];
+  };
+  calendarSummary?: {
+    connectedInSession: boolean;
+    syncedAt: string | null;
+    briefingText: string;
+    anticipationEvents: {
+      title: string;
+      kind: string;
+      startDate: string;
+      dateLabelEs: string;
+      startTimeLabel: string;
+      daysUntil: number;
+      calendarName: string;
+      proactiveQuestion: string;
+    }[];
+    laterEvents: {
+      title: string;
+      kind: string;
+      startDate: string;
+      dateLabelEs: string;
+      daysUntil: number;
+    }[];
+  };
 }
 
 export function getLast12Periods(anchorPeriod: string): string[] {
@@ -144,6 +192,10 @@ export function buildAssistantSummaryPayload(params: {
   ratesData: ExchangeRatesData | null;
   serviceRates?: UserServiceRates | null;
   servicePlans?: ServicePlanRate[];
+  paymentReminders?: PaymentReminder[];
+  calendarEvents?: CalendarEventItem[];
+  calendarSyncedAt?: string | null;
+  calendarConnectedInSession?: boolean;
   benchmarks?: ArgentinaBenchmarksData | null;
   question?: string;
   history?: AssistantChatHistoryItem[];
@@ -157,6 +209,10 @@ export function buildAssistantSummaryPayload(params: {
     ratesData,
     serviceRates,
     servicePlans = [],
+    paymentReminders = [],
+    calendarEvents = [],
+    calendarSyncedAt = null,
+    calendarConnectedInSession = false,
     benchmarks,
     question,
     history,
@@ -354,6 +410,18 @@ export function buildAssistantSummaryPayload(params: {
       }
     : null;
 
+  const remindersEval = evaluatePaymentReminders({
+    reminders: paymentReminders,
+    transactions,
+    invoices,
+  });
+
+  const calendarEval = evaluateUpcomingCalendarEvents({
+    events: calendarEvents,
+    syncedAt: calendarSyncedAt,
+    connectedInSession: calendarConnectedInSession,
+  });
+
   return {
     periodLabel: getMonthLabelEs(selectedPeriod),
     question,
@@ -373,5 +441,53 @@ export function buildAssistantSummaryPayload(params: {
     serviceRates: mappedServiceRates,
     servicePlans: mappedServicePlans,
     benchmarks: mappedBenchmarks,
+    paymentRemindersSummary: {
+      currentPeriod: remindersEval.currentPeriod,
+      todayDay: remindersEval.todayDay,
+      monthInvoicesCount: remindersEval.monthInvoicesCount,
+      monthInvoicesTotalArs: remindersEval.monthInvoicesTotalArs,
+      hasMonotributoInvoiceWarning: remindersEval.hasMonotributoInvoiceWarning,
+      unbilledIncomeStreams: remindersEval.unbilledIncomeStreams,
+      briefingText: remindersEval.briefingText,
+      items: remindersEval.items.slice(0, 12).map((i) => ({
+        name: i.name,
+        category: i.category,
+        dueDay: i.effectiveDueDay,
+        advanceDays: i.advanceDays,
+        daysUntilDue: i.daysUntilDue,
+        status: i.status,
+        paidThisMonth: i.paidThisMonth,
+        paidAmountThisMonth: i.paidAmountThisMonth,
+        estimatedAmount: i.estimatedAmount,
+        currency: i.currency,
+        requiresInvoiceCheck: i.requiresInvoiceCheck,
+        hasInvoicesThisMonth: i.hasInvoicesThisMonth,
+      })),
+    },
+    calendarSummary: {
+      connectedInSession: calendarEval.connectedInSession,
+      syncedAt: calendarEval.syncedAt,
+      briefingText: calendarEval.briefingText,
+      anticipationEvents: calendarEval.anticipationEvents.slice(0, 10).map((e) => ({
+        title: e.title,
+        kind: e.kind,
+        startDate: e.startDate,
+        dateLabelEs: e.dateLabelEs,
+        startTimeLabel: e.startTimeLabel,
+        daysUntil: e.daysUntil,
+        calendarName: e.calendarName,
+        proactiveQuestion: e.proactiveQuestion,
+      })),
+      laterEvents: calendarEval.upcomingEvents
+        .filter((e) => !e.inAnticipationWindow)
+        .slice(0, 8)
+        .map((e) => ({
+          title: e.title,
+          kind: e.kind,
+          startDate: e.startDate,
+          dateLabelEs: e.dateLabelEs,
+          daysUntil: e.daysUntil,
+        })),
+    },
   };
 }

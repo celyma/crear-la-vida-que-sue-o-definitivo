@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BellRing,
   Briefcase,
+  Cake,
+  CalendarDays,
   Cloud,
   CloudOff,
   Download,
@@ -9,26 +12,38 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
+import { computeAccumulatedInflationSince } from '../../lib/claraAdvisor.ts';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
-import type { ServicePlanInput, ServiceRatesInput } from '../../lib/firestoreService.ts';
+import type {
+  PaymentReminderInput,
+  ServicePlanInput,
+  ServiceRatesInput,
+} from '../../lib/firestoreService.ts';
+import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
+import { DEFAULT_PAYMENT_REMINDERS } from '../../lib/paymentReminders.ts';
 import {
   CURRENCIES,
+  EXPENSE_CATEGORIES,
   ILLUSTRATIONS,
   type ArgentinaBenchmarksData,
   type CurrencyCode,
   type ExchangeRatesData,
+  type PaymentReminder,
   type ServicePlanRate,
   type UserSecurity,
   type UserServiceRates,
   type UserSettings,
 } from '../../types.ts';
 import { IllustrationImg } from '../DoodleChrome.tsx';
+import { GoogleCalendarConnectButton } from '../GoogleCalendarConnectButton.tsx';
 import { PWAInstallButton } from '../PWAInstallButton.tsx';
 
 interface ConfiguracionSectionProps {
@@ -36,6 +51,12 @@ interface ConfiguracionSectionProps {
   security: UserSecurity | null;
   serviceRates: UserServiceRates | null;
   servicePlans: ServicePlanRate[];
+  paymentReminders?: PaymentReminder[];
+  calendarOverview?: CalendarEventsOverview;
+  calendarLoading?: boolean;
+  calendarError?: string | null;
+  onConnectCalendar?: () => void;
+  onDisconnectCalendar?: () => void;
   ratesData: ExchangeRatesData | null;
   ratesError: string | null;
   ratesLoading: boolean;
@@ -54,6 +75,9 @@ interface ConfiguracionSectionProps {
   onCreateServicePlan: (next: ServicePlanInput) => Promise<void>;
   onUpdateServicePlan: (id: string, next: ServicePlanInput) => Promise<void>;
   onRemoveServicePlan: (id: string) => Promise<void>;
+  onCreatePaymentReminder?: (next: PaymentReminderInput) => Promise<void>;
+  onUpdatePaymentReminder?: (id: string, next: PaymentReminderInput) => Promise<void>;
+  onRemovePaymentReminder?: (id: string) => Promise<void>;
   onRefreshRates: () => Promise<void>;
   onConfigurePin: (pin: string) => Promise<void>;
   onDisablePin: () => Promise<void>;
@@ -62,6 +86,7 @@ interface ConfiguracionSectionProps {
   onLockNow: () => void;
   onSignOut: () => Promise<void>;
   onDownloadProjectZip?: () => Promise<void>;
+  onAskClara?: (presetQuestion: string) => void;
 }
 
 function getTodayIso(): string {
@@ -77,6 +102,12 @@ export function ConfiguracionSection({
   security,
   serviceRates,
   servicePlans,
+  paymentReminders = [],
+  calendarOverview,
+  calendarLoading = false,
+  calendarError = null,
+  onConnectCalendar,
+  onDisconnectCalendar,
   ratesData,
   ratesError,
   ratesLoading,
@@ -90,6 +121,9 @@ export function ConfiguracionSection({
   onCreateServicePlan,
   onUpdateServicePlan,
   onRemoveServicePlan,
+  onCreatePaymentReminder,
+  onUpdatePaymentReminder,
+  onRemovePaymentReminder,
   onRefreshRates,
   onConfigurePin,
   onDisablePin,
@@ -98,6 +132,7 @@ export function ConfiguracionSection({
   onLockNow,
   onSignOut,
   onDownloadProjectZip,
+  onAskClara,
 }: ConfiguracionSectionProps) {
   const [displayName, setDisplayName] = useState(settings.displayName);
   const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
@@ -126,6 +161,22 @@ export function ConfiguracionSection({
   const [planNotes, setPlanNotes] = useState('');
   const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
 
+  // Payment Reminders form state
+  const [remFormOpen, setRemFormOpen] = useState(false);
+  const [editingRemId, setEditingRemId] = useState<string | null>(null);
+  const [editingRemIsDefault, setEditingRemIsDefault] = useState(false);
+  const [remName, setRemName] = useState('');
+  const [remCategory, setRemCategory] = useState<string>('Hogar y servicios');
+  const [remDueDay, setRemDueDay] = useState('28');
+  const [remAdvanceDays, setRemAdvanceDays] = useState('5');
+  const [remExpectedAmount, setRemExpectedAmount] = useState('');
+  const [remCurrency, setRemCurrency] = useState<CurrencyCode>('ARS');
+  const [remRequiresInvoiceCheck, setRemRequiresInvoiceCheck] = useState(false);
+  const [remEnabled, setRemEnabled] = useState(true);
+  const [remNotes, setRemNotes] = useState('');
+  const [remFeedback, setRemFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [confirmDeleteRemId, setConfirmDeleteRemId] = useState<string | null>(null);
+
   // Security & Navigation state
   const [pin1, setPin1] = useState('');
   const [pin2, setPin2] = useState('');
@@ -133,7 +184,7 @@ export function ConfiguracionSection({
   const [bioBusy, setBioBusy] = useState(false);
   const [vercelGuideOpen, setVercelGuideOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'prefs' | 'tarifas' | 'rates' | 'security'>('prefs');
+  const [mobileTab, setMobileTab] = useState<'prefs' | 'pagos' | 'tarifas' | 'rates' | 'security'>('prefs');
 
   useEffect(() => {
     setDisplayName(settings.displayName);
@@ -274,6 +325,159 @@ export function ConfiguracionSection({
     }
   };
 
+  const displayedReminders =
+    paymentReminders.length > 0
+      ? paymentReminders.map((r) => ({ ...r, isDefault: false }))
+      : DEFAULT_PAYMENT_REMINDERS.map((r) => ({ ...r, isDefault: true }));
+
+  const openNewReminderForm = () => {
+    setEditingRemId(null);
+    setEditingRemIsDefault(false);
+    setRemName('');
+    setRemCategory('Hogar y servicios');
+    setRemDueDay('28');
+    setRemAdvanceDays('5');
+    setRemExpectedAmount('');
+    setRemCurrency(defaultCurrency);
+    setRemRequiresInvoiceCheck(false);
+    setRemEnabled(true);
+    setRemNotes('');
+    setRemFormOpen(true);
+    setRemFeedback(null);
+  };
+
+  const openEditReminderForm = (
+    rem: Omit<PaymentReminder, 'ownerId'> & { isDefault: boolean }
+  ) => {
+    setEditingRemId(rem.id);
+    setEditingRemIsDefault(rem.isDefault);
+    setRemName(rem.name);
+    setRemCategory(rem.category || 'Otros gastos');
+    setRemDueDay(String(rem.dueDay));
+    setRemAdvanceDays(String(rem.advanceDays));
+    setRemExpectedAmount(rem.expectedAmount > 0 ? String(rem.expectedAmount) : '');
+    setRemCurrency(rem.currency);
+    setRemRequiresInvoiceCheck(rem.requiresInvoiceCheck);
+    setRemEnabled(rem.enabled);
+    setRemNotes(rem.notes || '');
+    setRemFormOpen(true);
+    setRemFeedback(null);
+  };
+
+  const handleReminderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreatePaymentReminder || !onUpdatePaymentReminder) return;
+    setRemFeedback(null);
+
+    const parsedDueDay = Math.min(31, Math.max(1, Math.round(Number(remDueDay) || 28)));
+    const parsedAdvance = Math.min(20, Math.max(1, Math.round(Number(remAdvanceDays) || 5)));
+    const parsedExpected = Number((remExpectedAmount || '0').replace(',', '.'));
+    if (!remName.trim()) {
+      setRemFeedback({ ok: false, msg: 'Escribí el nombre del pago (ej: Wi-Fi, Luz, Papá).' });
+      return;
+    }
+
+    const payload: PaymentReminderInput = {
+      name: remName.trim(),
+      category: remCategory || 'Otros gastos',
+      dueDay: parsedDueDay,
+      advanceDays: parsedAdvance,
+      requiresInvoiceCheck: remRequiresInvoiceCheck,
+      expectedAmount: Number.isFinite(parsedExpected) && parsedExpected > 0 ? parsedExpected : 0,
+      currency: remCurrency,
+      enabled: remEnabled,
+      notes: remNotes.trim(),
+    };
+
+    try {
+      if (editingRemId && !editingRemIsDefault) {
+        await onUpdatePaymentReminder(editingRemId, payload);
+        setRemFeedback({ ok: true, msg: `Recordatorio "${payload.name}" actualizado.` });
+      } else if (paymentReminders.length === 0) {
+        // First customization from default reminders: preserve all defaults + apply edit/addition
+        for (const def of DEFAULT_PAYMENT_REMINDERS) {
+          if (editingRemIsDefault && def.id === editingRemId) {
+            await onCreatePaymentReminder(payload);
+          } else {
+            await onCreatePaymentReminder({
+              name: def.name,
+              category: def.category,
+              dueDay: def.dueDay,
+              advanceDays: def.advanceDays,
+              requiresInvoiceCheck: def.requiresInvoiceCheck,
+              expectedAmount: def.expectedAmount,
+              currency: def.currency,
+              enabled: def.enabled,
+              notes: def.notes,
+            });
+          }
+        }
+        if (!editingRemIsDefault) {
+          await onCreatePaymentReminder(payload);
+        }
+        setRemFeedback({
+          ok: true,
+          msg: editingRemIsDefault
+            ? `Recordatorio "${payload.name}" personalizado y guardado.`
+            : `Recordatorio "${payload.name}" agregado.`,
+        });
+      } else {
+        await onCreatePaymentReminder(payload);
+        setRemFeedback({ ok: true, msg: `Recordatorio "${payload.name}" agregado.` });
+      }
+      setRemFormOpen(false);
+      setEditingRemId(null);
+      setEditingRemIsDefault(false);
+    } catch (err) {
+      setRemFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'No se pudo guardar el recordatorio.',
+      });
+    }
+  };
+
+  const handleToggleReminderEnabled = async (
+    rem: Omit<PaymentReminder, 'ownerId'> & { isDefault: boolean }
+  ) => {
+    if (!onCreatePaymentReminder || !onUpdatePaymentReminder) return;
+    setRemFeedback(null);
+    const nextEnabled = !rem.enabled;
+    try {
+      if (rem.isDefault && paymentReminders.length === 0) {
+        for (const def of DEFAULT_PAYMENT_REMINDERS) {
+          await onCreatePaymentReminder({
+            name: def.name,
+            category: def.category,
+            dueDay: def.dueDay,
+            advanceDays: def.advanceDays,
+            requiresInvoiceCheck: def.requiresInvoiceCheck,
+            expectedAmount: def.expectedAmount,
+            currency: def.currency,
+            enabled: def.id === rem.id ? nextEnabled : def.enabled,
+            notes: def.notes,
+          });
+        }
+      } else {
+        await onUpdatePaymentReminder(rem.id, {
+          name: rem.name,
+          category: rem.category,
+          dueDay: rem.dueDay,
+          advanceDays: rem.advanceDays,
+          requiresInvoiceCheck: rem.requiresInvoiceCheck,
+          expectedAmount: rem.expectedAmount,
+          currency: rem.currency,
+          enabled: nextEnabled,
+          notes: rem.notes,
+        });
+      }
+    } catch (err) {
+      setRemFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'No se pudo actualizar el recordatorio.',
+      });
+    }
+  };
+
   const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPinFeedback(null);
@@ -317,18 +521,19 @@ export function ConfiguracionSection({
       </div>
 
       {/* Mobile/Tablet Native Segmented Switcher */}
-      <div className="lg:hidden shrink-0 grid grid-cols-4 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+      <div className="lg:hidden shrink-0 grid grid-cols-5 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
         {([
           { id: 'prefs', label: 'Moneda' },
+          { id: 'pagos', label: 'Agenda' },
           { id: 'tarifas', label: 'Tarifas' },
           { id: 'rates', label: 'Cotiz.' },
-          { id: 'security', label: 'Seguridad' },
+          { id: 'security', label: 'Segur.' },
         ] as const).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setMobileTab(tab.id)}
-            className={`min-h-[36px] py-1 px-1.5 rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate ${
+            className={`min-h-[36px] py-1 px-1 rounded-full text-[10.5px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate ${
               mobileTab === tab.id
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'
@@ -569,31 +774,119 @@ export function ConfiguracionSection({
                   </div>
                 </div>
 
-                {/* Last increase date */}
-                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 items-end pt-0.5">
-                  <div className="space-y-0.5">
-                    <label
-                      htmlFor="rate-updated-at"
-                      className="block text-[10.5px] font-bold text-[#7B583E]"
-                    >
-                      Fecha de último aumento (para IPC)
-                    </label>
-                    <input
-                      id="rate-updated-at"
-                      type="date"
-                      value={ratesUpdatedAt}
-                      onChange={(e) => setRatesUpdatedAt(e.target.value)}
-                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-numeric"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50 w-full min-[420px]:w-fit"
-                  >
-                    {busy ? 'Guardando...' : 'Guardar tarifas'}
-                  </button>
-                </div>
+                {/* Last increase date + IPC suggestion */}
+                {(() => {
+                  const ipcInfo = computeAccumulatedInflationSince(ratesUpdatedAt, benchmarksData);
+                  const hasAnyArsRate =
+                    (pilPresCur === 'ARS' && Number(pilPresAmt) > 0) ||
+                    (pilOnlCur === 'ARS' && Number(pilOnlAmt) > 0) ||
+                    (coachCur === 'ARS' && Number(coachAmt) > 0);
+                  const suggestRounded = (raw: string, factor: number) => {
+                    const n = Number(raw.replace(',', '.'));
+                    if (!Number.isFinite(n) || n <= 0) return raw;
+                    return String(Math.ceil((n * factor) / 100) * 100);
+                  };
+
+                  return (
+                    <>
+                      {ipcInfo && ipcInfo.monthsElapsed > 0 && ipcInfo.pctAccumulated > 0 && (
+                        <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFF3CF] px-2.5 py-2 space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4A2E1B]">
+                              <TrendingUp className="w-3.5 h-3.5 text-[#B85B14]" />
+                              IPC INDEC acumulado ({ipcInfo.monthsElapsed}{' '}
+                              {ipcInfo.monthsElapsed === 1 ? 'mes' : 'meses'}): +
+                              {ipcInfo.pctAccumulated}%
+                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {hasAnyArsRate && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (pilPresCur === 'ARS' && Number(pilPresAmt) > 0) {
+                                      setPilPresAmt((v) => suggestRounded(v, ipcInfo.factor));
+                                    }
+                                    if (pilOnlCur === 'ARS' && Number(pilOnlAmt) > 0) {
+                                      setPilOnlAmt((v) => suggestRounded(v, ipcInfo.factor));
+                                    }
+                                    if (coachCur === 'ARS' && Number(coachAmt) > 0) {
+                                      setCoachAmt((v) => suggestRounded(v, ipcInfo.factor));
+                                    }
+                                    setRatesUpdatedAt(getTodayIso());
+                                    setRatesFeedback({
+                                      ok: true,
+                                      msg: `Valores en ARS ajustados +${ipcInfo.pctAccumulated}% por IPC. Revisalos y tocá "Guardar tarifas".`,
+                                    });
+                                  }}
+                                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-0.5 text-[10.5px] font-display font-bold cursor-pointer"
+                                >
+                                  Aplicar ajuste IPC
+                                </button>
+                              )}
+                              {onAskClara && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onAskClara(
+                                      'Revisá mis tarifas actuales y mis planes de secretaria virtual según la inflación acumulada y los valores de mercado hoy.'
+                                    )
+                                  }
+                                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-0.5 text-[10.5px] font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>Consultar a Clara</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {hasAnyArsRate && (
+                            <p className="text-[10.5px] font-numeric text-[#7B583E]">
+                              Sugerido hoy:{' '}
+                              {[
+                                pilPresCur === 'ARS' && Number(pilPresAmt) > 0
+                                  ? `Presencial ${formatMoney(Number(suggestRounded(pilPresAmt, ipcInfo.factor)), 'ARS')}`
+                                  : null,
+                                pilOnlCur === 'ARS' && Number(pilOnlAmt) > 0
+                                  ? `Online ${formatMoney(Number(suggestRounded(pilOnlAmt, ipcInfo.factor)), 'ARS')}`
+                                  : null,
+                                coachCur === 'ARS' && Number(coachAmt) > 0
+                                  ? `Coaching ${formatMoney(Number(suggestRounded(coachAmt, ipcInfo.factor)), 'ARS')}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 items-end pt-0.5">
+                        <div className="space-y-0.5">
+                          <label
+                            htmlFor="rate-updated-at"
+                            className="block text-[10.5px] font-bold text-[#7B583E]"
+                          >
+                            Fecha de último aumento (para IPC)
+                          </label>
+                          <input
+                            id="rate-updated-at"
+                            type="date"
+                            value={ratesUpdatedAt}
+                            onChange={(e) => setRatesUpdatedAt(e.target.value)}
+                            className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FBF5E6] px-2.5 py-1 text-xs font-numeric"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50 w-full min-[420px]:w-fit"
+                        >
+                          {busy ? 'Guardando...' : 'Guardar tarifas'}
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </form>
 
@@ -755,6 +1048,14 @@ export function ConfiguracionSection({
                       plan.hoursPerMonth > 0
                         ? roundMoney(plan.amount / plan.hoursPerMonth)
                         : null;
+                    const planIpc =
+                      plan.currency === 'ARS' && plan.rateUpdatedAt
+                        ? computeAccumulatedInflationSince(plan.rateUpdatedAt, benchmarksData)
+                        : null;
+                    const suggestedPlanAmount =
+                      planIpc && planIpc.monthsElapsed > 0 && planIpc.pctAccumulated > 0
+                        ? Math.ceil((plan.amount * planIpc.factor) / 500) * 500
+                        : null;
                     return (
                       <li
                         key={plan.id}
@@ -779,6 +1080,26 @@ export function ConfiguracionSection({
                               {plan.rateUpdatedAt && plan.notes ? ' · ' : ''}
                               {plan.notes}
                             </p>
+                          )}
+                          {suggestedPlanAmount && suggestedPlanAmount > plan.amount && planIpc && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span className="text-[10px] font-numeric font-bold text-[#B85B14]">
+                                IPC +{planIpc.pctAccumulated}% → {formatMoney(suggestedPlanAmount, 'ARS')}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  openEditPlanForm({
+                                    ...plan,
+                                    amount: suggestedPlanAmount,
+                                    rateUpdatedAt: getTodayIso(),
+                                  });
+                                }}
+                                className="px-2 py-0.5 rounded-full border border-[#4A2E1B]/35 bg-[#FFF3CF] hover:bg-[#FCE79C] text-[10px] font-display font-bold text-[#4A2E1B] cursor-pointer"
+                              >
+                                Ajustar
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -834,12 +1155,420 @@ export function ConfiguracionSection({
           </section>
         </div>
 
-        {/* Right Column: Exchange Rates + Private Account & Security */}
+        {/* Right Column: Google Calendar + Payment Reminders + Exchange Rates + Private Account & Security */}
         <div
           className={`${
-            mobileTab === 'rates' || mobileTab === 'security' ? 'flex' : 'hidden lg:flex'
+            mobileTab === 'pagos' || mobileTab === 'rates' || mobileTab === 'security'
+              ? 'flex'
+              : 'hidden lg:flex'
           } lg:col-span-6 flex-col gap-3 min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1`}
         >
+          {/* Google Calendar Sync & 7-day Anticipation Card */}
+          <section
+            aria-labelledby="cfg-calendar-heading"
+            className={`${
+              mobileTab === 'pagos' ? 'flex' : 'hidden lg:flex'
+            } doodle-card p-3 sm:p-4 space-y-2.5 flex-col shrink-0`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <CalendarDays className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                <div className="min-w-0">
+                  <h2
+                    id="cfg-calendar-heading"
+                    className="font-display text-sm sm:text-base font-bold text-[#4A2E1B] truncate"
+                  >
+                    Google Calendar · Anticipación 7 días
+                  </h2>
+                  <p className="text-[10.5px] text-[#7B583E]">
+                    Clara revisa cumpleaños y eventos una semana antes y te pregunta si querés comprar algo.
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-display font-bold shrink-0 ${
+                  calendarOverview?.connectedInSession
+                    ? 'border-[#4A2E1B]/30 bg-[#E8F2DF] text-[#3C6E29]'
+                    : 'border-[#4A2E1B]/25 bg-[#FBF5E6] text-[#7B583E]'
+                }`}
+              >
+                {calendarOverview?.connectedInSession ? 'Conectado' : 'Sin conectar'}
+              </span>
+            </div>
+
+            {calendarError && (
+              <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-2.5 py-1.5 text-[11px] sm:text-xs font-bold">
+                {calendarError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {onConnectCalendar && (
+                <GoogleCalendarConnectButton
+                  loading={calendarLoading}
+                  label={
+                    calendarOverview?.connectedInSession
+                      ? 'Actualizar Google Calendar'
+                      : 'Conectar Google Calendar'
+                  }
+                  onClick={onConnectCalendar}
+                />
+              )}
+
+              {calendarOverview?.connectedInSession && onDisconnectCalendar && (
+                <button
+                  type="button"
+                  onClick={onDisconnectCalendar}
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FAD3CB] px-3 py-1.5 text-[11px] font-display font-bold cursor-pointer"
+                >
+                  Desconectar
+                </button>
+              )}
+            </div>
+
+            {calendarOverview?.syncedAt && (
+              <p className="text-[10.5px] text-[#7B583E]">
+                Última lectura: {new Date(calendarOverview.syncedAt).toLocaleString('es-AR')}
+              </p>
+            )}
+
+            {calendarOverview && calendarOverview.upcomingEvents.length > 0 ? (
+              <ul className="space-y-1.5">
+                {calendarOverview.upcomingEvents.slice(0, 6).map((ev) => (
+                  <li
+                    key={ev.id}
+                    className={`rounded-2xl border-2 px-2.5 py-2 flex items-start justify-between gap-2 ${
+                      ev.inAnticipationWindow
+                        ? 'border-[#4A2E1B]/35 bg-[#FFF3CF]'
+                        : 'border-[#4A2E1B]/15 bg-[#FBF5E6]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex items-start gap-2">
+                      {ev.kind === 'birthday' ? (
+                        <Cake className="w-4 h-4 text-[#B85B14] mt-0.5 shrink-0" />
+                      ) : (
+                        <CalendarDays className="w-4 h-4 text-[#3C6E29] mt-0.5 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
+                          {ev.title}
+                        </p>
+                        <p className="text-[10.5px] text-[#7B583E]">
+                          {ev.dateLabelEs}
+                          {ev.startTimeLabel ? ` · ${ev.startTimeLabel}` : ''} ·{' '}
+                          {ev.daysUntil === 0
+                            ? 'Hoy'
+                            : ev.daysUntil === 1
+                            ? 'Mañana'
+                            : `En ${ev.daysUntil} días`}
+                        </p>
+                      </div>
+                    </div>
+                    {ev.inAnticipationWindow && (
+                      <span className="rounded-full border border-[#4A2E1B]/30 bg-[#FFFDF7] px-2 py-0.5 text-[10px] font-bold text-[#B85B14] shrink-0">
+                        Aviso activo
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-xl border border-dashed border-[#4A2E1B]/25 bg-[#FBF5E6]/70 px-3 py-2 text-[11px] text-[#7B583E]">
+                {calendarOverview?.connectedInSession
+                  ? 'No tenés cumpleaños ni eventos próximos en los siguientes 35 días.'
+                  : 'Tocá Conectar Google Calendar para leer tus cumpleaños y próximos eventos.'}
+              </p>
+            )}
+          </section>
+
+          {/* Payment & Monotributo Reminders Card */}
+          <section
+            aria-labelledby="cfg-reminders-heading"
+            className={`${
+              mobileTab === 'pagos' ? 'flex' : 'hidden lg:flex'
+            } doodle-card p-3 sm:p-4 space-y-2.5 flex-col shrink-0`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <BellRing className="w-4 h-4 text-[#B85B14] shrink-0" />
+                <div className="min-w-0">
+                  <h2
+                    id="cfg-reminders-heading"
+                    className="font-display text-sm sm:text-base font-bold text-[#4A2E1B] truncate"
+                  >
+                    Recordatorios de pagos de Clara
+                  </h2>
+                  <p className="text-[10.5px] text-[#7B583E]">
+                    Clara te avisa con anticipación y controla si ya cargaste factura del Monotributo.
+                  </p>
+                </div>
+              </div>
+              {onCreatePaymentReminder && !remFormOpen && (
+                <button
+                  type="button"
+                  onClick={openNewReminderForm}
+                  className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Agregar pago
+                </button>
+              )}
+            </div>
+
+            {remFeedback && (
+              <div
+                className={`rounded-2xl border-2 border-[#4A2E1B] px-2.5 py-1.5 text-[11px] sm:text-xs font-bold ${
+                  remFeedback.ok ? 'bg-[#E8F2DF]' : 'bg-[#FAD3CB]'
+                }`}
+              >
+                {remFeedback.msg}
+              </div>
+            )}
+
+            {remFormOpen && (
+              <form
+                onSubmit={(e) => void handleReminderSubmit(e)}
+                className="rounded-2xl border-2 border-[#4A2E1B] bg-[#FBF5E6] p-2.5 space-y-2"
+              >
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-1.5">
+                  <div className="space-y-0.5">
+                    <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-name">
+                      Nombre del pago
+                    </label>
+                    <input
+                      id="rem-name"
+                      type="text"
+                      maxLength={80}
+                      required
+                      placeholder="Ej: Wi-Fi, Monotributo, Plata a papá"
+                      value={remName}
+                      onChange={(e) => setRemName(e.target.value)}
+                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 py-1 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-0.5">
+                    <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-cat">
+                      Categoría de gasto
+                    </label>
+                    <select
+                      id="rem-cat"
+                      value={remCategory}
+                      onChange={(e) => setRemCategory(e.target.value)}
+                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-xs font-semibold"
+                    >
+                      {EXPENSE_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <div className="space-y-0.5">
+                    <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-day">
+                      Día de venc.
+                    </label>
+                    <input
+                      id="rem-day"
+                      type="number"
+                      min={1}
+                      max={31}
+                      required
+                      value={remDueDay}
+                      onChange={(e) => setRemDueDay(e.target.value)}
+                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-xs font-numeric"
+                    />
+                  </div>
+                  <div className="space-y-0.5">
+                    <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-adv">
+                      Avisar antes
+                    </label>
+                    <input
+                      id="rem-adv"
+                      type="number"
+                      min={1}
+                      max={20}
+                      required
+                      value={remAdvanceDays}
+                      onChange={(e) => setRemAdvanceDays(e.target.value)}
+                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-xs font-numeric"
+                    />
+                  </div>
+                  <div className="space-y-0.5">
+                    <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-amt">
+                      Monto est.
+                    </label>
+                    <input
+                      id="rem-amt"
+                      type="number"
+                      min={0}
+                      step="any"
+                      inputMode="decimal"
+                      placeholder="Opcional"
+                      value={remExpectedAmount}
+                      onChange={(e) => setRemExpectedAmount(e.target.value)}
+                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-xs font-numeric"
+                    />
+                  </div>
+                  <div className="space-y-0.5">
+                    <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-cur">
+                      Moneda
+                    </label>
+                    <select
+                      id="rem-cur"
+                      value={remCurrency}
+                      onChange={(e) => setRemCurrency(e.target.value as CurrencyCode)}
+                      className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-xs font-bold"
+                    >
+                      <option value="ARS">ARS</option>
+                      <option value="USD">USD</option>
+                      <option value="EUR">EUR</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={remRequiresInvoiceCheck}
+                    onChange={(e) => setRemRequiresInvoiceCheck(e.target.checked)}
+                    className="w-4 h-4 accent-[#F58E3C] shrink-0"
+                  />
+                  <span>Chequear si ya cargué factura este mes (ideal para Monotributo)</span>
+                </label>
+
+                <div className="space-y-0.5">
+                  <label className="block text-[10.5px] font-bold text-[#7B583E]" htmlFor="rem-notes">
+                    Nota (opcional)
+                  </label>
+                  <input
+                    id="rem-notes"
+                    type="text"
+                    maxLength={200}
+                    placeholder="Ej: Pago a fin de mes o por débito"
+                    value={remNotes}
+                    onChange={(e) => setRemNotes(e.target.value)}
+                    className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 py-1 text-xs"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRemFormOpen(false);
+                      setEditingRemId(null);
+                      setEditingRemIsDefault(false);
+                    }}
+                    className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1 text-[11px] font-display font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1 text-[11px] font-display font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {editingRemId ? 'Guardar cambios' : 'Guardar aviso'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <ul className="space-y-1.5">
+              {displayedReminders.map((rem) => (
+                <li
+                  key={rem.id}
+                  className={`rounded-2xl border-2 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 ${
+                    rem.enabled
+                      ? 'border-[#4A2E1B]/20 bg-[#FBF5E6]'
+                      : 'border-[#4A2E1B]/12 bg-[#FFFDF7] opacity-65'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
+                        {rem.name}
+                      </p>
+                      <span className="text-[10px] font-bold text-[#7B583E]">
+                        Día {rem.dueDay} · avisa {rem.advanceDays}d antes
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-[#7B583E] truncate">
+                      {rem.expectedAmount > 0
+                        ? `Ref. ${formatMoney(rem.expectedAmount, rem.currency)} · `
+                        : ''}
+                      {rem.requiresInvoiceCheck
+                        ? 'Chequea facturas emitidas del mes'
+                        : rem.notes || rem.category}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {confirmDeleteRemId === rem.id && !rem.isDefault && onRemovePaymentReminder ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            await onRemovePaymentReminder(rem.id);
+                            setConfirmDeleteRemId(null);
+                          }}
+                          className="doodle-pill-btn bg-[#FAD3CB] px-2 py-0.5 text-[10.5px] font-bold cursor-pointer"
+                        >
+                          Borrar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteRemId(null)}
+                          className="doodle-pill-btn bg-[#FFFDF7] px-2 py-0.5 text-[10.5px] font-bold cursor-pointer"
+                        >
+                          No
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleToggleReminderEnabled(rem)}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-display font-bold cursor-pointer ${
+                            rem.enabled
+                              ? 'border-[#4A2E1B]/30 bg-[#E8F2DF] text-[#3C6E29]'
+                              : 'border-[#4A2E1B]/25 bg-[#FFFDF7] text-[#7B583E]'
+                          }`}
+                        >
+                          {rem.enabled ? 'Activo' : 'Pausado'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Editar ${rem.name}`}
+                          onClick={() => openEditReminderForm(rem)}
+                          className="w-8 h-8 rounded-full border border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                        </button>
+                        {!rem.isDefault && onRemovePaymentReminder && (
+                          <button
+                            type="button"
+                            aria-label={`Eliminar ${rem.name}`}
+                            onClick={() => setConfirmDeleteRemId(rem.id)}
+                            className="w-8 h-8 rounded-full border border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-[#B43C2E]" />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           {/* Exchange Rates Card */}
           <div
             className={`${

@@ -239,6 +239,49 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPaymentReminder(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'category',
+          'dueDay',
+          'advanceDays',
+          'requiresInvoiceCheck',
+          'expectedAmount',
+          'currency',
+          'enabled',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'category',
+          'dueDay',
+          'advanceDays',
+          'requiresInvoiceCheck',
+          'expectedAmount',
+          'currency',
+          'enabled',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.dueDay is number && data.dueDay >= 1 && data.dueDay <= 31
+        && data.advanceDays is number && data.advanceDays >= 1 && data.advanceDays <= 20
+        && data.requiresInvoiceCheck is bool
+        && data.expectedAmount is number && data.expectedAmount >= 0 && data.expectedAmount <= 999999999999
+        && isValidCurrency(data.currency)
+        && data.enabled is bool
+        && data.notes is string && data.notes.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isAuthorizedOwner(userId);
       allow list: if false;
@@ -478,6 +521,43 @@ service cloud.firestore {
           && ownerExists(userId);
         allow delete: if isValidId(userId)
           && isValidId(invoiceId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /paymentReminders/{reminderId} {
+        allow get: if isValidId(userId) && isValidId(reminderId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(reminderId)
+          && isAuthorizedOwner(userId)
+          && isValidPaymentReminder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(reminderId)
+          && isAuthorizedOwner(userId)
+          && isValidPaymentReminder(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'category',
+            'dueDay',
+            'advanceDays',
+            'requiresInvoiceCheck',
+            'expectedAmount',
+            'currency',
+            'enabled',
+            'notes',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(reminderId)
           && isAuthorizedOwner(userId)
           && existing().ownerId == request.auth.uid
           && ownerExists(userId);

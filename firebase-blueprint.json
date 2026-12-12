@@ -214,6 +214,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PaymentReminder": {
+      "title": "PaymentReminder",
+      "description": "Recurring monthly payment reminder tracked by Clara (Monotributo, Wi-Fi, Papá, etc.)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "dueDay": { "type": "number" },
+        "advanceDays": { "type": "number" },
+        "requiresInvoiceCheck": { "type": "boolean" },
+        "expectedAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "enabled": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "category",
+        "dueDay",
+        "advanceDays",
+        "requiresInvoiceCheck",
+        "expectedAmount",
+        "currency",
+        "enabled",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -256,6 +289,10 @@
     "/users/{userId}/invoices/{invoiceId}": {
       "schema": { "$ref": "#/entities/Invoice" },
       "description": "Owner monthly invoices organized by year, month, and studio/client"
+    },
+    "/users/{userId}/paymentReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/PaymentReminder" },
+      "description": "Owner recurring monthly payment reminders monitored by Clara"
     }
   }
 }

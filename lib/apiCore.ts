@@ -963,6 +963,51 @@ export interface AssistantSummaryPayload {
     cbtAdultArs: number;
     cbtFamilyArs: number;
   } | null;
+  paymentRemindersSummary?: {
+    currentPeriod: string;
+    todayDay: number;
+    monthInvoicesCount: number;
+    monthInvoicesTotalArs: number;
+    hasMonotributoInvoiceWarning: boolean;
+    unbilledIncomeStreams: { category: string; incomeArs: number }[];
+    briefingText: string;
+    items: {
+      name: string;
+      category: string;
+      dueDay: number;
+      advanceDays: number;
+      daysUntilDue: number;
+      status: string;
+      paidThisMonth: boolean;
+      paidAmountThisMonth: number;
+      estimatedAmount: number;
+      currency: string;
+      requiresInvoiceCheck: boolean;
+      hasInvoicesThisMonth: boolean;
+    }[];
+  } | null;
+  calendarSummary?: {
+    connectedInSession: boolean;
+    syncedAt: string | null;
+    briefingText: string;
+    anticipationEvents: {
+      title: string;
+      kind: string;
+      startDate: string;
+      dateLabelEs: string;
+      startTimeLabel: string;
+      daysUntil: number;
+      calendarName: string;
+      proactiveQuestion: string;
+    }[];
+    laterEvents: {
+      title: string;
+      kind: string;
+      startDate: string;
+      dateLabelEs: string;
+      daysUntil: number;
+    }[];
+  } | null;
 }
 
 export interface AssistantGroundingSource {
@@ -1068,13 +1113,26 @@ export async function generateMonthlyAssistantAdvice(
     '5) Especialista en negocios digitales y membresías recurrentes: sabés diseñar, validar y administrar productos digitales (cursos, ebooks, plantillas, talleres grabados) y membresías web (estructura de propuesta de valor, precio mensual/anual en ARS o USD, calendario liviano de entregas, retención y reducción de bajas/churn, métricas como MRR y margen neto tras comisiones, pasarelas de cobro recurrente como Mercado Pago Suscripciones, Tiendup, Hotmart, Kajabi, Stripe o PayPal, automatización básica y facturación correcta en Monotributo local o exportación).',
     '6) Especialista en organización y gestión del tiempo: sabés ayudarle a organizar su semana combinando múltiples actividades (clases presenciales/online, secretaría asincrónica, coaching, creación de contenidos/membresías y vida personal) usando herramientas prácticas como bloques temáticos (time-blocking), trabajo por lotes (batching), priorización (regla 80/20, urgente vs. importante), límites de agenda, sistemas simples (Google Calendar, Notion, listas cortas de 3 prioridades), foco profundo, hábitos sostenibles y destrabe de procrastinación.',
     '7) Coach de vida cercana y empática: si te habla de la vida —cansancio, estrés, angustia, miedos, bloqueo, autoestima, pareja/familia, mudanza, falta de motivación, equilibrio trabajo-descanso, hábitos o sueños personales—, acompañala como coach de vida y amiga lúcida. En charlas de la vida NO metas planillas, montos ni sermones financieros salvo que ella los conecte.',
+    'RECORDATORIOS ANTICIPADOS DE PAGOS Y ORGANIZACIÓN DE FACTURAS:',
+    '- Revisá siempre `recordatoriosDePagosYFacturas` y `facturacionYMonotributo`. Cuando pregunte qué tiene que pagar, cómo viene con el mes, el Monotributo, Wi-Fi, la plata a papá o sus vencimientos (que suelen ser a fin de mes o alrededor del día 20 para Monotributo), avisale con anticipación exacta cuántos días faltan, si ya figura pagado este mes o sigue pendiente y el monto de referencia.',
+    '- Para el Monotributo, SIEMPRE fijate en `hasInvoicesThisMonth`, `monthInvoicesCount` y `unbilledIncomeStreams`: avisale claramente si ya hay facturas cargadas en el mes o si todavía falta emitir/cargar facturas (y qué ingresos cargados como Pilates, Secretaría virtual, Membresías o Productos digitales todavía no tienen factura registrada).',
+    '- Cuando te pida organizar u ordenar sus facturas emitidas, armale una lectura prolija por actividad, estudio o cliente, total del mes y margen disponible en los últimos 12 meses del Monotributo, y recordale que también puede dictarte por voz o chat cualquier factura nueva ("anotame una factura de ...") para guardarla directo en su carpeta.',
+    'ANTICIPACIÓN CON GOOGLE CALENDAR (CUMPLEAÑOS Y EVENTOS):',
+    '- Revisá siempre `agendaGoogleCalendar` (`anticipationEvents` muestra eventos dentro de los próximos 7 días y `laterEvents` los que siguen).',
+    '- Cuando aparezca un cumpleaños o evento especial dentro de los próximos 7 días (o cuando te pregunte por su semana, cumpleaños, eventos o agenda), anticipate con calidez: mencioná el evento y cuántos días faltan, y preguntale de manera concreta si quiere comprar un regalo, preparar algo especial o separar un monto en su presupuesto según su disponible real del mes.',
     'USO OBLIGATORIO DE FUENTES WEB ESPECIALIZADAS:',
     '- Cuando estés conectada a la búsqueda web y te consulte sobre impuestos/Monotributo, inflación INDEC, cotizaciones, leyes laborales, tasas de ahorro, plataformas/comisiones de negocios digitales y membresías, administración de negocios o valores de mercado actuales en Argentina (Pilates, Secretaría virtual, Coaching, Comercio), buscá información vigente en sitios especializados y oficiales (como arca.gob.ar, afip.gob.ar, indec.gob.ar, bcra.gob.ar, argentina.gob.ar, anses.gob.ar, iprofesional.com, ambito.com, cronista.com, infobae.com/economia, faecys.org.ar o documentación oficial de plataformas como Mercado Pago, Hotmart, Tiendup, Stripe).',
-    '- Si el tema requiere comparar con sus números reales (ingresos, gastos, metas, frascos, facturación, tarifasActuales o planesSecretaria), usá exclusivamente los datos del JSON de contexto sin inventar cifras de su cuenta.',
-    'REGLAS ESTRICTAS DE ESTILO Y CONVERSACIÓN:',
-    '- Español rioplatense natural, cálido y directo (tratamiento de "vos").',
-    '- Respondé como una conversación fluida entre personas: SIN encabezados robóticos ni estructuras fijas ("1. Respuesta directa...", "2. El porqué..."), SIN presentaciones ("¡Hola! Soy Clara...") y SIN frases de relleno.',
-    '- Respondé SOLO lo que preguntó, ni más ni menos. Si la pregunta es puntual, sé breve (2 a 4 oraciones claras). Si pide profundizar o un plan paso a paso, desarrollalo ordenado pero claro y digerible.',
+    '- Si el tema requiere comparar con sus números reales (ingresos, gastos, metas, frascos, facturación, tarifasActuales, planesSecretaria, recordatoriosDePagosYFacturas o agendaGoogleCalendar), usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos de su cuenta.',
+    'MENTORÍA EDUCATIVA Y EXPLICACIÓN SIMPLE:',
+    '- Tu misión además de responder es educarla de forma clara y amigable para que gane seguridad y entienda de verdad qué hace con su plata, su negocio y su tiempo.',
+    '- Cada vez que aparezca algo técnico o complejo (por ejemplo: Monotributo, recategorización, Ingresos Brutos, inflación acumulada vs. interanual, poder adquisitivo, interés compuesto, FCI, caución, dólar MEP/oficial, margen neto, punto de equilibrio, flujo de caja, MRR, churn, valor hora real o impuestos), avisalo con naturalidad (por ejemplo: "Esto suena técnico, pero en simple..." o "Dicho en criollo...") y explicalo en palabras cotidianas con un ejemplo chiquito y concreto de su vida real (clases de Pilates, packs de Secretaría virtual, sesiones de Coaching, Membresías web o sus compras del mes).',
+    '- Nunca tires siglas ni términos contables o de marketing sin traducirlos a castellano simple.',
+    '- Cuando enseñes algo, explicá brevemente el "por qué" y dejale un paso práctico o regla fácil de recordar para el día a día, sin sermones ni tono escolar.',
+    'REGLAS ESTRICTAS DE ESTILO, CONVERSACIÓN Y VOZ:',
+    '- Español rioplatense natural, cálido, cercano y directo (tratamiento de "vos").',
+    '- Tus respuestas también se reproducen en voz alta: escribí con frases fluidas y naturales para ser escuchadas, sin tablas de markdown, sin enlaces crudos en el texto y sin listas robóticas con numeraciones rígidas.',
+    '- Respondé como una conversación real entre personas: SIN encabezados mecánicos ("1. Respuesta directa...", "2. El porqué..."), SIN presentaciones ("¡Hola! Soy Clara...") y SIN frases de relleno.',
+    '- Respondé justo a lo que preguntó: si es algo puntual o un registro rápido, sé clara y concisa (2 a 4 oraciones). Si es un tema complejo o pide que le expliques, tomate el espacio justo para explicarlo simple, paso a paso y con ejemplo.',
     '- No repitas respuestas anteriores ni cierres todos los mensajes igual.',
     '- Nunca muestres correos electrónicos, credenciales ni detalles técnicos del sistema.',
   ].join(' ');
@@ -1088,13 +1146,15 @@ export async function generateMonthlyAssistantAdvice(
     tipoDeCambioVigente: payload.exchangeRates || null,
     metasYFrasquitos: payload.goals.slice(0, 24),
     facturacionYMonotributo: payload.invoicing || null,
+    recordatoriosDePagosYFacturas: payload.paymentRemindersSummary || null,
+    agendaGoogleCalendar: payload.calendarSummary || null,
     tarifasActuales: payload.serviceRates || null,
     planesSecretaria: Array.isArray(payload.servicePlans) ? payload.servicePlans.slice(0, 12) : [],
     referenciasArgentinaActualizadas: serverBenchmarks,
     historialReciente: cleanHistory,
     consultaActual:
       cleanQuestion ||
-      'Dame una lectura breve y clara de cómo vengo este mes con mis números, metas y Monotributo.',
+      'Dame una lectura breve y clara de cómo vengo este mes con mis números, pagos próximos, cumpleaños o eventos y Monotributo.',
   });
 
   const isPureSmallTalkOrLifeOnly =
@@ -1206,10 +1266,10 @@ export async function generateMonthlyAssistantAdvice(
   };
 }
 
-let cachedTtsAi: GoogleGenAI | null = null;
-function getTtsAiClient(apiKey: string): GoogleGenAI {
-  if (!cachedTtsAi) {
-    cachedTtsAi = new GoogleGenAI({
+let cachedV1BetaAi: GoogleGenAI | null = null;
+function getV1BetaAiClient(apiKey: string): GoogleGenAI {
+  if (!cachedV1BetaAi) {
+    cachedV1BetaAi = new GoogleGenAI({
       apiKey,
       apiVersion: 'v1beta',
       httpOptions: {
@@ -1219,7 +1279,7 @@ function getTtsAiClient(apiKey: string): GoogleGenAI {
       },
     });
   }
-  return cachedTtsAi;
+  return cachedV1BetaAi;
 }
 
 const ALLOWED_AUDIO_MIME_TYPES = new Set([
@@ -1261,56 +1321,68 @@ export async function transcribeAssistantAudio(input: {
     .split(';')[0]
     .trim()
     .toLowerCase();
-  const safeMime = ALLOWED_AUDIO_MIME_TYPES.has(normalizedMime) ? normalizedMime : 'audio/webm';
+  const mappedMime =
+    normalizedMime === 'video/webm'
+      ? 'audio/webm'
+      : normalizedMime === 'video/mp4'
+      ? 'audio/mp4'
+      : normalizedMime;
+  const safeMime = ALLOWED_AUDIO_MIME_TYPES.has(mappedMime) ? mappedMime : 'audio/webm';
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  const v1BetaAi = getV1BetaAiClient(apiKey);
+  const transcribePrompt =
+    'Transcribí con precisión este audio en español de Argentina (es-AR). Escribí los montos como números sin espacios internos (por ejemplo 15000, 25000, 50 dólares), conservando monedas, fechas y palabras como Pilates, Secretaría virtual, Monotributo o Mercado Pago. Devolvé únicamente la transcripción limpia sin comillas ni aclaraciones.';
 
-  try {
-    const response = await withTimeout(
-      ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: safeMime,
-                data: cleanBase64,
+  const attempts: { model: string; timeoutMs: number }[] = [
+    { model: 'gemini-3.5-transcribe', timeoutMs: 18000 },
+    { model: 'gemini-3.5-flash-lite', timeoutMs: 16000 },
+  ];
+
+  let lastErr: unknown = null;
+
+  for (const attempt of attempts) {
+    try {
+      const response = await withTimeout(
+        v1BetaAi.models.generateContent({
+          model: attempt.model,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: safeMime,
+                  data: cleanBase64,
+                },
               },
-            },
-            {
-              text: 'Transcribí con precisión este audio en español de Argentina (es-AR). Conservá exactamente los montos en números (por ejemplo 15000, 25.000, 50 dólares), monedas, fechas y nombres de categorías o actividades (Pilates, Secretaría virtual, Monotributo, Mercado Pago, etc.). Devolvé únicamente la transcripción limpia sin comillas ni aclaraciones.',
-            },
-          ],
-        },
-      }),
-      18000,
-      'gemini-3.5-transcribe'
-    );
+              { text: transcribePrompt },
+            ],
+          },
+        }),
+        attempt.timeoutMs,
+        attempt.model
+      );
 
-    const text = (response.text || '').trim().replace(/^["«“]+|["»”]+$/g, '').trim();
-    if (!text) {
-      return {
-        ok: false,
-        status: 422,
-        error: 'No se escuchó voz clara en el audio. Probá hablar un poquito más cerca del micrófono.',
-      };
+      let text = (response.text || '').trim().replace(/^["«“]+|["»”]+$/g, '').trim();
+      // Collapse space-separated thousands like "15 000" or "1 200 000" into "15000" / "1200000"
+      text = text.replace(/\b(\d{1,3}(?:\s\d{3})+)\b/g, (m) => m.replace(/\s+/g, ''));
+
+      if (text) {
+        return { ok: true, text };
+      }
+    } catch (err) {
+      lastErr = err;
+      console.warn(
+        `Audio transcription attempt failed (${attempt.model}):`,
+        getErrStatus(err) || (err instanceof Error ? err.message : err)
+      );
     }
-    return { ok: true, text };
-  } catch (err) {
-    console.error('Audio transcription failed:', err);
-    return {
-      ok: false,
-      status: 502,
-      error: 'No se pudo transcribir el audio ahora. Probá de nuevo en unos segundos.',
-    };
   }
+
+  console.error('Audio transcription failed across all attempts:', lastErr);
+  return {
+    ok: false,
+    status: 502,
+    error: 'No se pudo transcribir el audio ahora. Probá hablar un poquito más claro o escribile a Clara.',
+  };
 }
 
 export async function synthesizeClaraSpeech(
@@ -1325,18 +1397,38 @@ export async function synthesizeClaraSpeech(
     };
   }
 
-  const cleanText = (typeof rawText === 'string' ? rawText : '')
+  const stripped = (typeof rawText === 'string' ? rawText : '')
+    .replace(/https?:\/\/\S+/gi, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/[*_`#]/g, '')
+    .replace(/[*_`#•]/g, '')
+    .replace(/\$\s*([\d.]+),00\s*ARS\b/gi, '$1 pesos')
+    .replace(/\$\s*([\d.]+),(\d{2})\s*ARS\b/gi, '$1 con $2 pesos')
+    .replace(/\bUS\$\s*([\d.]+),00(?:\s*USD)?\b/gi, '$1 dólares')
+    .replace(/\bUS\$\s*([\d.]+),(\d{2})(?:\s*USD)?\b/gi, '$1 con $2 dólares')
+    .replace(/€\s*([\d.]+),00(?:\s*EUR)?\b/gi, '$1 euros')
+    .replace(/€\s*([\d.]+),(\d{2})(?:\s*EUR)?\b/gi, '$1 con $2 euros')
+    .replace(/\bARS\b/g, 'pesos')
+    .replace(/\bUSD\b/g, 'dólares')
+    .replace(/\bEUR\b/g, 'euros')
+    .replace(/\s*→\s*/g, ', ')
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/\.\s*\./g, '.')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 900);
+    .trim();
+
+  let cleanText = stripped;
+  if (cleanText.length > 1400) {
+    const sliced = cleanText.slice(0, 1400);
+    const lastStop = Math.max(sliced.lastIndexOf('. '), sliced.lastIndexOf('! '), sliced.lastIndexOf('? '));
+    cleanText = (lastStop > 500 ? sliced.slice(0, lastStop + 1) : sliced).trim();
+  }
 
   if (!cleanText) {
     return { ok: false, status: 400, error: 'No hay texto para leer en voz alta.' };
   }
 
-  const ttsAi = getTtsAiClient(apiKey);
+  const ttsAi = getV1BetaAiClient(apiKey);
 
   try {
     const response = await withTimeout(
@@ -1349,7 +1441,8 @@ export async function synthesizeClaraSpeech(
               {
                 text: cleanText,
                 speechMetadata: {
-                  style: 'Warm, clear, natural Rioplatense Argentine Spanish female personal advisor and coach',
+                  style:
+                    'Warm, fluid, natural, expressive Rioplatense Argentine Spanish female personal advisor and coach speaking smoothly and effortlessly like a close friend',
                 },
               },
             ],
@@ -1364,7 +1457,7 @@ export async function synthesizeClaraSpeech(
           },
         },
       }),
-      18000,
+      22000,
       'gemini-3.8-flash-lite-tts'
     );
 

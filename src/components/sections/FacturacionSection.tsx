@@ -31,6 +31,7 @@ import {
   listStoredInvoiceFileIds,
   saveInvoiceFileBlob,
 } from '../../lib/invoiceFileStore.ts';
+import { MONOTRIBUTO_SCALES } from '../../lib/claraAdvisor.ts';
 import {
   CURRENCIES,
   getTransactionIconSrc,
@@ -38,6 +39,7 @@ import {
   ILLUSTRATIONS,
   INVOICE_ACTIVITIES,
   INVOICE_VOUCHER_TYPES,
+  type ArgentinaBenchmarksData,
   type CurrencyCode,
   type ExchangeRatesData,
   type Invoice,
@@ -45,13 +47,15 @@ import {
   type PilatesWorkMode,
   type TransactionType,
 } from '../../types.ts';
-import { ConfirmModal, EmptyStateCard, IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
+import { ConfirmModal, EmptyStateCard, IllustrationImg, PhotoIllustrationImg, SlimProgressBar } from '../DoodleChrome.tsx';
 
 interface FacturacionSectionProps {
   invoices: Invoice[];
   selectedPeriod: string;
   defaultCurrency: CurrencyCode;
   ratesData: ExchangeRatesData | null;
+  benchmarksData?: ArgentinaBenchmarksData | null;
+  unbilledIncomeStreams?: { category: string; incomeArs: number }[];
   busy: boolean;
   onCreateInvoice: (input: InvoiceInput, alsoAddIncome: boolean) => Promise<void>;
   onUpdateInvoice: (id: string, existing: Invoice, input: InvoiceInput) => Promise<void>;
@@ -119,6 +123,8 @@ export function FacturacionSection({
   selectedPeriod,
   defaultCurrency,
   ratesData,
+  benchmarksData = null,
+  unbilledIncomeStreams = [],
   busy,
   onCreateInvoice,
   onUpdateInvoice,
@@ -309,6 +315,9 @@ export function FacturacionSection({
     return Array.from(set).slice(0, 6);
   }, [invoices]);
 
+  const catAScale = benchmarksData?.monotributo?.scales?.A || MONOTRIBUTO_SCALES.A;
+  const catBScale = benchmarksData?.monotributo?.scales?.B || MONOTRIBUTO_SCALES.B;
+
   // Monotributo 12-month & current month totals in ARS
   const monotributoStats = useMemo(() => {
     const last12 = new Set(getLast12Periods(activePeriod));
@@ -320,8 +329,13 @@ export function FacturacionSection({
     const monthArs = sumMoney(monthInvoices.map(toArs));
     const last12Ars = sumMoney(invoices.filter((i) => last12.has(i.period)).map(toArs));
     const yearArs = sumMoney(invoices.filter((i) => i.year === activeYear).map(toArs));
-    return { monthArs, last12Ars, yearArs };
-  }, [invoices, monthInvoices, activePeriod, activeYear, ratesData]);
+    const capUsedPct =
+      catAScale.annualCapArs > 0
+        ? Math.round((last12Ars / catAScale.annualCapArs) * 1000) / 10
+        : 0;
+    const capRemainingArs = Math.max(0, roundMoney(catAScale.annualCapArs - last12Ars));
+    return { monthArs, last12Ars, yearArs, capUsedPct, capRemainingArs };
+  }, [invoices, monthInvoices, activePeriod, activeYear, ratesData, catAScale.annualCapArs]);
 
   const openCreateModal = () => {
     setEditingInvoice(null);
@@ -339,6 +353,79 @@ export function FacturacionSection({
     setAlsoAddIncome(true);
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const openCreateModalForStream = (stream: { category: string; incomeArs: number }) => {
+    setEditingInvoice(null);
+    const matchedAct = (INVOICE_ACTIVITIES as readonly string[]).includes(stream.category)
+      ? stream.category
+      : 'Otros ingresos';
+    setActivity(matchedAct);
+    setPilatesMode(matchedAct === 'Profesora de Pilates' ? 'studio' : 'none');
+    setStudioOrClient('');
+    setVoucherType(defaultCurrency === 'ARS' ? 'Factura C' : 'Factura E');
+    setInvoiceNumber('');
+    setAmountStr(stream.incomeArs > 0 ? String(roundMoney(stream.incomeArs)) : '');
+    setCurrency('ARS');
+    const today = getTodayDateStr();
+    setDate(today.startsWith(selectedPeriod) ? today : `${selectedPeriod}-28`);
+    setDescription(`Facturación ${matchedAct} (${getMonthLabelEs(selectedPeriod)})`);
+    setSelectedFile(null);
+    // Income is already logged in Movimientos, default checkbox off to prevent double counting
+    setAlsoAddIncome(false);
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const handleExportCsv = () => {
+    const rowsToExport = filteredInvoices.length > 0 ? filteredInvoices : monthInvoices;
+    if (rowsToExport.length === 0) return;
+    const escapeCsv = (val: string | number) => {
+      const s = String(val ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Fecha',
+      'Período',
+      'Actividad',
+      'Modalidad Pilates',
+      'Estudio / Cliente',
+      'Comprobante',
+      'Número',
+      'Importe',
+      'Moneda',
+      'Concepto',
+    ];
+    const lines = [
+      headers.map(escapeCsv).join(','),
+      ...rowsToExport.map((inv) =>
+        [
+          inv.date,
+          inv.period,
+          inv.activity,
+          inv.activity === 'Profesora de Pilates' ? inv.pilatesMode : '',
+          inv.studioOrClient,
+          inv.voucherType,
+          inv.invoiceNumber,
+          inv.amount,
+          inv.currency,
+          inv.description,
+        ]
+          .map(escapeCsv)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `facturas-${activePeriod}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const openEditModal = (inv: Invoice) => {
@@ -488,7 +575,18 @@ export function FacturacionSection({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
+          {monthInvoices.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              title={`Descargar detalle de ${getMonthNameShort(activePeriod)} en CSV`}
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#E8F2DF] px-2.5 py-1.5 flex items-center gap-1 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#3C6E29]" />
+              <span className="hidden sm:inline">CSV</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
@@ -515,23 +613,51 @@ export function FacturacionSection({
 
       {/* Monotributo & Monthly Totals Bar */}
       <div className="shrink-0 grid grid-cols-2 min-[420px]:grid-cols-3 gap-1.5 sm:gap-2">
-        <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0">
+        <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0 flex flex-col justify-between">
           <p className="text-[9.5px] sm:text-[11px] text-[#7B583E] truncate">
-            {getMonthNameShort(activePeriod)} {activeYear}
+            {getMonthNameShort(activePeriod)} {activeYear} · {monthInvoices.length} comp.
           </p>
           <p className="font-numeric font-bold text-[11px] sm:text-base text-[#4A2E1B] truncate">
             {formatMoney(monotributoStats.monthArs, 'ARS')}
           </p>
         </div>
-        <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0">
-          <p className="text-[9.5px] sm:text-[11px] text-[#7B583E] truncate">
-            12m Cat. A
-          </p>
-          <p className="font-numeric font-bold text-[11px] sm:text-base text-[#3C6E29] truncate">
+        <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0 space-y-0.5">
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[9.5px] sm:text-[11px] text-[#7B583E] truncate">
+              12m Cat. A ({monotributoStats.capUsedPct}%)
+            </p>
+            <span className="hidden sm:inline text-[10px] font-numeric font-semibold text-[#7B583E] shrink-0">
+              Cuota {formatMoney(catAScale.totalServicesArs, 'ARS')}
+            </span>
+          </div>
+          <p
+            className={`font-numeric font-bold text-[11px] sm:text-sm truncate ${
+              monotributoStats.capUsedPct >= 92
+                ? 'text-[#C5422D]'
+                : monotributoStats.capUsedPct >= 75
+                ? 'text-[#B85B14]'
+                : 'text-[#3C6E29]'
+            }`}
+          >
             {formatMoney(monotributoStats.last12Ars, 'ARS')}
           </p>
+          <SlimProgressBar
+            percent={monotributoStats.capUsedPct}
+            fillClass={
+              monotributoStats.capUsedPct >= 92
+                ? 'bg-[#FAD3CB]'
+                : monotributoStats.capUsedPct >= 75
+                ? 'bg-[#F58E3C]'
+                : 'bg-[#A5C48D]'
+            }
+          />
+          <p className="hidden sm:block text-[9.5px] font-numeric text-[#7B583E] truncate">
+            {monotributoStats.capRemainingArs > 0
+              ? `Margen Cat. A: ${formatMoney(monotributoStats.capRemainingArs, 'ARS')}`
+              : `Supera Cat. A (tope Cat. B ${formatMoney(catBScale.annualCapArs, 'ARS')})`}
+          </p>
         </div>
-        <div className="col-span-2 min-[420px]:col-span-1 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0">
+        <div className="col-span-2 min-[420px]:col-span-1 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFFDF7] px-2 sm:px-3 py-1 sm:py-1.5 min-w-0 flex flex-col justify-between">
           <p className="text-[9.5px] sm:text-[11px] text-[#7B583E] truncate">
             Año {activeYear}
           </p>
@@ -540,6 +666,27 @@ export function FacturacionSection({
           </p>
         </div>
       </div>
+
+      {/* Unbilled Income Streams Prompt for Selected Period */}
+      {unbilledIncomeStreams.length > 0 && activePeriod === selectedPeriod && (
+        <div className="shrink-0 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFF3CF] px-2.5 py-1.5 sm:px-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] sm:text-xs font-semibold text-[#4A2E1B] min-w-0">
+            Ingresos cobrados en <strong>{getMonthNameShort(activePeriod)}</strong> sin factura cargada:
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {unbilledIncomeStreams.slice(0, 3).map((stream) => (
+              <button
+                key={stream.category}
+                type="button"
+                onClick={() => openCreateModalForStream(stream)}
+                className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[10.5px] sm:text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+              >
+                + Facturar {stream.category} ({formatMoney(stream.incomeArs, 'ARS')})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Mobile/Tablet Segmented Switcher: Carpetas vs Facturas */}
       <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">

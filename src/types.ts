@@ -149,6 +149,22 @@ export interface ServicePlanRate {
   updatedAt?: unknown;
 }
 
+export interface PaymentReminder {
+  id: string;
+  ownerId: string;
+  name: string;
+  category: string;
+  dueDay: number; // 1..31
+  advanceDays: number; // 1..20
+  requiresInvoiceCheck: boolean;
+  expectedAmount: number; // 0 = auto-estimate from last payment
+  currency: CurrencyCode;
+  enabled: boolean;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface UserSecurity {
   ownerId: string;
   pinEnabled: boolean;

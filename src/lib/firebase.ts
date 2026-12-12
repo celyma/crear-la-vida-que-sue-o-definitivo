@@ -11,6 +11,12 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 export const AUTHORIZED_EMAIL = 'celymadu@gmail.com';
 
+export const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.readonly'] as const;
+
+const firestoreDatabaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-ccdc4c6d-1bda-4c31-b579-5752c390921a';
+
 const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(
   app,
@@ -19,13 +25,45 @@ export const db = initializeFirestore(
       tabManager: persistentMultipleTabManager(),
     }),
   },
-  firebaseConfig.firestoreDatabaseId
+  firestoreDatabaseId
 );
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+for (const scope of CALENDAR_SCOPES) {
+  googleProvider.addScope(scope);
+}
 googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
+
+// Strictly in-memory OAuth access token (never persisted to localStorage/sessionStorage)
+let inMemoryGoogleAccessToken: string | null = null;
+let inMemoryGoogleAccessTokenExpiresAt = 0;
+
+export function setInMemoryGoogleAccessToken(token: string | null, expiresInSeconds = 3300): void {
+  if (!token) {
+    inMemoryGoogleAccessToken = null;
+    inMemoryGoogleAccessTokenExpiresAt = 0;
+    return;
+  }
+  inMemoryGoogleAccessToken = token;
+  inMemoryGoogleAccessTokenExpiresAt = Date.now() + expiresInSeconds * 1000;
+}
+
+export function getInMemoryGoogleAccessToken(): string | null {
+  if (!inMemoryGoogleAccessToken) return null;
+  if (inMemoryGoogleAccessTokenExpiresAt > 0 && Date.now() >= inMemoryGoogleAccessTokenExpiresAt) {
+    inMemoryGoogleAccessToken = null;
+    inMemoryGoogleAccessTokenExpiresAt = 0;
+    return null;
+  }
+  return inMemoryGoogleAccessToken;
+}
+
+export function clearInMemoryGoogleAccessToken(): void {
+  inMemoryGoogleAccessToken = null;
+  inMemoryGoogleAccessTokenExpiresAt = 0;
+}
 
 export enum OperationType {
   CREATE = 'create',

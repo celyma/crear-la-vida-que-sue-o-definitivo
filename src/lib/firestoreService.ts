@@ -22,6 +22,7 @@ import type {
   GoalIllustrationKey,
   Invoice,
   InvoiceVoucherType,
+  PaymentReminder,
   PilatesWorkMode,
   ServicePlanRate,
   ServicePlanType,
@@ -364,6 +365,31 @@ export function subscribeServicePlans(
     (err) => {
       if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar tus planes de secretaria.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export function subscribePaymentReminders(
+  uid: string,
+  onData: (items: PaymentReminder[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/paymentReminders`;
+  const q = query(collection(db, 'users', uid, 'paymentReminders'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<PaymentReminder, 'id'>),
+      }));
+      list.sort((a, b) => a.dueDay - b.dueDay || a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar tus recordatorios de pagos.');
       console.error('Firestore listener error:', path, err);
     }
   );
@@ -978,6 +1004,95 @@ export async function removeServicePlan(uid: string, id: string): Promise<void> 
   const path = `users/${uid}/servicePlans/${id}`;
   try {
     await deleteDoc(doc(db, 'users', uid, 'servicePlans', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export interface PaymentReminderInput {
+  name: string;
+  category: string;
+  dueDay: number;
+  advanceDays: number;
+  requiresInvoiceCheck: boolean;
+  expectedAmount: number;
+  currency: CurrencyCode;
+  enabled: boolean;
+  notes: string;
+}
+
+export async function createPaymentReminder(
+  uid: string,
+  input: PaymentReminderInput
+): Promise<void> {
+  const id = assertSafeId('rem');
+  const path = `users/${uid}/paymentReminders/${id}`;
+  const name = clampStr(input.name, 80);
+  const category = clampStr(input.category || 'Hogar y servicios', 50);
+  const dueDay = Math.min(31, Math.max(1, Math.round(Number(input.dueDay) || 28)));
+  const advanceDays = Math.min(20, Math.max(1, Math.round(Number(input.advanceDays) || 5)));
+  const expectedAmount = Math.max(0, roundMoney(Number(input.expectedAmount) || 0));
+  const notes = clampStr(input.notes || '', 200);
+  if (!name || !category) {
+    throw new Error('Completá el nombre y la categoría del recordatorio.');
+  }
+  try {
+    await setDoc(doc(db, 'users', uid, 'paymentReminders', id), {
+      ownerId: uid,
+      name,
+      category,
+      dueDay,
+      advanceDays,
+      requiresInvoiceCheck: Boolean(input.requiresInvoiceCheck),
+      expectedAmount,
+      currency: input.currency || 'ARS',
+      enabled: input.enabled !== false,
+      notes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updatePaymentReminder(
+  uid: string,
+  id: string,
+  input: PaymentReminderInput
+): Promise<void> {
+  const path = `users/${uid}/paymentReminders/${id}`;
+  const name = clampStr(input.name, 80);
+  const category = clampStr(input.category || 'Hogar y servicios', 50);
+  const dueDay = Math.min(31, Math.max(1, Math.round(Number(input.dueDay) || 28)));
+  const advanceDays = Math.min(20, Math.max(1, Math.round(Number(input.advanceDays) || 5)));
+  const expectedAmount = Math.max(0, roundMoney(Number(input.expectedAmount) || 0));
+  const notes = clampStr(input.notes || '', 200);
+  if (!name || !category) {
+    throw new Error('Completá el nombre y la categoría del recordatorio.');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'paymentReminders', id), {
+      name,
+      category,
+      dueDay,
+      advanceDays,
+      requiresInvoiceCheck: Boolean(input.requiresInvoiceCheck),
+      expectedAmount,
+      currency: input.currency || 'ARS',
+      enabled: input.enabled !== false,
+      notes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removePaymentReminder(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/paymentReminders/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'paymentReminders', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

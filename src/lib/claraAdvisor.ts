@@ -10,6 +10,9 @@ import {
   type Goal,
   type GoalContribution,
   type Invoice,
+  type InvoiceVoucherType,
+  type PaymentReminder,
+  type PilatesWorkMode,
   type ServicePlanRate,
   type Transaction,
   type TransactionType,
@@ -24,6 +27,11 @@ import {
   roundMoney,
   sumMoney,
 } from './currency.ts';
+import {
+  evaluateUpcomingCalendarEvents,
+  type CalendarEventItem,
+} from './googleCalendar.ts';
+import { evaluatePaymentReminders } from './paymentReminders.ts';
 
 export interface ClaraAdvisorInput {
   selectedPeriod: string;
@@ -36,6 +44,10 @@ export interface ClaraAdvisorInput {
   benchmarks?: ArgentinaBenchmarksData | null;
   serviceRates?: UserServiceRates | null;
   servicePlans?: ServicePlanRate[];
+  paymentReminders?: PaymentReminder[];
+  calendarEvents?: CalendarEventItem[];
+  calendarSyncedAt?: string | null;
+  calendarConnected?: boolean;
   defaultCurrency: CurrencyCode;
   question: string;
   history?: AssistantChatHistoryItem[];
@@ -52,9 +64,35 @@ export interface ClaraParsedTransactionPayload {
   notes: string;
 }
 
+export interface ClaraParsedInvoicePayload {
+  activity: string;
+  pilatesMode: PilatesWorkMode;
+  studioOrClient: string;
+  voucherType: InvoiceVoucherType;
+  invoiceNumber: string;
+  amount: number;
+  currency: CurrencyCode;
+  date: string; // YYYY-MM-DD
+  description: string;
+}
+
+export interface ClaraParsedReminderPayload {
+  name: string;
+  category: string;
+  dueDay: number;
+  advanceDays: number;
+  requiresInvoiceCheck: boolean;
+  expectedAmount: number;
+  currency: CurrencyCode;
+  enabled: boolean;
+  notes: string;
+}
+
 export interface ClaraAdvisorResult {
   reply: string;
   transactionToCreate?: ClaraParsedTransactionPayload;
+  invoiceToCreate?: ClaraParsedInvoicePayload;
+  reminderToCreate?: ClaraParsedReminderPayload;
 }
 
 const FIXED_CATEGORY_SET = new Set([
@@ -470,7 +508,10 @@ function parseMoneyMention(
   fallbackCurrency: CurrencyCode,
   minAmount = 100
 ): { amount: number; currency: CurrencyCode; matchedText?: string } | null {
-  const norm = replaceSpokenSpanishNumbers(normalizeText(question));
+  const norm = replaceSpokenSpanishNumbers(normalizeText(question)).replace(
+    /\b(\d{1,3}(?:\s\d{3})+)\b/g,
+    (m) => m.replace(/\s+/g, '')
+  );
 
   const withoutTargets = norm.replace(
     /\b(?:a|en)\s+(?:dolar(?:es)?(?:\s+oficial)?|usd|u\$s|us\$|eur(?:os)?|pesos?|ars)\b(?:\s+y\s+(?:dolar(?:es)?(?:\s+oficial)?|usd|u\$s|us\$|eur(?:os)?|pesos?|ars)\b)?/g,
@@ -759,6 +800,7 @@ function buildCleanDescription(
 ): string {
   // Remove date tokens, command verbs (including accented Spanish endings), spoken numbers & money tokens
   let text = replaceSpokenSpanishNumbers(normalizeText(strippedRaw))
+    .replace(/\b(\d{1,3}(?:\s\d{3})+)\b/g, (m) => m.replace(/\s+/g, ''))
     .replace(/\b(20\d{2}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}(?:[/-]20\d{2})?)\b/gi, ' ')
     .replace(/\b(hoy|ayer|anteayer)\b/gi, ' ')
     .replace(
@@ -1179,6 +1221,9 @@ function buildBaselineSnapshot(input: ClaraAdvisorInput) {
 
 type IntentTopic =
   | 'small_talk'
+  | 'calendar_events'
+  | 'payment_reminders'
+  | 'educational_concept'
   | 'life_coach'
   | 'digital_memberships'
   | 'time_organization'
@@ -1283,6 +1328,36 @@ const FALLBACK_BENCHMARKS: ArgentinaBenchmarksData = {
 };
 
 function inferTopicFromText(norm: string): IntentTopic | null {
+  const asksPlainExplanation =
+    /\b(que\s+es|que\s+significa|no\s+entiendo|explicame|explica\s+me|explicamelo|como\s+funciona|en\s+simple|en\s+criollo|para\s+que\s+sirve|cual\s+es\s+la\s+diferencia)\b/.test(
+      norm
+    );
+  const mentionsComplexConcept =
+    /\b(interes\s+compuesto|fci|fondo\s+comun|caucion|dolar\s+mep|mep|blue|brecha|inflacion\s+acumulada|interanual|poder\s+adquisitivo|flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|bruto\s+y\s+neto|ingresos\s+brutos|iibb|recategorizacion|monotributo|mrr|churn|tasa\s+de\s+bajas|evergreen|valor\s+hora\s+real|time\s*block\w*|batching|80\/?20|colchon\s+de\s+emergencia)\b/.test(
+      norm
+    );
+
+  if (asksPlainExplanation && mentionsComplexConcept) {
+    return 'educational_concept';
+  }
+
+  if (
+    /\b(google\s+calendar|calendario|cumple|cumpleanos|evento\w*|agenda\s+de\s+(?:esta\s+)?semana|que\s+(?:tengo|hay)\s+esta\s+semana|regalo\w*\s+para|que\s+se\s+viene|festejo\w*|aniversario)\b/.test(
+      norm
+    ) &&
+    !/\b(organiz\w*\s+(?:las\s+|mis\s+)?facturas|monotributo)\b/.test(norm)
+  ) {
+    return 'calendar_events';
+  }
+
+  if (
+    /\b(que\s+tengo\s+que\s+pagar|que\s+me\s+falta\s+pagar|me\s+falta\s+pagar|pagos?\s+(?:que\s+)?(?:tengo\s+)?pendientes|pagos?\s+(?:que\s+)?(?:se\s+me\s+vienen|vienen|tengo\s+este\s+mes|del\s+mes)|cuando\s+(?:tengo\s+que\s+pagar|vence|pago)|vencimiento\w*|recordatorio\w*|avis(?:os|ame)\s+(?:de\s+pagos?|antes|cuando)|ya\s+pague\s+(?:el\s+)?(?:monotributo|wifi|wi-fi|internet)|darle\s+(?:la\s+)?plata\s+a\s+papa|plata\s+a\s+papa|si\s+ya\s+hay\s+factura|hay\s+factura|ya\s+cargue\s+factura|me\s+falta\s+facturar|tengo\s+factura\w*|organiz\w*\s+(?:las\s+|mis\s+)?facturas|orden\w*\s+(?:las\s+|mis\s+)?facturas|facturas?\s+emitidas|que\s+facturas\s+(?:emiti|tengo|cargue|me\s+faltan)|pagos\s+fijos|pagos\s+de\s+fin\s+de\s+mes)\b/.test(
+      norm
+    )
+  ) {
+    return 'payment_reminders';
+  }
+
   const hasExplicitFinancialOrTaxQuery =
     /\b(cuanto|monotributo|afip|arca|recategor\w*|comercio|jubil\w*|anses|puam|dolar\w*|euro\w*|inflacion|indec|canasta\s+basica|cbt|gast[eao]\w*|ingres\w*|presupuesto\w*|fraccion|frasco\w*|cierre\s+del\s+mes)\b/.test(
       norm
@@ -1291,7 +1366,8 @@ function inferTopicFromText(norm: string): IntentTopic | null {
   if (
     /\b(gestion\w*\s+(?:de(?:l)?|mi)\s+tiempo|organizacion|organiz\w*\s+(?:la\s+|mi\s+)?(?:semana|dia|agenda|rutina|tiempo)|organizar(?:me|te)?|planific\w*|time\s*block\w*|bloques?\s+de\s+tiempo|prioriz\w*|procrastin\w*|rutina\w*|habito\w*|productividad|batching|agenda\s+semanal|no\s+me\s+alcanza\s+el\s+dia|muchas\s+cosas\s+a\s+la\s+vez|foco|concentrar\w*|lista\s+de\s+tareas|pendientes)\b/.test(
       norm
-    )
+    ) &&
+    !/\b(pago|pagos|factura|facturas|monotributo)\b/.test(norm)
   ) {
     return 'time_organization';
   }
@@ -1497,6 +1573,51 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
   return 'human_open';
 }
 
+export interface AccumulatedInflationResult {
+  monthsElapsed: number;
+  pctAccumulated: number;
+  factor: number;
+}
+
+export function computeAccumulatedInflationSince(
+  updatedYmd: string,
+  benchmarks?: ArgentinaBenchmarksData | null,
+  now: Date = new Date()
+): AccumulatedInflationResult | null {
+  if (!updatedYmd || !/^\d{4}-\d{2}-\d{2}$/.test(updatedYmd)) return null;
+  const bm = benchmarks || FALLBACK_BENCHMARKS;
+  const startYm = updatedYmd.slice(0, 7);
+  const currentYm = formatYmd(now).slice(0, 7);
+  if (startYm >= currentYm) {
+    return { monthsElapsed: 0, pctAccumulated: 0, factor: 1 };
+  }
+  const series = (bm.inflation?.recentMonths || []).filter(
+    (m) => m.period > startYm && m.period <= currentYm
+  );
+  const startYear = Number(startYm.slice(0, 4));
+  const startMonth = Number(startYm.slice(5, 7));
+  const endYear = Number(currentYm.slice(0, 4));
+  const endMonth = Number(currentYm.slice(5, 7));
+  const totalMonthsDiff = Math.max(0, (endYear - startYear) * 12 + (endMonth - startMonth));
+
+  let factor = 1;
+  let countedMonths = 0;
+  for (const m of series) {
+    factor *= 1 + Math.max(0, m.pct) / 100;
+    countedMonths += 1;
+  }
+  const missingMonths = Math.max(0, totalMonthsDiff - countedMonths);
+  const fallbackMonthly = Math.max(0, bm.inflation?.monthlyPct || 2.2) / 100;
+  for (let i = 0; i < missingMonths; i++) {
+    factor *= 1 + fallbackMonthly;
+  }
+  return {
+    monthsElapsed: totalMonthsDiff,
+    pctAccumulated: Math.round((factor - 1) * 1000) / 10,
+    factor,
+  };
+}
+
 export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResult {
   const question = input.question.trim();
   const s = buildBaselineSnapshot(input);
@@ -1518,41 +1639,143 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   const saysTooHigh = /\b(mucho|caro|alto|no\s+me\s+lo\s+pagan|bajar|cobrar\s+menos)\b/.test(normQ);
 
   // Add INDEC inflation compounding helper for rate evaluation
-  const calcInflationSince = (updatedYmd: string): { monthsElapsed: number; pctAccumulated: number; factor: number } | null => {
-    if (!updatedYmd || !/^\d{4}-\d{2}-\d{2}$/.test(updatedYmd)) return null;
-    const startYm = updatedYmd.slice(0, 7);
-    const currentYm = formatYmd(s.now).slice(0, 7);
-    if (startYm >= currentYm) {
-      return { monthsElapsed: 0, pctAccumulated: 0, factor: 1 };
-    }
-    const series = (bm.inflation.recentMonths || []).filter(
-      (m) => m.period > startYm && m.period <= currentYm
+  const calcInflationSince = (updatedYmd: string): AccumulatedInflationResult | null =>
+    computeAccumulatedInflationSince(updatedYmd, bm, s.now);
+
+  // 0a) CHAT-DRIVEN EMITTED INVOICE FILING ("anotame una factura de 120000 de Pilates para Estudio Sol")
+  const hasInvoiceFilingVerb =
+    /\b(anota(?:me|r)?|carga(?:me|r)?|agrega(?:me|r)?|guarda(?:me|r)?|registra(?:me|r)?|subi(?:me|r)?|emiti|hice|facture)\b/.test(
+      normQ
     );
-    const startYear = Number(startYm.slice(0, 4));
-    const startMonth = Number(startYm.slice(5, 7));
-    const endYear = Number(currentYm.slice(0, 4));
-    const endMonth = Number(currentYm.slice(5, 7));
-    const totalMonthsDiff = Math.max(0, (endYear - startYear) * 12 + (endMonth - startMonth));
+  const mentionsInvoiceDoc = /\b(factura\s+[cbea]?|comprobante|recibo\s+de\s+honorarios)\b/.test(normQ);
+  if (hasInvoiceFilingVerb && mentionsInvoiceDoc && !/\b(monotributo\s+cuota|pagar\s+el\s+monotributo)\b/.test(normQ)) {
+    const money = parseMoneyMention(question, input.defaultCurrency);
+    if (money && money.amount > 0) {
+      const dateStr = extractTransactionDateAndStrip(normQ, s.now).date;
+      let voucherType: InvoiceVoucherType = money.currency === 'ARS' ? 'Factura C' : 'Factura E';
+      if (/\bfactura\s+e\b/.test(normQ)) voucherType = 'Factura E';
+      else if (/\bfactura\s+c\b/.test(normQ)) voucherType = 'Factura C';
+      else if (/\bfactura\s+b\b/.test(normQ)) voucherType = 'Factura B';
+      else if (/\bfactura\s+a\b/.test(normQ)) voucherType = 'Factura A';
+      else if (/\brecibo\b/.test(normQ)) voucherType = 'Recibo';
 
-    let factor = 1;
-    let countedMonths = 0;
-    for (const m of series) {
-      factor *= 1 + Math.max(0, m.pct) / 100;
-      countedMonths += 1;
-    }
-    const missingMonths = Math.max(0, totalMonthsDiff - countedMonths);
-    const fallbackMonthly = Math.max(0, bm.inflation.monthlyPct || 2.2) / 100;
-    for (let i = 0; i < missingMonths; i++) {
-      factor *= 1 + fallbackMonthly;
-    }
-    return {
-      monthsElapsed: totalMonthsDiff,
-      pctAccumulated: Math.round((factor - 1) * 1000) / 10,
-      factor,
-    };
-  };
+      let activity = 'Otros ingresos';
+      let pilatesMode: PilatesWorkMode = 'none';
+      if (/\b(pilates|reformer|clase\w*)\b/.test(normQ)) {
+        activity = 'Profesora de Pilates';
+        pilatesMode = /\b(freelance|independiente|particular|online)\b/.test(normQ) ? 'freelance' : 'studio';
+      } else if (/\b(secretaria|asistente\s+virtual|asincronic\w*|coaching)\b/.test(normQ)) {
+        activity = 'Secretaria virtual';
+      } else if (/\b(membresia\w*|suscripcion\w*|web)\b/.test(normQ)) {
+        activity = 'Membresías web';
+      } else if (/\b(producto\w*\s+digital\w*|curso\w*|ebook\w*|plantilla\w*)\b/.test(normQ)) {
+        activity = 'Productos digitales';
+      }
 
-  // 0) CHAT-DRIVEN TRANSACTION CREATION ("anotame un gasto / ingreso ...")
+      const clientMatch = question.match(
+        /\b(?:para|a\s+nombre\s+de|estudio|cliente|clienta|a)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9][A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s.&-]{1,45})/i
+      );
+      let studioOrClient = '';
+      if (clientMatch && clientMatch[1]) {
+        const cleanedClient = clientMatch[1]
+          .replace(/\b(hoy|ayer|de\s+pilates|de\s+secretaria|por\s+\d+.*|en\s+pesos|en\s+dolares)\b.*$/i, '')
+          .trim();
+        if (cleanedClient.length >= 2 && !/^(un|una|el|la|los|las|mi|mis|este|esta)$/i.test(cleanedClient)) {
+          studioOrClient = cleanedClient.charAt(0).toUpperCase() + cleanedClient.slice(1);
+        }
+      }
+
+      const numMatch = question.match(/\b(?:n[uú]mero|nro\.?|#)\s*([0-9-]{3,20})/i);
+      const invoiceNumber = numMatch ? numMatch[1] : '';
+      const periodLabel = getMonthLabelEs(dateStr.slice(0, 7));
+
+      return {
+        invoiceToCreate: {
+          activity,
+          pilatesMode,
+          studioOrClient,
+          voucherType,
+          invoiceNumber,
+          amount: money.amount,
+          currency: money.currency,
+          date: dateStr,
+          description: `Organizada por Clara (${activity}${studioOrClient ? ` · ${studioOrClient}` : ''})`,
+        },
+        reply: `Listo, ya guardé y organicé tu **${voucherType}** de **${formatMoney(
+          money.amount,
+          money.currency
+        )}** en tu carpeta de **${periodLabel} → ${activity}**${
+          studioOrClient ? ` (${studioOrClient})` : ''
+        }. Ya queda sumada para el control de tu Monotributo.`,
+      };
+    }
+  }
+
+  // 0b) CHAT-DRIVEN PAYMENT REMINDER CREATION ("recordame pagar la luz el día 25")
+  const hasReminderCreateVerb =
+    /\b(recorda(?:me|r)?|avisa(?:me|r)?|agrega(?:me)?\s+un\s+recordatorio|crea(?:me)?\s+un\s+recordatorio)\b/.test(
+      normQ
+    );
+  const dueDayMatch = normQ.match(/\b(?:el\s+dia|dia|el)\s+(\d{1,2})\b/);
+  if (
+    hasReminderCreateVerb &&
+    dueDayMatch &&
+    /\b(pagar|pago|vence|vencimiento|darle|transferir|cuota|monotributo|wifi|wi-fi|papa|luz|gas|agua|alquiler|celular|expensas|obra\s+social)\b/.test(
+      normQ
+    )
+  ) {
+    const dueDay = Number(dueDayMatch[1]);
+    if (Number.isFinite(dueDay) && dueDay >= 1 && dueDay <= 31) {
+      let name = 'Pago mensual';
+      let category = 'Hogar y servicios';
+      let requiresInvoiceCheck = false;
+      if (/\bmonotributo\b/.test(normQ)) {
+        name = 'Monotributo';
+        category = 'Monotributo';
+        requiresInvoiceCheck = true;
+      } else if (/\b(wi[\s-]?fi|internet)\b/.test(normQ)) {
+        name = 'Wi-Fi';
+        category = 'Wifi';
+      } else if (/\bpapa\b/.test(normQ)) {
+        name = 'Plata a papá';
+        category = 'Papá';
+      } else {
+        const subjectMatch = question.match(
+          /\b(?:pagar|darle|transferir)\s+(?:el|la|los|las)?\s*([a-záéíóúñ0-9\s]{2,35}?)(?:\s+(?:el\s+d[ií]a|d[ií]a|el\s+\d|todos\s+los\s+meses|cada\s+mes)|$)/i
+        );
+        if (subjectMatch && subjectMatch[1]) {
+          const cleanName = subjectMatch[1].trim();
+          if (cleanName.length >= 2) {
+            name = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+          }
+        }
+      }
+      const money = parseMoneyMention(question, input.defaultCurrency);
+      const expectedAmount =
+        money && money.amount > 31 && money.amount !== dueDay ? money.amount : 0;
+
+      return {
+        reminderToCreate: {
+          name,
+          category,
+          dueDay,
+          advanceDays: requiresInvoiceCheck ? 7 : 5,
+          requiresInvoiceCheck,
+          expectedAmount,
+          currency: money?.currency || input.defaultCurrency,
+          enabled: true,
+          notes: 'Recordatorio creado con Clara',
+        },
+        reply: `¡Listo! Ya agendé el recordatorio de **${name}** para el **día ${dueDay}** de cada mes. Te voy a avisar **${
+          requiresInvoiceCheck ? '7' : '5'
+        } días antes**${
+          requiresInvoiceCheck ? ' y voy a chequear si ya cargaste facturas ese mes' : ''
+        }.`,
+      };
+    }
+  }
+
+  // 0c) CHAT-DRIVEN TRANSACTION CREATION ("anotame un gasto / ingreso ...")
   const txCmd = tryParseTransactionCommand(
     question,
     input.history,
@@ -1629,6 +1852,9 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   }
 
   const zeroDataOkTopics: IntentTopic[] = [
+    'calendar_events',
+    'payment_reminders',
+    'educational_concept',
     'life_coach',
     'digital_memberships',
     'time_organization',
@@ -1645,6 +1871,156 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   if (!hasAnyData && !zeroDataOkTopics.includes(topic)) {
     return {
       reply: `Todavía no tenés movimientos cargados en ${s.currentStats.label}.`,
+    };
+  }
+
+  // 1a) GOOGLE CALENDAR: CUMPLEAÑOS Y EVENTOS CON 1 SEMANA DE ANTICIPACIÓN
+  if (topic === 'calendar_events') {
+    const calEval = evaluateUpcomingCalendarEvents({
+      events: input.calendarEvents || [],
+      syncedAt: input.calendarSyncedAt || null,
+      connectedInSession: Boolean(input.calendarConnected),
+      now: s.now,
+    });
+
+    if (calEval.upcomingEvents.length === 0) {
+      if (!calEval.connectedInSession) {
+        return {
+          reply:
+            'Todavía no veo eventos sincronizados de tu Google Calendar en esta sesión. Tocá **Conectar Google Calendar** acá arriba o en **Ajustes → Pagos** así puedo revisar tus cumpleaños y eventos una semana antes para ayudarte a preparar regalos o gastos.',
+        };
+      }
+      return {
+        reply:
+          'Revisé tu Google Calendar y no encontré cumpleaños ni eventos en los próximos 35 días. Si cargás alguno nuevo allá, actualizalo con un toque y te aviso una semana antes.',
+      };
+    }
+
+    const soon = calEval.anticipationEvents;
+    const later = calEval.upcomingEvents.filter((e) => !e.inAnticipationWindow).slice(0, 3);
+    const balanceHint =
+      s.currentStats.availableAfterContribArs > 0
+        ? ` Tu disponible actual del mes es **${formatMoney(
+            s.currentStats.availableAfterContribArs,
+            'ARS'
+          )}** por si querés separar algo para regalo o salidas.`
+        : '';
+
+    if (soon.length > 0) {
+      const lines = soon.slice(0, 5).map(
+        (ev) => `• **${ev.anticipateHeadline}** — ${ev.proactiveQuestion}`
+      );
+      const laterNote =
+        later.length > 0
+          ? `\n\nMás adelante también tenés: ${later
+              .map((l) => `**${l.title}** (${l.dateLabelEs})`)
+              .join(', ')}.`
+          : '';
+      return {
+        reply: `Esto se viene en tu **Google Calendar** dentro de los próximos 7 días:\n${lines.join(
+          '\n'
+        )}${laterNote}${balanceHint}`,
+      };
+    }
+
+    const nextLines = later.map((ev) => `• **${ev.title}** (${ev.dateLabelEs}, en ${ev.daysUntil} días)`);
+    return {
+      reply: `En los próximos 7 días no tenés eventos cargados en Google Calendar. Lo próximo que aparece es:\n${nextLines.join(
+        '\n'
+      )}\nApenas falte una semana para cualquiera de ellos te aviso acá para ver si querés comprar algo o prepararte.`,
+    };
+  }
+
+  // 1b) RECORDATORIOS DE PAGOS FIJOS Y ORGANIZACIÓN DE FACTURAS EMITIDAS
+  if (topic === 'payment_reminders') {
+    const evalRem = evaluatePaymentReminders({
+      reminders: input.paymentReminders || [],
+      transactions: input.transactions,
+      invoices: input.invoices,
+      now: s.now,
+    });
+
+    const asksInvoiceOrganize =
+      /\b(organiz\w*\s+(?:las\s+|mis\s+)?facturas|orden\w*\s+(?:las\s+|mis\s+)?facturas|que\s+facturas\s+(?:emiti|tengo|cargue|me\s+faltan)|hay\s+factura|tengo\s+factura\w*)\b/.test(
+        normQ
+      );
+
+    if (asksInvoiceOrganize) {
+      const monthInvs = s.monthInvoices;
+      const catA = monoScales.A;
+      const capUsedPct = roundMoney((s.last12BilledArs / catA.annualCapArs) * 100);
+      const capRemainingArs = Math.max(0, roundMoney(catA.annualCapArs - s.last12BilledArs));
+
+      if (monthInvs.length === 0) {
+        const unbilledText =
+          evalRem.unbilledIncomeStreams.length > 0
+            ? ` Veo que este mes cargaste ingresos en **${evalRem.unbilledIncomeStreams
+                .map((u) => u.category)
+                .join(' y ')}** sin factura asociada todavía.`
+            : '';
+        return {
+          reply: `En **${s.currentStats.label}** todavía **no hay ninguna factura cargada** en Facturación.${unbilledText} En los últimos 12 meses acumulás **${formatMoney(
+            s.last12BilledArs,
+            'ARS'
+          )}** (${capUsedPct}% del tope de Categoría A, te quedan **${formatMoney(
+            capRemainingArs,
+            'ARS'
+          )}** de margen). Si ya emitiste una, me la podés dictar acá (por ejemplo: *"anotame una factura C de 90.000 pesos de Pilates para Estudio Sol"*) y te la guardo ordenada en su carpeta.`,
+        };
+      }
+
+      const byAct = new Map<string, { count: number; totalArs: number; clients: Set<string> }>();
+      for (const inv of monthInvs) {
+        const entry = byAct.get(inv.activity) || { count: 0, totalArs: 0, clients: new Set<string>() };
+        entry.count += 1;
+        entry.totalArs = roundMoney(entry.totalArs + toArs(inv.amount, inv.currency, ratesData));
+        if (inv.studioOrClient) entry.clients.add(inv.studioOrClient);
+        byAct.set(inv.activity, entry);
+      }
+
+      const detailLines = Array.from(byAct.entries())
+        .map(([act, info]) => {
+          const clients = info.clients.size > 0 ? ` (${Array.from(info.clients).slice(0, 3).join(', ')})` : '';
+          return `**${act}**: ${info.count} factura${info.count === 1 ? '' : 's'} por **${formatMoney(
+            info.totalArs,
+            'ARS'
+          )}**${clients}`;
+        })
+        .join('; ');
+
+      const unbilledNotice =
+        evalRem.unbilledIncomeStreams.length > 0
+          ? ` Ojo: todavía tenés ingresos cargados en **${evalRem.unbilledIncomeStreams
+              .map((u) => u.category)
+              .join(' y ')}** sin factura registrada.`
+          : '';
+
+      return {
+        reply: `Así tenés organizadas tus **${monthInvs.length} facturas de ${s.currentStats.label}** (total **${formatMoney(
+          s.monthBilledArs,
+          'ARS'
+        )}**): ${detailLines}.${unbilledNotice} En los últimos 12 meses llevás **${formatMoney(
+          s.last12BilledArs,
+          'ARS'
+        )}** (${capUsedPct}% del tope de Categoría A, te quedan **${formatMoney(
+          capRemainingArs,
+          'ARS'
+        )}** de margen).`,
+      };
+    }
+
+    const lines = evalRem.items.map((item) => `• ${item.shortAlertText}`);
+    const unbilledExtra =
+      evalRem.unbilledIncomeStreams.length > 0
+        ? `\n\nAdemás, este mes cargaste ingresos en **${evalRem.unbilledIncomeStreams
+            .map((u) => u.category)
+            .join(' y ')}** que todavía no tienen factura en Facturación.`
+        : '';
+
+    return {
+      reply: `Así venís con tus pagos fijos y vencimientos de **${evalRem.currentPeriodLabel}** (hoy es día ${evalRem.todayDay}):\n${lines.join(
+        '\n'
+      )}${unbilledExtra}\n\nSi querés cambiar los días de vencimiento o sumar otro pago, podés decírmelo acá (ej. *"recordame pagar la luz el día 25"*) o editarlo en **Configuración**.`,
     };
   }
 
@@ -2713,7 +3089,59 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 11) COACH DE VIDA (charlas personales, energía, miedos, equilibrio y propósito)
+  // 11) MENTORÍA EDUCATIVA EN SIMPLE (conceptos complejos explicados en criollo y con ejemplo)
+  if (topic === 'educational_concept') {
+    if (/\b(interes\s+compuesto|fci|fondo\s+comun|caucion|billetera)\b/.test(normQ)) {
+      return {
+        reply: `Esto suena re técnico, pero en simple es así: el **interés compuesto** es cuando la ganancia que genera tu plata se suma a la plata original y al día siguiente empieza a generar más ganancia también. Por ejemplo, en un Fondo Común de Inversión (como los rendimientos diarios de Mercado Pago), ponés $ 100.000, mañana tenés un poquito más y pasado te pagan sobre ese nuevo total. No te hace rica de golpe, pero evita que tus pesos pierdan tanto valor mientras los tenés quietos.`,
+      };
+    }
+    if (/\b(dolar\s+mep|mep|blue|brecha|oficial)\b/.test(normQ)) {
+      return {
+        reply: `En criollo, hay varios tipos de dólar porque cambian el camino por el que los comprás: el **oficial** es el de los bancos, el **MEP** es 100% legal y se compra desde una app financiera o banco comprando y vendiendo un bono en un clic, y el **blue** es el billete informal. Para vos, lo más sano es usar siempre canales formales (banco o dólar MEP) para que tus ahorros queden respaldados con tus facturas.`,
+      };
+    }
+    if (/\b(inflacion\s+acumulada|interanual|poder\s+adquisitivo)\b/.test(normQ)) {
+      return {
+        reply: `Esto confunde mucho, pero miralo así: la **inflación mensual** es cuánto subieron los precios en un solo mes, la **acumulada** es el efecto bola de nieve de varios meses seguidos (si subió 3% por mes durante 4 meses, no es 12% sino un poquito más porque cada aumento se calcula sobre el anterior), y la **interanual** compara hoy contra el mismo mes del año pasado. En tu vida práctica: si hace 6 meses no aumentás tus clases o packs, tu plata te compra menos cosas aunque cobres el mismo número.`,
+      };
+    }
+    if (/\b(flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|bruto\s+y\s+neto)\b/.test(normQ)) {
+      return {
+        reply: `Te lo traduzco a castellano simple: **bruto** es todo lo que entra cuando te transfieren, y **neto** es lo que te queda de verdad en el bolsillo después de pagar Monotributo, comisiones y gastos del trabajo. El **punto de equilibrio** es la plata mínima que necesitás facturar en el mes para cubrir tus gastos fijos sin perder plata; todo lo que entra arriba de eso es tu ganancia real y tu ahorro.`,
+      };
+    }
+    if (/\b(ingresos\s+brutos|iibb|recategorizacion|monotributo)\b/.test(normQ)) {
+      return {
+        reply: `Suena enredado, pero en simple son dos cosas distintas: el **Monotributo** es una cuota fija mensual nacional que junta impuesto, jubilación y obra social, y dos veces al año (enero y julio) se hace la **recategorización**, que es simplemente sumar cuánto facturaste en los últimos 12 meses para confirmar si seguís en tu categoría o pasás a la siguiente. **Ingresos Brutos** es aparte y depende de tu provincia (algunas provincias lo tienen unificado con el Monotributo y otras piden declararlo aparte).`,
+      };
+    }
+    if (/\b(mrr|churn|tasa\s+de\s+bajas|evergreen)\b/.test(normQ)) {
+      return {
+        reply: `Estos nombres vienen del inglés pero son súper simples: **MRR** es tu ingreso fijo mensual por membresías (por ejemplo, 20 personas pagando $ 15.000 por mes son $ 300.000 previsibles), **churn** es cuánta gente se da de baja cada mes, y **evergreen** es un curso o guía grabada que hacés una vez y se puede vender todo el año sin depender de tu hora en vivo.`,
+      };
+    }
+    if (/\b(valor\s+hora\s+real)\b/.test(normQ)) {
+      return {
+        reply: `El **valor hora real** no es solo lo que te pagan por 60 minutos de clase o trabajo: es dividir lo que ganaste neto por TODAS las horas que te llevó (incluido viajar al estudio, armar rutinas, responder mensajes y facturar). Por eso a veces una hora que parece bien paga rinde menos si te consume mucho tiempo invisible alrededor.`,
+      };
+    }
+    if (/\b(time\s*block\w*|batching|80\/?20)\b/.test(normQ)) {
+      return {
+        reply: `Dicho en criollo: **time-blocking** es ponerle horario en el calendario a tus tareas como si fueran turnos médicos (por ejemplo, martes de 9 a 11 solo Secretaría virtual), **batching** es juntar tareas parecidas para hacerlas de una sola vez (como grabar 3 videos juntos en vez de uno por día), y la **regla 80/20** significa que pocas tareas clave (tus 2 o 3 prioridades) generan casi todo tu resultado.`,
+      };
+    }
+    if (/\b(colchon\s+de\s+emergencia)\b/.test(normQ)) {
+      return {
+        reply: `El **colchón de emergencia** es plata apartada que no se toca para gastos comunes ni caprichos: sirve para dormir tranquila si un mes bajan las clases, se rompe la compu o aparece un imprevisto. La meta simple es juntar de a poco el equivalente a 2 o 3 meses de tus gastos básicos en un lugar seguro y fácil de retirar.`,
+      };
+    }
+    return {
+      reply: `Si algo suena enredado, lo desarmamos juntas en criollo y con ejemplos de tu día a día. Decime exactamente qué palabra o tema querés que te explique en simple.`,
+    };
+  }
+
+  // 12) COACH DE VIDA (charlas personales, energía, miedos, equilibrio y propósito)
   if (topic === 'life_coach') {
     if (/\b(culpa\w*|miedo\w*\s+a?\s*(?:cobrar|aument|subir)|no\s+me\s+animo\s+a\s+cobrar)\b/.test(normQ)) {
       return {
@@ -2759,14 +3187,14 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 12) NEGOCIOS DIGITALES Y MEMBRESÍAS RECURRENTES
+  // 13) NEGOCIOS DIGITALES Y MEMBRESÍAS RECURRENTES
   if (topic === 'digital_memberships') {
     if (/\b(plataforma\w*|cobro\w*|comision\w*|hotmart|tiendup|kajabi|patreon|stripe|paypal|mercado\s+pago)\b/.test(normQ)) {
       return {
         reply: pickNatural(
           [
-            `Para cobrar en pesos en Argentina lo más directo es **Mercado Pago Suscripciones** o **Tiendup**; para clientes del exterior, **Hotmart**, **PayPal** o **Stripe** (si tenés estructura afuera). Siempre restá comisiones de pasarela y herramientas fijas antes de mirar tu ganancia neta.`,
-            `Elegí la plataforma más simple que automatice altas y bajas para no perseguir transferencias a mano: en Argentina suele rendir **Mercado Pago Suscripciones** o **Tiendup**, y para USD **Hotmart** o **Patreon**.`,
+            `Para cobrar en pesos en Argentina lo más directo es **Mercado Pago Suscripciones** o **Tiendup**; para clientes del exterior, **Hotmart**, **PayPal** o **Stripe**. Un hábito clave: restá siempre la comisión de la plataforma y tus herramientas fijas para saber cuánta plata limpia te queda en mano.`,
+            `Elegí la plataforma más simple que cobre sola todos los meses para no perseguir transferencias a mano: en Argentina suele rendir **Mercado Pago Suscripciones** o **Tiendup**, y para dólares **Hotmart** o **Patreon**.`,
           ],
           input.history
         ),
@@ -2776,8 +3204,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `Para administrar una membresía sin quemarte, mantené una promesa simple y repetible (por ejemplo, 1 contenido clave por semana o 2 encuentros al mes) y medí tres números cada cierre de mes: **miembros activos**, **ingreso recurrente neto (MRR)** y **tasa de bajas**.`,
-            `La clave para sostener una membresía en el tiempo es no sobreprometer volumen: mejor poco contenido súper aplicable, un buen mensaje de bienvenida en los primeros 7 días y cobro automático para no gastar energía persiguiendo pagos.`,
+            `Para administrar una membresía sin quemarte, mantené una promesa simple y repetible (por ejemplo, una clase o guía clave por semana) y mirá solo tres números al cerrar el mes: cuánta gente sigue activa, cuánta plata fija entra cada mes (en marketing le dicen MRR) y cuántas personas se dieron de baja (el famoso churn).`,
+            `La clave para que la gente se quede en tu membresía no es subir mil videos: es dar poco contenido súper aplicable, recibirlas bien en los primeros 7 días y tener el cobro automático para que no dependas de recordar pagos.`,
           ],
           input.history
         ),
@@ -2787,8 +3215,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `En membresías conviene ofrecer un plan mensual accesible que se ajuste cada 3–4 meses por inflación (en ARS) o en USD fijo si vendés afuera, más un plan anual con 2 meses bonificados para mejorar tu flujo de caja y bajar cancelaciones.`,
-            `Para ponerle precio a un producto digital o membresía, mirá el valor del problema que resuelve y asegurate de cubrir plataforma, comisiones, Monotributo y las horas de mantenimiento con margen libre.`,
+            `En membresías conviene ofrecer un plan mensual accesible que se actualice cada 3 o 4 meses por inflación (si cobrás en pesos) o un valor fijo en dólares para afuera, más un plan anual con 2 meses de regalo: así asegurás plata por adelantado y bajás cancelaciones.`,
+            `Para ponerle precio a un producto digital o membresía, pensá en el problema concreto que le ahorrás a tu clienta y chequeá que te alcance para cubrir plataforma, comisiones, Monotributo y tus horas de mantenimiento con ganancia real.`,
           ],
           input.history
         ),
@@ -2797,22 +3225,22 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     return {
       reply: pickNatural(
         [
-          `Un negocio digital sano se apoya en dos patas: **productos digitales evergreen** (que vendés todo el año sin entregar tu hora) y una **membresía liviana** que te da ingresos recurrentes previsibles. Siempre separá su caja, descontá herramientas y revisá el MRR mes a mes.`,
-          `Para que tus productos digitales y membresías funcionen sin robarte la vida, validá primero con un grupo chico de clientas actuales, automatizá el cobro y armá un calendario mensual fijo para crear contenido en bloque.`,
+          `En simple, un negocio digital sano se apoya en dos patas: productos digitales grabados que se venden todo el año sin entregar tu hora en vivo, y una membresía liviana que te da ingresos previsibles todos los meses. Separando su caja y restando las herramientas vas a ver clarito cuánto te rinde.`,
+          `Para que tus productos digitales y membresías funcionen sin robarte la vida, probá la idea primero con un grupo chico de clientas que ya te conocen, automatizá el cobro y reservá un solo bloque fijo al mes para crear el contenido.`,
         ],
         input.history
       ),
     };
   }
 
-  // 13) ORGANIZACIÓN Y GESTIÓN DEL TIEMPO
+  // 14) ORGANIZACIÓN Y GESTIÓN DEL TIEMPO
   if (topic === 'time_organization') {
     if (/\b(procrastin\w*|cuesta\s+arrancar|pospong\w*|dejo\s+para\s+despues|bloqueo)\b/.test(normQ)) {
       return {
         reply: pickNatural(
           [
-            `Cuando procrastinás casi nunca es vagancia: suele ser una tarea demasiado grande o difusa. Partila en una acción ridículamente chica de **10 o 15 minutos** y poné un temporizador; arrancar baja el 80% de la resistencia.`,
-            `Para cortar la procrastinación, elegí la tarea que más venís esquivando, definí solo el primer micro-paso concreto (abrir el documento, escribir 3 líneas) y hacelo a primera hora antes de abrir WhatsApp o redes.`,
+            `Cuando procrastinás casi nunca es vagancia: pasa porque la tarea se ve gigante o confusa y el cerebro la esquiva. Partila en un paso chiquitito de **10 o 15 minutos** con temporizador; una vez que arrancás, casi toda la resistencia desaparece.`,
+            `Para cortar la procrastinación, elegí esa sola cosa que venís esquivando, definí el primer micro-paso concreto (abrir el archivo o escribir tres líneas) y hacelo antes de mirar WhatsApp o redes.`,
           ],
           input.history
         ),
@@ -2822,8 +3250,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `Con varias actividades distintas (clases, trabajo asincrónico, coaching y proyectos digitales), lo que mejor funciona es **time-blocking por roles**: agrupá clases/sesiones en franjas fijas, reservá bloques cerrados para trabajo asincrónico y dejá un bloque semanal intocable para crear tus digitales y ordenar números.`,
-            `Planificá tu semana el domingo o lunes temprano en 15 minutos: poné primero tus horarios fijos y descansos, después definí solo **3 prioridades reales por día** y agrupá tareas parecidas (responder mensajes, facturar, grabar) en un mismo bloque.`,
+            `Cuando combinás varios sombreros (clases, trabajo asincrónico, coaching y proyectos digitales), lo que mejor funciona es armar **bloques por tipo de tarea** (en inglés le dicen time-blocking): por ejemplo, clases en horarios fijos, otro bloque cerrado para Secretaría virtual sin interrupciones, y un rato semanal intocable para crear tus digitales y ordenar números.`,
+            `Planificá tu semana el domingo o lunes temprano en 15 minutos: primero reservá tus horarios fijos y descansos, después elegí solo **3 prioridades reales por día** y juntá tareas parecidas (como responder mensajes, facturar o grabar) para hacerlas todas juntas de una vez.`,
           ],
           input.history
         ),
@@ -2833,8 +3261,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `Si tenés una lista eterna de pendientes, filtrá con la regla **80/20**: elegí las 2 o 3 tareas que hoy realmente mueven tus ingresos o tu tranquilidad, y el resto pasalo a "esta semana" o descartalo sin culpa.`,
-            `Para proteger tu foco, trabajá en bloques de **45–60 minutos** con el celular en silencio y un solo objetivo abierto; revisar mensajes cada 10 minutos te hace perder más de un tercio del día.`,
+            `Si tenés una lista eterna de pendientes, usá una regla muy simple (la llaman 80/20): casi siempre hay solo **2 o 3 tareas clave** que realmente mueven tus ingresos o tu tranquilidad. Hacé esas primero y el resto pasalo para otro día sin culpa.`,
+            `Para cuidar tu foco, trabajá en bloques de **45 a 60 minutos** con el celular boca abajo y una sola tarea abierta; cortar cada 10 minutos a mirar mensajes te hace perder más de un tercio del día.`,
           ],
           input.history
         ),
@@ -2843,22 +3271,22 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     return {
       reply: pickNatural(
         [
-          `Organizarte bien no es llenar cada minuto libre, sino darle un lugar claro a lo importante: **3 prioridades por día**, bloques temáticos para no saltar entre tareas y un cierre semanal de 15 minutos para ajustar.`,
-          `Contame qué parte de tu semana sentís más desordenada —agenda de clases, trabajo asincrónico, crear contenido o descansos— y armamos un esquema simple que puedas sostener.`,
+          `Organizarte bien no es llenar cada minuto libre, sino darle un lugar claro a lo importante: **3 prioridades por día**, bloques temáticos para no saltar de una cosa a otra y 15 minutos a fin de semana para acomodar la siguiente.`,
+          `Contame qué parte de tu semana sentís más desordenada —clases, Secretaría, crear contenido o descansos— y armamos juntas un esquema simple que puedas sostener de verdad.`,
         ],
         input.history
       ),
     };
   }
 
-  // 14) ADMINISTRACIÓN Y COACH DE NEGOCIOS
+  // 15) ADMINISTRACIÓN Y COACH DE NEGOCIOS
   if (topic === 'business_coach') {
     if (/\b(mezclar|separar|administracion\s+(?:de\s+)?(?:mi\s+)?negocio|ordenar\s+(?:el\s+|mi\s+)?negocio|finanzas\s+del\s+negocio)\b/.test(normQ)) {
       return {
         reply: pickNatural(
           [
-            `La regla de oro es separar dos cajas desde el día uno: todo lo que cobrás entra a la cuenta del negocio, de ahí pagás herramientas, Monotributo y un 10–15% de reserva, y un día fijo del mes te transferís un "sueldo" a tu cuenta personal.`,
-            `Para ordenar tu negocio sin volverte loca, separá los cobros de tus gastos de vida: definí un día de transferencia semanal o mensual para vos, dejá siempre apartado el Monotributo y medí qué servicio (Pilates, Secretaría, Coaching o digitales) te rinde mejor por hora.`,
+            `La regla más simple y sanadora para tu negocio es separar dos bolsillos: todo lo que cobrás entra a la cuenta del negocio, de ahí pagás herramientas, Monotributo y apartás un 10 o 15% de respaldo, y un día fijo del mes te transferís tu propio "sueldo" a tu cuenta personal.`,
+            `Para ordenar tu negocio sin marearte, no gastes directo desde la cuenta donde te pagan las clientas: definí un día fijo para pasarte tu sueldo personal, dejá separado el Monotributo y mirá qué actividad te deja mejor ganancia por hora trabajada.`,
           ],
           input.history
         ),
@@ -2868,8 +3296,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `En servicios como Pilates, Coaching o Secretaría virtual te protege tener reglas claras por escrito antes de empezar: pago adelantado del pack o seña para reservar turno, y aviso mínimo de 24 horas para reprogramar sin perder la clase.`,
-            `Para atraer mejores clientes sin regalar tu hora, mostrá resultados concretos y armá paquetes cerrados (por ejemplo, abono mensual o pack asincrónico de horas) en vez de vender horas sueltas.`,
+            `En servicios como Pilates, Coaching o Secretaría virtual te cuida muchísimo acordar reglas simples por escrito antes de arrancar: pago adelantado del pack o seña para guardar el turno, y aviso mínimo de 24 horas para reprogramar sin perder la clase.`,
+            `Para atraer mejores clientes sin regalar tu hora, mostrá resultados concretos y ofrecé paquetes cerrados (un abono mensual o un pack asincrónico) en lugar de vender horas sueltas.`,
           ],
           input.history
         ),
@@ -2879,8 +3307,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `Para escalar sin multiplicar tus horas de trabajo, estandarizá tus procesos repetitivos, subí el ticket de tus servicios 1:1 y sumá ingresos recurrentes con membresías o productos digitales.`,
-            `Revisá cada trimestre qué servicio te deja mejor margen por hora real trabajada y enfocá ahí tu energía; lo que te consume mucho tiempo y deja poco conviene reempaquetarlo o subirlo.`,
+            `Escalar no es trabajar el doble de horas: es ganar más sin depender solo de tu reloj. Para eso conviene ordenar tus procesos repetitivos, subir de a poco el valor de tu tiempo uno a uno y sumar membresías o productos digitales que se vendan varias veces con el mismo esfuerzo.`,
+            `Cada tres meses mirá qué actividad te deja más plata limpia por cada hora real que le dedicás y poné ahí el foco; lo que te cansa mucho y deja poco conviene subirlo de precio o rearmarlo en paquete.`,
           ],
           input.history
         ),
@@ -2889,8 +3317,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     return {
       reply: pickNatural(
         [
-          `Como dueña de tu propio trabajo, tu mayor activo es cuidar tu margen y tu energía. ¿Querés que revisemos precios, orden de caja, políticas con clientes o cómo escalar un servicio?`,
-          `Contame qué parte de tu negocio querés destrabar hoy —precios, clientes, agenda o productos digitales— y armamos un paso simple y concreto.`,
+          `Como dueña de tu propio trabajo, tu mayor capital es cuidar tu ganancia limpia y tu energía. ¿Querés que revisemos precios, orden de cuentas, reglas con clientes o cómo hacer crecer un servicio?`,
+          `Contame qué parte de tu negocio querés destrabar hoy —precios, clientes, agenda o productos digitales— y lo bajamos a un paso simple y concreto.`,
         ],
         input.history
       ),

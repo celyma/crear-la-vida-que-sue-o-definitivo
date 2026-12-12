@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, MessageCircle, Minus, Sparkles } from 'lucide-react';
 import {
   convertAmount,
   formatMoney,
@@ -8,6 +8,8 @@ import {
 } from '../../lib/currency.ts';
 import {
   CURRENCIES,
+  getTransactionIconSrc,
+  hasCustomTransactionIcon,
   ILLUSTRATIONS,
   parseGoalMeta,
   type CurrencyCode,
@@ -15,7 +17,7 @@ import {
   type Goal,
   type Transaction,
 } from '../../types.ts';
-import { EmptyStateCard, PhotoIllustrationImg } from '../DoodleChrome.tsx';
+import { EmptyStateCard, IllustrationImg, PhotoIllustrationImg, SlimProgressBar } from '../DoodleChrome.tsx';
 
 interface CrecimientoSectionProps {
   transactions: Transaction[];
@@ -23,9 +25,10 @@ interface CrecimientoSectionProps {
   defaultCurrency: CurrencyCode;
   ratesData: ExchangeRatesData | null;
   onQuickAddTransaction: (type: 'income' | 'expense') => void;
+  onAskClara?: (presetQuestion: string) => void;
 }
 
-type ViewMode = 'months' | 'years';
+type ViewMode = 'months' | 'years' | 'businesses';
 type CurrencyFocus = 'ALL_ARS' | CurrencyCode;
 
 interface GrowthBucket {
@@ -72,6 +75,7 @@ export function CrecimientoSection({
   defaultCurrency,
   ratesData,
   onQuickAddTransaction,
+  onAskClara,
 }: CrecimientoSectionProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('months');
   const [currencyFocus, setCurrencyFocus] = useState<CurrencyFocus>(
@@ -182,6 +186,75 @@ export function CrecimientoSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goals, effectiveFocus, ratesData]);
 
+  const businessStreams = useMemo(() => {
+    const streamMap = new Map<
+      string,
+      {
+        category: string;
+        total: number;
+        count: number;
+        byMonth: Map<string, number>;
+      }
+    >();
+    const allPeriods = new Set<string>();
+
+    for (const tx of transactions) {
+      if (tx.type !== 'income') continue;
+      if (selectedYearFilter !== 'ALL' && !tx.date.startsWith(selectedYearFilter)) continue;
+      const converted = toFocusedAmount(tx.amount, tx.currency);
+      if (converted === null || converted <= 0) continue;
+      const period = tx.date.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(period)) allPeriods.add(period);
+      const entry = streamMap.get(tx.category) || {
+        category: tx.category,
+        total: 0,
+        count: 0,
+        byMonth: new Map<string, number>(),
+      };
+      entry.total = roundMoney(entry.total + converted);
+      entry.count += 1;
+      if (/^\d{4}-\d{2}$/.test(period)) {
+        entry.byMonth.set(period, roundMoney((entry.byMonth.get(period) || 0) + converted));
+      }
+      streamMap.set(tx.category, entry);
+    }
+
+    const sortedPeriods = Array.from(allPeriods).sort((a, b) => a.localeCompare(b));
+    const latestPeriod = sortedPeriods[sortedPeriods.length - 1] || null;
+    const prevPeriod = sortedPeriods.length > 1 ? sortedPeriods[sortedPeriods.length - 2] : null;
+    const grandTotal = sumMoney(Array.from(streamMap.values()).map((s) => s.total));
+
+    const DIGITAL_CATS = new Set(['Membresías web', 'Productos digitales', 'Secretaria virtual']);
+    let digitalTotal = 0;
+
+    const rows = Array.from(streamMap.values())
+      .map((s) => {
+        const isDigital = DIGITAL_CATS.has(s.category);
+        if (isDigital) digitalTotal = roundMoney(digitalTotal + s.total);
+        const sharePct = grandTotal > 0 ? Math.round((s.total / grandTotal) * 100) : 0;
+        const avgTicket = s.count > 0 ? roundMoney(s.total / s.count) : 0;
+        const latestAmt = latestPeriod ? s.byMonth.get(latestPeriod) || 0 : 0;
+        const prevAmt = prevPeriod ? s.byMonth.get(prevPeriod) || 0 : 0;
+        let momPct: number | null = null;
+        if (prevPeriod && prevAmt > 0) {
+          momPct = Math.round(((latestAmt - prevAmt) / prevAmt) * 100);
+        }
+        return {
+          ...s,
+          isDigital,
+          sharePct,
+          avgTicket,
+          latestAmt,
+          momPct,
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+
+    const digitalSharePct = grandTotal > 0 ? Math.round((digitalTotal / grandTotal) * 100) : 0;
+    return { rows, grandTotal, digitalTotal, digitalSharePct, latestPeriod };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, selectedYearFilter, effectiveFocus, ratesData]);
+
   const kpis = useMemo(() => {
     if (buckets.length === 0) {
       return {
@@ -265,9 +338,18 @@ export function CrecimientoSection({
             >
               Por años
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('businesses')}
+              className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[30px] ${
+                viewMode === 'businesses' ? 'bg-[#FCE79C] text-[#4A2E1B]' : 'text-[#7B583E]'
+              }`}
+            >
+              Mis negocios
+            </button>
           </div>
 
-          {viewMode === 'months' && discoveredYears.length > 1 && (
+          {viewMode !== 'years' && discoveredYears.length > 1 && (
             <select
               aria-label="Filtrar por año"
               value={selectedYearFilter}
@@ -299,7 +381,156 @@ export function CrecimientoSection({
         </div>
       </div>
 
-      {buckets.length === 0 ? (
+      {viewMode === 'businesses' ? (
+        businessStreams.rows.length === 0 ? (
+          <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
+            <EmptyStateCard
+              title="Cargá tus primeros ingresos"
+              description="Cuando registres cobros de Pilates, Secretaria virtual, Membresías web o Productos digitales, vas a ver aquí qué porcentaje viene de tus negocios digitales y cuál de tus horas 1 a 1."
+              actionLabel="Agregar ingreso"
+              onAction={() => onQuickAddTransaction('income')}
+              illustration={ILLUSTRATIONS.crecimiento}
+            />
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+            {/* Digital vs 1:1 Summary Strip */}
+            <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="doodle-card px-3 py-2 min-w-0">
+                <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
+                  Ingresos analizados
+                </p>
+                <p className="font-numeric font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
+                  {formatMoney(businessStreams.grandTotal, displayCurrency)}
+                </p>
+                <p className="text-[10px] text-[#7B583E] truncate">
+                  {businessStreams.rows.length} fuente{businessStreams.rows.length === 1 ? '' : 's'} activas
+                </p>
+              </div>
+
+              <div className="doodle-card px-3 py-2 min-w-0 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-[10.5px] font-semibold text-[#7B583E] inline-flex items-center gap-1 truncate">
+                    <Sparkles className="w-3 h-3 text-[#B85B14] shrink-0" />
+                    <span>Digital & Remoto</span>
+                  </p>
+                  <span className="font-numeric font-bold text-xs text-[#3C6E29]">
+                    {businessStreams.digitalSharePct}%
+                  </span>
+                </div>
+                <SlimProgressBar
+                  percent={businessStreams.digitalSharePct}
+                  fillClass="bg-[#A5C48D]"
+                />
+                <p className="text-[10px] font-numeric text-[#7B583E] truncate">
+                  {formatMoney(businessStreams.digitalTotal, displayCurrency)} en negocios escalables/remotos
+                </p>
+              </div>
+
+              <div className="doodle-card px-3 py-2 min-w-0 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
+                    Mayor fuente
+                  </p>
+                  <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                    {businessStreams.rows[0].category}
+                  </p>
+                  <p className="text-[10px] font-numeric text-[#3C6E29] truncate">
+                    {businessStreams.rows[0].sharePct}% del total
+                  </p>
+                </div>
+                {onAskClara && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskClara(
+                        'Analizá la mezcla de mis ingresos entre Pilates, Secretaria virtual y mis negocios digitales, y armame un plan simple para hacer crecer los ingresos digitales sin agotarme.'
+                      )
+                    }
+                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-[#B85B14]" />
+                    <span>Estrategia</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Per-Activity Cards */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 content-start">
+              {businessStreams.rows.map((stream) => {
+                const usePhoto = hasCustomTransactionIcon('income', stream.category);
+                const iconSrc = getTransactionIconSrc('income', stream.category);
+                return (
+                  <article
+                    key={stream.category}
+                    className="doodle-card p-3 flex flex-col justify-between gap-2 min-w-0"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {usePhoto ? (
+                          <PhotoIllustrationImg
+                            src={iconSrc}
+                            alt=""
+                            framed
+                            className="w-10 h-10 shrink-0"
+                          />
+                        ) : (
+                          <IllustrationImg src={iconSrc} alt="" className="w-10 h-10 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <h2 className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                            {stream.category}
+                          </h2>
+                          <p className="text-[10.5px] text-[#7B583E] font-numeric truncate">
+                            {stream.count} {stream.count === 1 ? 'cobro' : 'cobros'} · Prom.{' '}
+                            {formatMoney(stream.avgTicket, displayCurrency)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29]">
+                          {formatMoney(stream.total, displayCurrency)}
+                        </p>
+                        <p className="text-[10px] font-numeric text-[#7B583E]">
+                          {stream.sharePct}% del total
+                          {stream.momPct !== null
+                            ? ` · ${stream.momPct >= 0 ? '▲+' : '▼'}${stream.momPct}%`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <SlimProgressBar
+                      percent={stream.sharePct}
+                      fillClass={stream.isDigital ? 'bg-[#A5C48D]' : 'bg-[#FCE79C]'}
+                    />
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-[#7B583E] truncate">
+                        {stream.isDigital ? 'Negocio digital / remoto' : 'Actividad presencial / activa'}
+                      </span>
+                      {onAskClara && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAskClara(
+                              `¿Cómo puedo optimizar precios, orden y crecimiento en ${stream.category} según lo que vengo cobrando?`
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-full border border-[#4A2E1B]/35 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[10.5px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+                        >
+                          Consultar a Clara
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )
+      ) : buckets.length === 0 ? (
         <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
           <EmptyStateCard
             title="Aún no hay historia para graficar"

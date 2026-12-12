@@ -15,9 +15,20 @@ import {
 } from '../types.ts';
 import { IllustrationImg, PhotoIllustrationImg } from './DoodleChrome.tsx';
 
+export interface TransactionDraft {
+  type?: TransactionType;
+  description?: string;
+  amount?: number;
+  currency?: CurrencyCode;
+  category?: string;
+  date?: string;
+  notes?: string;
+}
+
 interface TransactionModalProps {
   open: boolean;
   initialType: TransactionType;
+  initialDraft?: TransactionDraft | null;
   defaultCurrency: CurrencyCode;
   editingTransaction: Transaction | null;
   busy: boolean;
@@ -53,6 +64,7 @@ const QUICK_INCOME_CATS = [
 export function TransactionModal({
   open,
   initialType,
+  initialDraft = null,
   defaultCurrency,
   editingTransaction,
   busy,
@@ -81,6 +93,22 @@ export function TransactionModal({
       setCategory(editingTransaction.category);
       setDate(editingTransaction.date);
       setNotes(editingTransaction.notes || '');
+    } else if (initialDraft) {
+      const resolvedType = initialDraft.type || initialType;
+      const validCats = resolvedType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      setType(resolvedType);
+      setDescription(initialDraft.description || '');
+      setAmountStr(
+        initialDraft.amount && initialDraft.amount > 0 ? String(initialDraft.amount) : ''
+      );
+      setCurrency(initialDraft.currency || defaultCurrency);
+      setCategory(
+        initialDraft.category && validCats.includes(initialDraft.category)
+          ? initialDraft.category
+          : validCats[0]
+      );
+      setDate(initialDraft.date || getTodayDateStr());
+      setNotes(initialDraft.notes || '');
     } else {
       setType(initialType);
       setDescription('');
@@ -90,7 +118,7 @@ export function TransactionModal({
       setDate(getTodayDateStr());
       setNotes('');
     }
-  }, [open, editingTransaction, initialType, defaultCurrency]);
+  }, [open, editingTransaction, initialDraft, initialType, defaultCurrency]);
 
   useEffect(() => {
     if (!open) return;
