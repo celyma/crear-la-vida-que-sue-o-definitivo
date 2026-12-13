@@ -9,6 +9,7 @@ import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   claimInitialPin,
+  clearSyncedOwnerPin,
   ensureFirebaseAdminApp,
   fetchLiveArgentinaBenchmarks,
   fetchLiveExchangeRates,
@@ -16,6 +17,7 @@ import {
   getPinConfigStatus,
   hashPinValue,
   loginWithPin,
+  setSyncedOwnerPin,
   synthesizeClaraSpeech,
   transcribeAssistantAudio,
   verifyOwnerBearer,
@@ -60,6 +62,20 @@ async function startServer() {
 
   app.get('/api/security/pin/status', (_req: Request, res: Response) => {
     res.json(getPinConfigStatus());
+  });
+
+  app.post('/api/security/pin/sync', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) => {
+    const body = (req.body || {}) as { pinHash?: unknown; pinSalt?: unknown; pinUpdatedAt?: unknown };
+    const result = setSyncedOwnerPin(body.pinHash, body.pinSalt, body.pinUpdatedAt);
+    if (result.ok === false) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    return res.json({ synced: true });
+  });
+
+  app.delete('/api/security/pin/sync', requireOwnerAuth, (_req: AuthenticatedRequest, res: Response) => {
+    clearSyncedOwnerPin();
+    return res.json({ synced: false });
   });
 
   app.post('/api/security/pin/claim', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) => {

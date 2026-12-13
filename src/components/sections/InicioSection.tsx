@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BellRing, CalendarDays, ChevronRight, FileText, Lock } from 'lucide-react';
+import { BellRing, CalendarDays, ChevronRight, FileText } from 'lucide-react';
 import {
   convertAmount,
   formatMoney,
@@ -40,8 +40,6 @@ interface InicioSectionProps {
   onConnectCalendar?: () => void;
   settings: UserSettings;
   ratesData: ExchangeRatesData | null;
-  pinEnabled?: boolean;
-  onLock?: () => void;
   onNavigate: (section: SectionId) => void;
   onAskClara?: (presetQuestion: string) => void;
   onQuickAddTransaction: (type: TransactionType, draft?: TransactionDraft) => void;
@@ -71,8 +69,6 @@ export function InicioSection({
   onConnectCalendar,
   settings,
   ratesData,
-  pinEnabled = false,
-  onLock,
   onNavigate,
   onAskClara,
   onQuickAddTransaction,
@@ -258,25 +254,23 @@ export function InicioSection({
   );
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2 sm:gap-3 overflow-hidden">
-      {/* Compact Header + Quick Actions (sm+) + Period */}
+    <div className="h-full min-h-0 flex flex-col gap-2 sm:gap-3 overflow-y-auto overscroll-contain sm:overflow-hidden pb-1 sm:pb-0">
+      {/* Compact Header + Quick Actions (md+) + Period */}
       <div className="shrink-0 flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-2">
-          <IllustrationImg
-            src={ILLUSTRATIONS.inicio}
-            alt=""
-            className="w-8 h-8 sm:hidden shrink-0"
-          />
-          <h1 className="font-display text-[15px] min-[380px]:text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+          <h1 className="hidden md:block font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Creando la vida que sueño
           </h1>
+          <span className="md:hidden font-display text-sm font-bold text-[#7B583E] truncate">
+            Hola, {settings.displayName || 'Cely'} · Tu mes
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onQuickAddTransaction('income')}
-            className="hidden sm:inline-flex doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1.5 items-center gap-1 text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
+            className="hidden sm:inline-flex md:hidden lg:inline-flex doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1.5 items-center gap-1 text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
           >
             <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
             <span>+ Ingreso</span>
@@ -284,7 +278,7 @@ export function InicioSection({
           <button
             type="button"
             onClick={() => onQuickAddTransaction('expense')}
-            className="hidden sm:inline-flex doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1.5 items-center gap-1 text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
+            className="hidden sm:inline-flex md:hidden lg:inline-flex doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1.5 items-center gap-1 text-xs font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
           >
             <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
             <span>+ Gasto</span>
@@ -293,7 +287,7 @@ export function InicioSection({
             aria-label="Mes y año"
             value={selectedPeriod}
             onChange={(e) => onChangePeriod(e.target.value)}
-            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 sm:py-1.5 font-display font-semibold text-[11px] sm:text-xs text-[#4A2E1B] cursor-pointer min-h-[34px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 sm:py-1.5 font-display font-semibold text-[11.5px] sm:text-xs text-[#4A2E1B] cursor-pointer min-h-[36px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
           >
             {availablePeriods.map((p) => (
               <option key={p} value={p}>
@@ -301,17 +295,6 @@ export function InicioSection({
               </option>
             ))}
           </select>
-          {pinEnabled && onLock && (
-            <button
-              type="button"
-              onClick={onLock}
-              aria-label="Bloquear app"
-              title="Bloquear app"
-              className="md:hidden doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] p-1.5 text-[#4A2E1B] cursor-pointer min-h-[34px] min-w-[34px] flex items-center justify-center"
-            >
-              <Lock className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -618,9 +601,9 @@ export function InicioSection({
       {/* Kawaii App Tiles Grid (2-col square pastel tiles on phone, 3-col tablet, 4-col PC) */}
       <section
         aria-label="Secciones de la app"
-        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+        className="sm:flex-1 sm:min-h-0 flex flex-col sm:overflow-hidden"
       >
-        <div className="flex-1 min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3 content-start sm:content-stretch overflow-y-auto overscroll-contain pr-0.5 pb-1">
+        <div className="sm:flex-1 sm:min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3 content-start sm:content-stretch sm:overflow-y-auto overscroll-contain pr-0.5 pb-1">
           {sectionTiles.map((tile) => (
             <button
               key={tile.id}

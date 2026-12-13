@@ -202,27 +202,27 @@ export function PresupuestoSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-y-auto overscroll-contain md:overflow-hidden">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between md:justify-between gap-2">
+        <div className="hidden md:flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-11 h-11 lg:w-12 lg:h-12" />
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Presupuesto
             </h1>
-            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+            <p className="text-xs text-[#7B583E] truncate">
               Controla tus límites de gasto por período y categoría en tiempo real
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center justify-between md:justify-end gap-1.5 sm:gap-2 w-full md:w-auto">
           <select
             aria-label="Período de presupuesto"
             value={selectedPeriod}
             onChange={(e) => onChangePeriod(e.target.value)}
-            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-display font-semibold cursor-pointer"
+            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 text-xs sm:text-sm font-display font-semibold cursor-pointer min-h-[38px]"
           >
             {availablePeriods.map((p) => (
               <option key={p} value={p}>
@@ -233,7 +233,7 @@ export function PresupuestoSection({
           <button
             type="button"
             onClick={openCreate}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 sm:px-3.5 py-1 sm:py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 sm:px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
           >
             <Plus className="w-4 h-4" />
             <span>Crear presupuesto</span>
@@ -241,7 +241,7 @@ export function PresupuestoSection({
         </div>
       </div>
 
-      {/* Budgets List (Paginated, zero scroll) */}
+      {/* Budgets List */}
       {enrichedBudgets.length === 0 ? (
         <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
           <EmptyStateCard
@@ -253,7 +253,7 @@ export function PresupuestoSection({
           />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+        <div className="flex-1 min-h-[240px] md:min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {pagedBudgets.map((b) => (
               <article key={b.id} className="doodle-card p-3.5 space-y-2.5">

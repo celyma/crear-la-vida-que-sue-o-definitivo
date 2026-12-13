@@ -277,15 +277,15 @@ export function HistorialSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex items-center gap-2">
-        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-y-auto overscroll-contain md:overflow-hidden">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="hidden md:flex shrink-0 items-center gap-2">
+        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-11 h-11 lg:w-12 lg:h-12" />
         <div className="min-w-0">
-          <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
+          <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Historial
           </h1>
-          <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+          <p className="text-xs text-[#7B583E] truncate">
             Archivo cronológico de ingresos, gastos, balances y metas
           </p>
         </div>
@@ -453,8 +453,8 @@ export function HistorialSection({
         </div>
       )}
 
-      {/* 2-Column Desktop View (Paginated, zero scroll) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch overflow-hidden">
+      {/* 2-Column Desktop View */}
+      <div className="flex-1 min-h-[240px] md:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch overflow-hidden">
         {periodSummaries.length > 0 && (
           <section
             aria-labelledby="hist-balances-heading"

@@ -205,12 +205,29 @@ export function FloatingAssistant({
   }, [presetPrompt, onConsumePresetPrompt, sendQuestion]);
 
   return (
-    <div className="fixed bottom-[64px] right-2 sm:bottom-4 sm:right-4 md:bottom-5 md:right-5 z-40 flex flex-col items-end gap-2">
+    <div
+      className={
+        open
+          ? 'fixed inset-0 z-50 flex items-end justify-center bg-[#4A2E1B]/45 backdrop-blur-xs md:inset-auto md:bottom-5 md:right-5 md:bg-transparent md:backdrop-blur-none md:pointer-events-none md:flex-col md:items-end md:gap-2'
+          : 'hidden md:flex fixed md:bottom-5 md:right-5 z-40 flex-col items-end gap-2'
+      }
+      onClick={(e) => {
+        if (open && e.target === e.currentTarget) {
+          onToggleOpen(false);
+        }
+      }}
+    >
       {open && (
         <section
+          role="dialog"
+          aria-modal="true"
           aria-label="Chat con Contadora y Secretaria"
-          className="doodle-card w-[calc(100vw-1rem)] sm:w-[395px] md:w-[410px] max-h-[64dvh] sm:max-h-[72dvh] flex flex-col overflow-hidden shadow-[0_12px_30px_rgba(74,46,27,0.22)]"
+          className="pointer-events-auto doodle-card w-full md:w-[410px] rounded-b-none rounded-t-[26px] md:rounded-[26px] max-h-[84dvh] md:max-h-[72dvh] flex flex-col overflow-hidden shadow-[0_12px_30px_rgba(74,46,27,0.22)] pb-safe md:pb-0"
         >
+          {/* Mobile sheet grab handle */}
+          <div className="md:hidden shrink-0 bg-[#FCE79C] pt-2 flex justify-center" aria-hidden="true">
+            <span className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25" />
+          </div>
           {/* Header with Secretary Accountant Avatar */}
           <div className="shrink-0 bg-[#FCE79C] border-b-2 border-[#4A2E1B] px-3 py-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -448,7 +465,7 @@ export function FloatingAssistant({
 
                     {msg.sources && msg.sources.length > 0 && (
                       <div className="mt-2 pt-1.5 border-t border-[#4A2E1B]/15 space-y-1">
-                        <p className="text-[9.5px] font-bold uppercase tracking-wide text-[#7B583E]">
+                        <p className="text-[10px] font-bold text-[#7B583E]">
                           Fuentes actualizadas:
                         </p>
                         <div className="flex flex-wrap gap-1">
@@ -585,7 +602,7 @@ export function FloatingAssistant({
         </section>
       )}
 
-      {/* Persistent Floating Launcher Button */}
+      {/* Persistent Floating Launcher Button (Tablet & Desktop; mobile uses tab bar + top bar) */}
       <button
         type="button"
         onClick={() => {
@@ -595,7 +612,7 @@ export function FloatingAssistant({
         title={open ? 'Cerrar chat con Clara' : 'Consultar a Clara'}
         aria-label={open ? 'Cerrar chat con Clara' : 'Abrir chat con Clara'}
         aria-expanded={open}
-        className="group relative w-11 h-11 sm:w-14 sm:h-14 rounded-2xl border-2 border-[#4A2E1B] bg-[#FAF4E4] hover:bg-[#FCE79C] p-1 shadow-[0_3px_0_#4A2E1B] sm:shadow-[0_4px_0_#4A2E1B] active:translate-y-0.5 active:shadow-[0_2px_0_#4A2E1B] transition-all cursor-pointer flex items-center justify-center"
+        className="pointer-events-auto hidden md:flex group relative w-14 h-14 rounded-2xl border-2 border-[#4A2E1B] bg-[#FAF4E4] hover:bg-[#FCE79C] p-1 shadow-[0_4px_0_#4A2E1B] active:translate-y-0.5 active:shadow-[0_2px_0_#4A2E1B] transition-all cursor-pointer items-center justify-center"
       >
         <img
           src={ILLUSTRATIONS.contadoraAvatar}

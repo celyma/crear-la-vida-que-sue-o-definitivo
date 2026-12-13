@@ -389,16 +389,16 @@ export function MetasSection({
     GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
+    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-y-auto overscroll-contain md:overflow-hidden">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-end md:justify-between gap-2">
+        <div className="hidden md:flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-11 h-11 lg:w-12 lg:h-12" />
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Sueños y metas
             </h1>
-            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+            <p className="text-xs text-[#7B583E] truncate">
               Organiza tus objetivos de ahorro y celebra cada logro
             </p>
           </div>
@@ -407,7 +407,7 @@ export function MetasSection({
         <button
           type="button"
           onClick={() => openCreateModal()}
-          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 sm:px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+          className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 sm:px-3.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
         >
           <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
           <span>Crear meta</span>
@@ -532,7 +532,7 @@ export function MetasSection({
           />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+        <div className="flex-1 min-h-[240px] md:min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 content-start flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {pagedGoals.map((goal) => {
               const meta = parseGoalMeta(goal.description);

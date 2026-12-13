@@ -128,16 +128,16 @@ export function MovimientosSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.movimientos} alt="" className="w-9 h-9 sm:w-12 sm:h-12" />
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-y-auto overscroll-contain md:overflow-hidden">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-end md:justify-between gap-2">
+        <div className="hidden md:flex items-center gap-2 min-w-0">
+          <IllustrationImg src={ILLUSTRATIONS.movimientos} alt="" className="w-11 h-11 lg:w-12 lg:h-12" />
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Movimientos
             </h1>
-            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+            <p className="text-xs text-[#7B583E] truncate">
               Ingresos y gastos separados por moneda original
             </p>
           </div>
@@ -147,17 +147,17 @@ export function MovimientosSection({
           <button
             type="button"
             onClick={() => onOpenNew('income')}
-            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 sm:px-3 py-1 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1.5 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
           >
-            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
+            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
             <span>+ Ingreso</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenNew('expense')}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1.5 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
           >
-            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5 sm:w-6 sm:h-6" />
+            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
             <span>+ Gasto</span>
           </button>
         </div>
@@ -317,7 +317,7 @@ export function MovimientosSection({
           />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 doodle-card flex flex-col justify-between overflow-hidden">
+        <div className="flex-1 min-h-[240px] md:min-h-0 doodle-card flex flex-col justify-between overflow-hidden">
           <div className="divide-y-2 divide-[#4A2E1B]/10 flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {pagedTransactions.map((tx) => (
               <div

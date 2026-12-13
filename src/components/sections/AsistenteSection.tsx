@@ -811,9 +811,9 @@ export function AsistenteSection({
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between md:justify-between gap-2">
+        <div className="hidden md:flex items-center gap-2.5 min-w-0">
           <PhotoIllustrationImg
             src={ILLUSTRATIONS.contadoraAvatar}
             alt="Clara"
@@ -821,11 +821,11 @@ export function AsistenteSection({
             className="w-10 h-10 sm:w-11 sm:h-11"
           />
           <div className="min-w-0">
-            <h1 className="font-display text-base sm:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
+            <h1 className="font-display text-lg lg:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
               <span>Clara · Asistente guía</span>
-              <MessageCircle className="w-4 h-4 text-[#F58E3C] shrink-0 hidden sm:inline" />
+              <MessageCircle className="w-4 h-4 text-[#F58E3C] shrink-0" />
             </h1>
-            <p className="hidden sm:block text-[11px] text-[#7B583E] truncate">
+            <p className="text-[11px] text-[#7B583E] truncate">
               {isMonthEnd
                 ? 'Cierre de fin de mes · Te guío paso a paso en tu economía'
                 : 'Ingresos, gastos, ahorro posible y metas en 4 pasos simples'}
@@ -833,7 +833,7 @@ export function AsistenteSection({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto flex-wrap">
           <button
             type="button"
             disabled={aiLoading || voice.isTranscribing}

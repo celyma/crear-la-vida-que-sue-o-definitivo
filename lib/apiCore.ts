@@ -60,6 +60,39 @@ export function ensureFirebaseAdminApp(): string {
   return projectId;
 }
 
+export interface SyncedOwnerPinRecord {
+  pinHash: string;
+  pinSalt: string;
+  pinUpdatedAt: string;
+}
+
+let syncedOwnerPin: SyncedOwnerPinRecord | null = null;
+
+export function setSyncedOwnerPin(
+  pinHash: unknown,
+  pinSalt: unknown,
+  pinUpdatedAt?: unknown
+): { ok: true } | { ok: false; status: number; error: string } {
+  if (
+    typeof pinHash !== 'string' ||
+    !/^[0-9a-f]{128}$/i.test(pinHash) ||
+    typeof pinSalt !== 'string' ||
+    !/^[0-9a-f]{32}$/i.test(pinSalt)
+  ) {
+    return { ok: false, status: 400, error: 'Formato de credenciales de PIN inválido.' };
+  }
+  syncedOwnerPin = {
+    pinHash,
+    pinSalt,
+    pinUpdatedAt: typeof pinUpdatedAt === 'string' ? pinUpdatedAt.slice(0, 64) : '',
+  };
+  return { ok: true };
+}
+
+export function clearSyncedOwnerPin(): void {
+  syncedOwnerPin = null;
+}
+
 function getEnvOwnerPin(): string | null {
   const raw = (process.env.OWNER_PIN || '').trim();
   if (/^\d{4,8}$/.test(raw)) {
@@ -68,9 +101,12 @@ function getEnvOwnerPin(): string | null {
   return null;
 }
 
-export function getPinConfigStatus(): { configured: boolean; mode: 'env' | 'none' } {
+export function getPinConfigStatus(): { configured: boolean; mode: 'env' | 'owner_hash' | 'none' } {
   if (getEnvOwnerPin()) {
     return { configured: true, mode: 'env' };
+  }
+  if (syncedOwnerPin) {
+    return { configured: true, mode: 'owner_hash' };
   }
   return { configured: false, mode: 'none' };
 }
@@ -137,11 +173,13 @@ export function hashPinValue(pin: string):
   }
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(pin, salt, 64).toString('hex');
+  const pinUpdatedAt = new Date().toISOString();
+  syncedOwnerPin = { pinHash: hash, pinSalt: salt, pinUpdatedAt };
   return {
     ok: true,
     pinHash: hash,
     pinSalt: salt,
-    pinUpdatedAt: new Date().toISOString(),
+    pinUpdatedAt,
   };
 }
 
@@ -247,11 +285,15 @@ export function loginWithPin(attemptKey: string, pin: unknown):
     const a = Buffer.from(pin.padEnd(16, '\0'), 'utf8');
     const b = Buffer.from(envPin.padEnd(16, '\0'), 'utf8');
     isMatch = pin.length === envPin.length && crypto.timingSafeEqual(a, b);
+  } else if (syncedOwnerPin) {
+    const derived = crypto.scryptSync(pin, syncedOwnerPin.pinSalt, 64);
+    const expected = Buffer.from(syncedOwnerPin.pinHash, 'hex');
+    isMatch = derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
   } else {
     return {
       ok: false,
       status: 400,
-      error: 'Aún no hay un PIN configurado en el servidor.',
+      error: 'Aún no activaste un PIN en tu cuenta. Entrá con celymadu@gmail.com y configuralo una vez.',
     };
   }
 

@@ -1,10 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { AlertCircle, Check, ChevronLeft, CloudOff, Loader2, Plus } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  Cloud,
+  CloudOff,
+  Fingerprint,
+  KeyRound,
+  Loader2,
+  Lock,
+  Plus,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AuthGate } from './components/AuthGate.tsx';
 import { ContributeModal } from './components/ContributeModal.tsx';
-import { IllustrationImg } from './components/DoodleChrome.tsx';
+import { IllustrationImg, PhotoIllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { FloatingAssistant } from './components/FloatingAssistant.tsx';
 import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
@@ -30,6 +43,7 @@ import {
   clearBiometricEnrollment,
   clearOfflinePinVerifier,
   enrollDeviceBiometric,
+  getEnrolledBiometricInfo,
   hasBiometricEnrolled,
   isBiometricPlatformSupported,
   readCachedSecurityMeta,
@@ -185,6 +199,14 @@ async function safeReadJson<T>(res: Response): Promise<T | null> {
   }
 }
 
+const VALID_SECTION_IDS = new Set<SectionId>(NAV_ITEMS.map((item) => item.id));
+
+function readSectionFromHash(): SectionId {
+  if (typeof window === 'undefined') return 'inicio';
+  const raw = window.location.hash.replace(/^#/, '').trim().toLowerCase() as SectionId;
+  return VALID_SECTION_IDS.has(raw) ? raw : 'inicio';
+}
+
 function FinanceAppContent() {
   const isOnline = useOnlineStatus();
   const [authReady, setAuthReady] = useState(false);
@@ -194,9 +216,25 @@ function FinanceAppContent() {
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [pinSessionToken, setPinSessionToken] = useState<string | null>(null);
   const [pinPreVerified, setPinPreVerified] = useState(false);
-  const [serverPinMode, setServerPinMode] = useState<'env' | 'none'>('none');
+  const [serverPinMode, setServerPinMode] = useState<'env' | 'owner_hash' | 'none'>('none');
+  const [quickSecDismissed, setQuickSecDismissed] = useState<boolean>(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem('cely_quick_sec_dismissed_v1') === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [quickSecCompletedPin, setQuickSecCompletedPin] = useState(false);
+  const [quickPin1, setQuickPin1] = useState('');
+  const [quickPin2, setQuickPin2] = useState('');
+  const [quickSecBusy, setQuickSecBusy] = useState(false);
+  const [quickSecFeedback, setQuickSecFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const [activeSection, setActiveSection] = useState<SectionId>('inicio');
+  const [activeSection, setActiveSectionState] = useState<SectionId>(() => readSectionFromHash());
+  const [navHistory, setNavHistory] = useState<SectionId[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<string>(getCurrentPeriod());
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -266,6 +304,109 @@ function FinanceAppContent() {
     return () => window.clearTimeout(timer);
   }, [saveStatus]);
 
+  const navigateToSection = useCallback(
+    (next: SectionId, options?: { replace?: boolean; fromPopState?: boolean }) => {
+      if (!VALID_SECTION_IDS.has(next)) return;
+      setActiveSectionState((prev) => {
+        if (prev === next) return prev;
+        if (!options?.replace && !options?.fromPopState) {
+          setNavHistory((hist) => [...hist.slice(-19), prev]);
+        }
+        return next;
+      });
+      if (typeof window !== 'undefined' && !options?.fromPopState) {
+        const targetHash = `#${next}`;
+        if (window.location.hash !== targetHash) {
+          if (options?.replace) {
+            window.history.replaceState({ section: next }, '', targetHash);
+          } else {
+            window.history.pushState({ section: next }, '', targetHash);
+          }
+        }
+      }
+    },
+    []
+  );
+
+  const navigateBack = useCallback(() => {
+    const prev = navHistory[navHistory.length - 1];
+    if (prev && prev !== activeSection) {
+      setNavHistory((hist) => hist.slice(0, -1));
+      setActiveSectionState(prev);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({ section: prev }, '', `#${prev}`);
+      }
+      return;
+    }
+    if (activeSection !== 'inicio') {
+      setNavHistory([]);
+      setActiveSectionState('inicio');
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({ section: 'inicio' }, '', '#inicio');
+      }
+    }
+  }, [navHistory, activeSection]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initial = readSectionFromHash();
+    window.history.replaceState({ section: initial }, '', `#${initial}`);
+
+    const onPopState = (ev: PopStateEvent) => {
+      const fromState = ev.state?.section as SectionId | undefined;
+      const candidate =
+        fromState && VALID_SECTION_IDS.has(fromState) ? fromState : readSectionFromHash();
+
+      if (txModalOpen) {
+        setTxModalOpen(false);
+        setEditingTx(null);
+        setTxModalDraft(null);
+      }
+      if (floatingChatOpen) {
+        setFloatingChatOpen(false);
+      }
+
+      setNavHistory((hist) => {
+        if (hist.length > 0 && hist[hist.length - 1] === candidate) {
+          return hist.slice(0, -1);
+        }
+        return hist;
+      });
+      setActiveSectionState(candidate);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [txModalOpen, floatingChatOpen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !isTyping) {
+        if (ev.key === 'ArrowLeft') {
+          ev.preventDefault();
+          navigateBack();
+          return;
+        }
+        const digit = Number(ev.key);
+        if (digit >= 1 && digit <= NAV_ITEMS.length) {
+          ev.preventDefault();
+          navigateToSection(NAV_ITEMS[digit - 1].id);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigateBack, navigateToSection]);
+
   useEffect(() => {
     let cancelled = false;
     void isBiometricPlatformSupported().then((supported) => {
@@ -284,7 +425,9 @@ function FinanceAppContent() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     let cancelled = false;
     fetch('/api/security/pin/status')
-      .then(async (r) => (r.ok ? await safeReadJson<{ mode?: 'env' | 'none' }>(r) : null))
+      .then(async (r) =>
+        r.ok ? await safeReadJson<{ mode?: 'env' | 'owner_hash' | 'none' }>(r) : null
+      )
       .then((data) => {
         if (!cancelled && data?.mode) {
           setServerPinMode(data.mode);
@@ -402,6 +545,45 @@ function FinanceAppContent() {
       unsubSecurity();
     };
   }, [authReady, user]);
+
+  useEffect(() => {
+    if (!authReady || !user || !isOnline) return;
+    if (!security?.pinEnabled || !security.pinHash || !security.pinSalt) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/security/pin/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            pinHash: security.pinHash,
+            pinSalt: security.pinSalt,
+            pinUpdatedAt: security.pinUpdatedAt,
+          }),
+        });
+        if (res.ok && !cancelled) {
+          setServerPinMode((prev) => (prev === 'env' ? 'env' : 'owner_hash'));
+        }
+      } catch {
+        // Ignore transient server sync failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    user,
+    isOnline,
+    security?.pinEnabled,
+    security?.pinHash,
+    security?.pinSalt,
+    security?.pinUpdatedAt,
+  ]);
 
   const pinLockAvailable = Boolean(security?.pinEnabled || serverPinMode === 'env');
   const needsPinUnlock = Boolean(user && securityLoaded && pinLockAvailable && !pinUnlocked);
@@ -1113,18 +1295,35 @@ function FinanceAppContent() {
         pinUpdatedAt: data.pinUpdatedAt,
       });
       await saveOfflinePinVerifier(user.uid, pin);
+      setServerPinMode((prev) => (prev === 'env' ? 'env' : 'owner_hash'));
       setPinUnlocked(true);
     });
   };
 
   const handleBiometricUnlock = async () => {
-    if (!user) return;
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const res = await verifyDeviceBiometric(user.uid);
+      if (user) {
+        const res = await verifyDeviceBiometric(user.uid);
+        if (res.ok) {
+          setPinUnlocked(true);
+          return;
+        }
+        setAuthError(res.error || 'No se pudo verificar tu huella.');
+        return;
+      }
+
+      const bioInfo = getEnrolledBiometricInfo();
+      if (!bioInfo || bioInfo.email !== AUTHORIZED_EMAIL) {
+        setAuthError(
+          `Todavía no registraste tu huella para ${AUTHORIZED_EMAIL} en este dispositivo.`
+        );
+        return;
+      }
+      const res = await verifyDeviceBiometric(bioInfo.uid);
       if (res.ok) {
-        setPinUnlocked(true);
+        setPinPreVerified(true);
         return;
       }
       setAuthError(res.error || 'No se pudo verificar tu huella.');
@@ -1257,15 +1456,22 @@ function FinanceAppContent() {
   }
 
   if (!user) {
+    const signedOutBioInfo = getEnrolledBiometricInfo();
+    const signedOutBioReady = Boolean(
+      signedOutBioInfo && signedOutBioInfo.email === AUTHORIZED_EMAIL
+    );
     return (
       <AuthGate
         mode="signin"
         authError={authError}
         busy={authBusy}
         pinPreVerified={pinPreVerified}
+        biometricReady={signedOutBioReady}
+        ownerEmail={AUTHORIZED_EMAIL}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
         onVerifyPin={handleVerifyPin}
+        onBiometricUnlock={handleBiometricUnlock}
         onCancelPinPreVerify={() => {
           setPinPreVerified(false);
           setPinSessionToken(null);
@@ -1283,6 +1489,7 @@ function FinanceAppContent() {
         busy={authBusy}
         pinPreVerified={pinPreVerified}
         biometricReady={Boolean(user && biometricEnrolled)}
+        ownerEmail={AUTHORIZED_EMAIL}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
         onVerifyPin={handleVerifyPin}
@@ -1293,6 +1500,71 @@ function FinanceAppContent() {
   }
 
   const activeNavMeta = NAV_ITEMS.find((item) => item.id === activeSection);
+  const previousSectionId = navHistory[navHistory.length - 1];
+  const previousNavMeta = previousSectionId
+    ? NAV_ITEMS.find((item) => item.id === previousSectionId)
+    : undefined;
+  const backButtonLabel = previousNavMeta
+    ? previousNavMeta.shortLabel
+    : 'Inicio';
+
+  const hasClaraAlerts = Boolean(
+    remindersOverview.urgentItems.length > 0 ||
+      remindersOverview.hasMonotributoInvoiceWarning ||
+      remindersOverview.unbilledIncomeStreams.length > 0 ||
+      calendarOverview.anticipationEvents.length > 0
+  );
+
+  const renderTopSyncBadge = (compact = false) => {
+    if (!isOnline) {
+      return (
+        <span
+          title="Sin conexión · Modo local"
+          className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/35 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0"
+        >
+          <CloudOff className="w-3 h-3 text-[#B85B14]" />
+          {!compact && <span>Local</span>}
+        </span>
+      );
+    }
+    if (syncError) {
+      return (
+        <span
+          role="alert"
+          title={syncError}
+          className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B] bg-[#FAD3CB] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0 max-w-[130px] truncate"
+        >
+          <AlertCircle className="w-3 h-3 shrink-0" />
+          <span className="truncate">Error sync</span>
+        </span>
+      );
+    }
+    if (saveStatus === 'saving') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0">
+          <Loader2 className="w-3 h-3 animate-spin text-[#B85B14]" />
+          {!compact && <span>Guardando</span>}
+        </span>
+      );
+    }
+    if (saveStatus === 'saved') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#E8F2DF] px-2 py-0.5 text-[10.5px] font-bold text-[#3C6E29] whitespace-nowrap shrink-0">
+          <Check className="w-3 h-3" />
+          {!compact && <span>Guardado</span>}
+        </span>
+      );
+    }
+    if (!compact) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/15 bg-[#FFFDF7] px-2 py-0.5 text-[10.5px] font-semibold text-[#3C6E29] whitespace-nowrap shrink-0">
+          <Cloud className="w-3 h-3" />
+          <span>Al día</span>
+        </span>
+      );
+    }
+    return null;
+  };
 
   return (
     <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
@@ -1303,7 +1575,7 @@ function FinanceAppContent() {
 
       <Navigation
         activeSection={activeSection}
-        onSelect={(s) => setActiveSection(s)}
+        onSelect={(s) => navigateToSection(s)}
         onQuickAddTransaction={(type) => {
           setEditingTx(null);
           setTxModalDraft(null);
@@ -1314,73 +1586,159 @@ function FinanceAppContent() {
         isOnline={isOnline}
         saveStatus={saveStatus}
         syncError={syncError}
+        hasClaraAlerts={hasClaraAlerts}
         onLock={handleLock}
         onSignOut={() => void handleSignOut()}
       />
 
-      {(!isOnline || saveStatus !== 'idle' || syncError) && (
-        <div
-          className={`md:hidden fixed ${
-            activeSection === 'inicio' ? 'top-2' : 'top-12'
-          } left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all`}
-        >
-          {!isOnline ? (
-            <div className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-              <CloudOff className="w-3.5 h-3.5 text-[#B85B14]" />
-              <span>Sin conexión</span>
-            </div>
-          ) : syncError ? (
-            <div
-              role="alert"
-              className="pointer-events-auto rounded-full border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm max-w-[90vw] truncate"
-            >
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{syncError}</span>
-            </div>
-          ) : saveStatus === 'saving' ? (
-            <div className="rounded-full border-2 border-[#4A2E1B] bg-[#FCE79C] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Guardando...</span>
+      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-3.5 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
+        {/* 1) MOBILE NATIVE TOP APP BAR (< 768px) — replaces duplicate section titles + overlapping badges */}
+        <header className="md:hidden shrink-0 h-[44px] pb-1 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-2 pt-safe">
+          {activeSection === 'inicio' ? (
+            <div className="flex items-center gap-2 min-w-0">
+              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-7 h-7 shrink-0" />
+              <span className="font-display font-bold text-[15px] text-[#4A2E1B] truncate">
+                Creando la vida que sueño
+              </span>
             </div>
           ) : (
-            <div className="rounded-full border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-              <Check className="w-3.5 h-3.5" />
-              <span>Sincronizado</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-4 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
-        {activeSection !== 'inicio' && (
-          <header className="md:hidden shrink-0 pb-1.5 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-2 pt-safe">
             <button
               type="button"
-              onClick={() => setActiveSection('inicio')}
-              aria-label="Volver a Inicio"
-              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0"
+              onClick={navigateBack}
+              aria-label={`Volver a ${backButtonLabel}`}
+              className="inline-flex items-center gap-0.5 pl-1.5 pr-2.5 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0 whitespace-nowrap"
             >
-              <ChevronLeft className="w-4 h-4 -ml-0.5" />
-              <span>Inicio</span>
+              <ChevronLeft className="w-4 h-4 -ml-0.5 shrink-0" />
+              <span>{backButtonLabel}</span>
             </button>
+          )}
 
-            <span className="font-display font-bold text-sm text-[#4A2E1B] truncate">
+          {activeSection !== 'inicio' && (
+            <span className="font-display font-bold text-[14px] text-[#4A2E1B] truncate px-1 text-center flex-1 min-w-0">
               {activeNavMeta?.shortLabel || activeNavMeta?.label || ''}
             </span>
+          )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setEditingTx(null);
-                setTxModalType('expense');
-                setTxModalOpen(true);
-              }}
-              aria-label="Registrar movimiento rápido"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCE79C] border-2 border-[#4A2E1B] active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Anotar</span>
-            </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {renderTopSyncBadge(true)}
+
+            {activeSection !== 'asistente' && (
+              <button
+                type="button"
+                onClick={() => setFloatingChatOpen(true)}
+                aria-label="Abrir chat rápido con Clara"
+                title="Consultar a Clara"
+                className="relative w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FAF4E4] active:scale-95 flex items-center justify-center cursor-pointer shrink-0 p-0.5"
+              >
+                <PhotoIllustrationImg
+                  src={ILLUSTRATIONS.contadoraAvatar}
+                  alt="Clara"
+                  className="w-7 h-7"
+                />
+                {hasClaraAlerts && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#4A2E1B] bg-[#F58E3C]"
+                  />
+                )}
+              </button>
+            )}
+
+            {activeSection === 'inicio' ? (
+              pinLockAvailable && (
+                <button
+                  type="button"
+                  onClick={handleLock}
+                  aria-label="Bloquear app"
+                  title="Bloquear app"
+                  className="w-9 h-9 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
+                >
+                  <Lock className="w-4 h-4" />
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTx(null);
+                  setTxModalDraft(null);
+                  setTxModalType('expense');
+                  setTxModalOpen(true);
+                }}
+                aria-label="Registrar movimiento rápido"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCE79C] border-2 border-[#4A2E1B] active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Anotar</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* 2) TABLET NATIVE CONTEXT BAR (768px - 1023px) */}
+        <header className="hidden md:flex lg:hidden shrink-0 pb-1.5 mb-1.5 border-b border-[#4A2E1B]/12 items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {activeSection !== 'inicio' && (
+              <button
+                type="button"
+                onClick={navigateBack}
+                aria-label={`Volver a ${backButtonLabel}`}
+                className="inline-flex items-center gap-0.5 pl-1.5 pr-2.5 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:border-[#4A2E1B] active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0 whitespace-nowrap"
+              >
+                <ChevronLeft className="w-4 h-4 -ml-0.5 shrink-0" />
+                <span>{backButtonLabel}</span>
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 text-xs font-display font-bold text-[#7B583E] min-w-0 truncate">
+              <button
+                type="button"
+                onClick={() => navigateToSection('inicio')}
+                className="hover:text-[#4A2E1B] cursor-pointer truncate"
+              >
+                Inicio
+              </button>
+              {activeSection !== 'inicio' && (
+                <>
+                  <span aria-hidden="true">›</span>
+                  <span className="text-[#4A2E1B] truncate">{activeNavMeta?.label}</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {renderTopSyncBadge(false)}
+          </div>
+        </header>
+
+        {/* 3) DESKTOP NATIVE CONTEXT BREADCRUMB BAR (>= 1024px, shown in sub-sections) */}
+        {activeSection !== 'inicio' && (
+          <header className="hidden lg:flex shrink-0 pb-1.5 mb-1.5 border-b border-[#4A2E1B]/10 items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={navigateBack}
+                title="Volver a la pantalla anterior (Alt+Izquierda)"
+                className="inline-flex items-center gap-0.5 pl-1.5 pr-2.5 py-0.5 rounded-full bg-[#FFFDF7] border border-[#4A2E1B]/25 hover:border-[#4A2E1B] hover:bg-[#FCE79C]/50 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[30px] shrink-0 whitespace-nowrap transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 -ml-0.5 shrink-0" />
+                <span>Volver a {backButtonLabel}</span>
+              </button>
+              <nav aria-label="Ruta de navegación" className="flex items-center gap-1.5 text-xs font-semibold text-[#7B583E] truncate">
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('inicio')}
+                  className="hover:text-[#4A2E1B] hover:underline cursor-pointer"
+                >
+                  Inicio
+                </button>
+                <span aria-hidden="true">›</span>
+                <span className="font-bold text-[#4A2E1B] truncate">{activeNavMeta?.label}</span>
+              </nav>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {renderTopSyncBadge(false)}
+            </div>
           </header>
         )}
 
@@ -1408,9 +1766,7 @@ function FinanceAppContent() {
                 onConnectCalendar={() => void syncGoogleCalendar(true)}
                 settings={settings}
                 ratesData={ratesData}
-                pinEnabled={pinLockAvailable}
-                onLock={handleLock}
-                onNavigate={setActiveSection}
+                onNavigate={(s) => navigateToSection(s)}
                 onAskClara={(presetQuestion) => {
                   setFloatingChatOpen(true);
                   setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
@@ -1452,7 +1808,7 @@ function FinanceAppContent() {
                 }}
                 isOnline={isOnline}
                 getAuthToken={getAuthToken}
-                onNavigate={setActiveSection}
+                onNavigate={(s) => navigateToSection(s)}
               />
             )}
 
@@ -1659,6 +2015,18 @@ function FinanceAppContent() {
                   await runMutation(async () => {
                     await disableSecurityPin(user.uid);
                     clearOfflinePinVerifier();
+                    if (isOnline) {
+                      try {
+                        const token = await user.getIdToken();
+                        await fetch('/api/security/pin/sync', {
+                          method: 'DELETE',
+                          headers: { Authorization: `Bearer ${token}` },
+                        });
+                      } catch {
+                        // Ignore transient sync delete error
+                      }
+                    }
+                    setServerPinMode((prev) => (prev === 'env' ? 'env' : 'none'));
                   });
                 }}
                 onEnableBiometric={handleEnableBiometric}
@@ -1772,6 +2140,217 @@ function FinanceAppContent() {
           getAuthToken={getAuthToken}
           onSendMessage={handleFloatingChatSend}
         />
+      )}
+
+      {isUnlocked && !quickSecDismissed && (!security?.pinEnabled || quickSecCompletedPin) && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-sec-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setQuickSecDismissed(true);
+              setQuickSecCompletedPin(false);
+              try {
+                localStorage.setItem('cely_quick_sec_dismissed_v1', '1');
+              } catch {
+                // Ignore storage errors
+              }
+            }
+          }}
+        >
+          <div className="doodle-card max-w-sm w-full p-5 space-y-3.5 text-[#4A2E1B]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-[#3C6E29] shrink-0" />
+                <h2 id="quick-sec-title" className="font-display text-lg font-bold leading-tight">
+                  Acceso rápido con PIN y Huella
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar aviso"
+                onClick={() => {
+                  setQuickSecDismissed(true);
+                  setQuickSecCompletedPin(false);
+                  try {
+                    localStorage.setItem('cely_quick_sec_dismissed_v1', '1');
+                  } catch {
+                    // Ignore storage errors
+                  }
+                }}
+                className="w-8 h-8 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#7B583E] leading-relaxed">
+              Tu app es exclusiva para <strong className="text-[#4A2E1B]">{AUTHORIZED_EMAIL}</strong>.
+              Guardá tu PIN secreto y, si querés, activá tu huella / Face ID en este dispositivo para
+              entrar en un toque.
+            </p>
+
+            {quickSecFeedback && (
+              <div
+                className={`rounded-2xl border-2 border-[#4A2E1B] px-3 py-2 text-xs font-bold ${
+                  quickSecFeedback.ok ? 'bg-[#E8F2DF]' : 'bg-[#FAD3CB]'
+                }`}
+              >
+                {quickSecFeedback.msg}
+              </div>
+            )}
+
+            {!security?.pinEnabled ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setQuickSecFeedback(null);
+                  if (!/^\d{4,8}$/.test(quickPin1)) {
+                    setQuickSecFeedback({
+                      ok: false,
+                      msg: 'Ingresá un PIN de 4 a 8 dígitos numéricos.',
+                    });
+                    return;
+                  }
+                  if (quickPin1 !== quickPin2) {
+                    setQuickSecFeedback({ ok: false, msg: 'Los dos campos del PIN no coinciden.' });
+                    return;
+                  }
+                  setQuickSecBusy(true);
+                  try {
+                    await handleConfigurePin(quickPin1);
+                    setQuickPin1('');
+                    setQuickPin2('');
+                    setQuickSecCompletedPin(true);
+                    setQuickSecFeedback({
+                      ok: true,
+                      msg: 'PIN guardado de forma segura en tu cuenta y navegador.',
+                    });
+                  } catch (err) {
+                    setQuickSecFeedback({
+                      ok: false,
+                      msg: err instanceof Error ? err.message : 'No se pudo guardar el PIN.',
+                    });
+                  } finally {
+                    setQuickSecBusy(false);
+                  }
+                }}
+                className="space-y-2.5"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="quick-pin-1"
+                      className="flex items-center gap-1 text-[11px] font-bold text-[#7B583E]"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      Tu PIN
+                    </label>
+                    <input
+                      id="quick-pin-1"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={8}
+                      value={quickPin1}
+                      onChange={(e) => setQuickPin1(e.target.value.replace(/\D/g, ''))}
+                      placeholder="••••"
+                      className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-center font-numeric text-base tracking-[0.3em]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="quick-pin-2"
+                      className="block text-[11px] font-bold text-[#7B583E]"
+                    >
+                      Confirmar PIN
+                    </label>
+                    <input
+                      id="quick-pin-2"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={8}
+                      value={quickPin2}
+                      onChange={(e) => setQuickPin2(e.target.value.replace(/\D/g, ''))}
+                      placeholder="••••"
+                      className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-2 text-center font-numeric text-base tracking-[0.3em]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={quickSecBusy}
+                    onClick={() => {
+                      setQuickSecDismissed(true);
+                      try {
+                        localStorage.setItem('cely_quick_sec_dismissed_v1', '1');
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }}
+                    className="text-xs font-bold underline text-[#7B583E] hover:text-[#4A2E1B] px-2 py-2 cursor-pointer"
+                  >
+                    Ahora no
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={quickSecBusy || quickPin1.length < 4}
+                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-2 font-display font-bold text-xs sm:text-sm cursor-pointer disabled:opacity-50 min-h-[42px]"
+                  >
+                    {quickSecBusy ? 'Guardando...' : 'Guardar mi PIN'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-2.5">
+                {biometricSupported && !biometricEnrolled && (
+                  <button
+                    type="button"
+                    disabled={quickSecBusy}
+                    onClick={async () => {
+                      setQuickSecBusy(true);
+                      setQuickSecFeedback(null);
+                      try {
+                        const res = await handleEnableBiometric();
+                        setQuickSecFeedback({
+                          ok: res.ok,
+                          msg: res.ok
+                            ? 'Huella / Face ID activada en este dispositivo.'
+                            : res.error || 'No se pudo activar la huella.',
+                        });
+                      } finally {
+                        setQuickSecBusy(false);
+                      }
+                    }}
+                    className="doodle-pill-btn w-full bg-[#E8F2DF] hover:bg-[#D8EAC8] px-4 py-2.5 font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 min-h-[44px]"
+                  >
+                    <Fingerprint className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                    <span>{quickSecBusy ? 'Activando...' : 'Activar Huella / Face ID'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickSecDismissed(true);
+                    setQuickSecCompletedPin(false);
+                    try {
+                      localStorage.setItem('cely_quick_sec_dismissed_v1', '1');
+                    } catch {
+                      // Ignore storage errors
+                    }
+                  }}
+                  className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-2.5 font-display font-bold text-xs sm:text-sm cursor-pointer min-h-[44px]"
+                >
+                  Listo, entrar a mi app
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

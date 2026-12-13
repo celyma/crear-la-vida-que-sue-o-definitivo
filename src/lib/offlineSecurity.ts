@@ -245,18 +245,24 @@ export async function isBiometricPlatformSupported(): Promise<boolean> {
   }
 }
 
-export function hasBiometricEnrolled(uid?: string | null): boolean {
-  if (typeof window === 'undefined') return false;
+export function getEnrolledBiometricInfo(): { uid: string; email: string } | null {
+  if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(BIOMETRIC_CRED_KEY);
-    if (!raw) return false;
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredBiometricCred>;
-    if (!parsed?.credentialIdB64 || !parsed?.uid) return false;
-    if (uid && parsed.uid !== uid) return false;
-    return true;
+    if (!parsed?.credentialIdB64 || !parsed?.uid || !parsed?.email) return null;
+    return { uid: parsed.uid, email: parsed.email };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function hasBiometricEnrolled(uid?: string | null): boolean {
+  const info = getEnrolledBiometricInfo();
+  if (!info) return false;
+  if (uid && info.uid !== uid) return false;
+  return true;
 }
 
 export function clearBiometricEnrollment(): void {

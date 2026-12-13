@@ -495,7 +495,10 @@ export function ConfiguracionSection({
       setPin2('');
       setPinFeedback({
         ok: true,
-        msg: 'PIN privado guardado de forma segura con hash en el servidor.',
+        msg:
+          biometricSupported && !biometricEnrolled
+            ? 'PIN guardado. Ahora podés activar tu Huella / Face ID abajo para entrar aún más rápido.'
+            : 'PIN privado guardado de forma segura con hash en el servidor.',
       });
     } catch (err) {
       setPinFeedback({
@@ -507,14 +510,14 @@ export function ConfiguracionSection({
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex items-center gap-2">
-        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-8 h-8 sm:w-11 sm:h-11" />
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="hidden md:flex shrink-0 items-center gap-2">
+        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-10 h-10 lg:w-11 lg:h-11" />
         <div className="min-w-0">
-          <h1 className="font-display text-lg sm:text-2xl font-bold text-[#4A2E1B] truncate">
+          <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Ajustes y tarifas
           </h1>
-          <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+          <p className="text-xs text-[#7B583E] truncate">
             Tus valores actuales por clase, sesión o plan, moneda y seguridad privada
           </p>
         </div>

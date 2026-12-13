@@ -547,7 +547,7 @@ export function FacturacionSection({
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-y-auto overscroll-contain md:overflow-hidden">
       <input
         ref={reattachInputRef}
         type="file"
@@ -556,20 +556,20 @@ export function FacturacionSection({
         className="hidden"
       />
 
-      {/* Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-end md:justify-between gap-2">
+        <div className="hidden md:flex items-center gap-2.5 min-w-0">
           <PhotoIllustrationImg
             src={ILLUSTRATIONS.facturacion}
             alt="Carpetas de facturación"
             framed
-            className="w-11 h-11 sm:w-13 sm:h-13"
+            className="w-11 h-11 lg:w-12 lg:h-12"
           />
           <div className="min-w-0">
-            <h1 className="font-display text-[15px] min-[380px]:text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Facturación mensual
             </h1>
-            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+            <p className="text-xs text-[#7B583E] truncate">
               Carpetas por año, mes, actividad y estudio · Monotributo Categoría A
             </p>
           </div>
@@ -581,10 +581,10 @@ export function FacturacionSection({
               type="button"
               onClick={handleExportCsv}
               title={`Descargar detalle de ${getMonthNameShort(activePeriod)} en CSV`}
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#E8F2DF] px-2.5 py-1.5 flex items-center gap-1 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#E8F2DF] px-2.5 py-1.5 flex items-center gap-1 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[38px]"
             >
               <Download className="w-3.5 h-3.5 text-[#3C6E29]" />
-              <span className="hidden sm:inline">CSV</span>
+              <span>CSV</span>
             </button>
           )}
           <button
@@ -594,7 +594,7 @@ export function FacturacionSection({
                 '¿Cómo vengo con los valores actuales del Monotributo Categoría A según mi facturación de los últimos 12 meses y qué debo revisar este mes?'
               )
             }
-            className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[38px]"
           >
             <MessageCircle className="w-3.5 h-3.5 text-[#F58E3C]" />
             <span className="hidden sm:inline">Consultar a mi Contadora</span>
@@ -603,7 +603,7 @@ export function FacturacionSection({
           <button
             type="button"
             onClick={openCreateModal}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[38px]"
           >
             <Plus className="w-4 h-4" />
             <span>Subir factura</span>
@@ -714,8 +714,8 @@ export function FacturacionSection({
         </button>
       </div>
 
-      {/* Main Folder Explorer Workspace (Zero Scroll) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+      {/* Main Folder Explorer Workspace */}
+      <div className="flex-1 min-h-[260px] md:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
         {/* Folder Tree Panel: Year -> Month -> Activity/Studio */}
         <aside
           className={`${
@@ -725,7 +725,7 @@ export function FacturacionSection({
           <div className="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {/* Year Folders */}
             <div className="space-y-1">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B583E]">
+              <p className="text-[11px] font-display font-bold text-[#7B583E]">
                 Carpetas por año
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -758,7 +758,7 @@ export function FacturacionSection({
 
             {/* Month Folders inside activeYear */}
             <div className="space-y-1">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B583E]">
+              <p className="text-[11px] font-display font-bold text-[#7B583E]">
                 Meses de {activeYear}
               </p>
               <div className="grid grid-cols-2 min-[380px]:grid-cols-3 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
@@ -798,7 +798,7 @@ export function FacturacionSection({
 
             {/* Activity / Studio Subfolders inside activePeriod */}
             <div className="space-y-1">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#7B583E]">
+              <p className="text-[11px] font-display font-bold text-[#7B583E]">
                 Subcarpetas del mes
               </p>
               <div className="flex flex-wrap gap-1.5">

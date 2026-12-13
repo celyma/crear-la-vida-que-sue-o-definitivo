@@ -293,21 +293,21 @@ export function CrecimientoSection({
   );
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* Header */}
+    <div className="h-full min-h-0 flex flex-col gap-2 overflow-y-auto overscroll-contain md:overflow-hidden">
+      {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="hidden md:flex items-center gap-2.5 min-w-0">
           <PhotoIllustrationImg
             src={ILLUSTRATIONS.crecimiento}
             alt="Crecimiento económico"
             framed
-            className="w-11 h-11 sm:w-12 sm:h-12"
+            className="w-11 h-11 lg:w-12 lg:h-12"
           />
           <div className="min-w-0">
-            <h1 className="font-display text-[15px] min-[380px]:text-base sm:text-2xl font-bold text-[#4A2E1B] truncate">
+            <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Crecimiento económico
             </h1>
-            <p className="hidden sm:block text-xs text-[#7B583E] truncate">
+            <p className="text-xs text-[#7B583E] truncate">
               Evolución histórica de ingresos, gastos y ahorro por meses y años
             </p>
           </div>

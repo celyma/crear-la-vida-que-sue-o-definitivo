@@ -98,6 +98,7 @@ interface NavigationProps {
   isOnline: boolean;
   saveStatus: SaveStatus;
   syncError: string | null;
+  hasClaraAlerts?: boolean;
   onLock: () => void;
   onSignOut: () => void;
 }
@@ -110,6 +111,7 @@ export function Navigation({
   isOnline,
   saveStatus,
   syncError,
+  hasClaraAlerts = false,
   onLock,
   onSignOut,
 }: NavigationProps) {
@@ -133,8 +135,16 @@ export function Navigation({
         setQuickAddOpen(false);
       }
     };
+    const onPopState = () => {
+      setMoreDrawerOpen(false);
+      setQuickAddOpen(false);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', onPopState);
+    };
   }, [moreDrawerOpen, quickAddOpen]);
 
   const handleSelectSection = (id: SectionId) => {
@@ -146,13 +156,15 @@ export function Navigation({
   const renderDesktopItem = (item: NavItem) => {
     const active = activeSection === item.id;
     const isAssistant = item.id === 'asistente';
+    const shortcutNum = NAV_ITEMS.findIndex((n) => n.id === item.id) + 1;
     return (
       <button
         key={item.id}
         type="button"
         onClick={() => handleSelectSection(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`w-full flex items-center gap-3 px-2.5 py-1.5 rounded-2xl text-left transition-all duration-150 active:scale-[0.98] cursor-pointer border-2 ${
+        title={`${item.label} (Alt+${shortcutNum})`}
+        className={`relative w-full flex items-center gap-3 px-2.5 py-1.5 rounded-2xl text-left transition-all duration-150 active:scale-[0.98] cursor-pointer border-2 min-h-[44px] ${
           active
             ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D] font-bold text-[#4A2E1B]'
             : isAssistant
@@ -160,12 +172,20 @@ export function Navigation({
             : 'bg-transparent border-transparent hover:bg-[#FBF5E6] hover:border-[#4A2E1B]/20 font-semibold text-[#4A2E1B]'
         }`}
       >
-        {item.isPhotoIcon ? (
-          <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-9 h-9 lg:w-10 lg:h-10" />
-        ) : (
-          <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9 lg:w-10 lg:h-10" />
-        )}
-        <span className="font-display text-[13.5px] lg:text-sm whitespace-nowrap truncate">
+        <div className="relative shrink-0">
+          {item.isPhotoIcon ? (
+            <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-9 h-9" />
+          ) : (
+            <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
+          )}
+          {isAssistant && hasClaraAlerts && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#4A2E1B] bg-[#F58E3C]"
+            />
+          )}
+        </div>
+        <span className="font-display text-[13.5px] lg:text-sm whitespace-nowrap truncate flex-1">
           {item.label}
         </span>
       </button>
@@ -209,11 +229,19 @@ export function Navigation({
             : 'bg-transparent border-2 border-transparent'
         }`}
       >
-        {item.isPhotoIcon ? (
-          <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
-        ) : (
-          <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
-        )}
+        <div className="relative">
+          {item.isPhotoIcon ? (
+            <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
+          ) : (
+            <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
+          )}
+          {isAssistant && hasClaraAlerts && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#F58E3C] border border-[#4A2E1B]"
+            />
+          )}
+        </div>
         <span
           className={`text-[9.5px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
             active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
@@ -235,7 +263,7 @@ export function Navigation({
         onClick={() => handleSelectSection(item.id)}
         aria-current={active ? 'page' : undefined}
         title={item.label}
-        className={`w-full py-1 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer border-2 min-h-[50px] ${
+        className={`relative w-full py-1 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer border-2 min-h-[46px] ${
           active
             ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D] text-[#4A2E1B]'
             : isAssistant
@@ -243,11 +271,19 @@ export function Navigation({
             : 'bg-transparent border-transparent hover:bg-[#FBF5E6] text-[#7B583E]'
         }`}
       >
-        {item.isPhotoIcon ? (
-          <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-7 h-7" />
-        ) : (
-          <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
-        )}
+        <div className="relative">
+          {item.isPhotoIcon ? (
+            <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-7 h-7" />
+          ) : (
+            <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
+          )}
+          {isAssistant && hasClaraAlerts && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#4A2E1B] bg-[#F58E3C]"
+            />
+          )}
+        </div>
         <span className="text-[10px] font-display font-bold leading-tight truncate max-w-full">
           {item.shortLabel}
         </span>
@@ -260,18 +296,10 @@ export function Navigation({
       {/* 1) TABLET NATIVE NAVIGATION RAIL (768px - 1023px: iPad / Android Tablet portrait & compact landscape) */}
       <aside
         aria-label="Barra lateral de tableta"
-        className="hidden md:flex lg:hidden flex-col w-[90px] shrink-0 h-full px-1.5 py-2.5 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
+        className="hidden md:flex lg:hidden flex-col w-[88px] shrink-0 h-full px-1.5 py-2 justify-between border-r-2 border-[#4A2E1B]/15 bg-[#FFFDF7] overflow-hidden"
       >
-        <div className="flex flex-col items-center gap-1.5 shrink-0 pb-1.5 border-b border-[#4A2E1B]/10">
-          <button
-            type="button"
-            onClick={() => handleSelectSection('inicio')}
-            title="Inicio"
-            className="p-1 rounded-2xl hover:bg-[#FBF5E6] cursor-pointer"
-          >
-            <IllustrationImg src={ILLUSTRATIONS.inicio} alt="Inicio" className="w-10 h-10" />
-          </button>
-          <div className="flex items-center gap-1">
+        <div className="flex flex-col items-center gap-1 shrink-0 pb-1.5 border-b border-[#4A2E1B]/10">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => onQuickAddTransaction('income')}
@@ -291,6 +319,7 @@ export function Navigation({
               <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
             </button>
           </div>
+          <span className="text-[9.5px] font-display font-bold text-[#7B583E]">Anotar</span>
         </div>
 
         <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center gap-1 py-1.5">
@@ -374,21 +403,21 @@ export function Navigation({
 
           <nav className="space-y-2">
             <div className="space-y-0.5">
-              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
+              <p className="px-2 text-[11px] font-display font-bold text-[#7B583E]">
                 Día a día
               </p>
               {mainItems.map(renderDesktopItem)}
             </div>
 
             <div className="space-y-0.5">
-              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
+              <p className="px-2 text-[11px] font-display font-bold text-[#7B583E]">
                 Planificación y metas
               </p>
               {planningItems.map(renderDesktopItem)}
             </div>
 
             <div className="space-y-0.5">
-              <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]/80">
+              <p className="px-2 text-[11px] font-display font-bold text-[#7B583E]">
                 Cuenta y tarifas
               </p>
               {systemItems.map(renderDesktopItem)}
@@ -618,7 +647,7 @@ export function Navigation({
                 ] as const
               ).map((group) => (
                 <div key={group.title} className="space-y-1.5">
-                  <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-[#7B583E]">
+                  <p className="px-1 text-[11px] font-display font-bold text-[#7B583E]">
                     {group.title}
                   </p>
                   <div className={`grid ${group.gridClass} gap-2`}>
