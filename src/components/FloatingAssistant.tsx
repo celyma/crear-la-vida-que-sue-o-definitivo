@@ -9,13 +9,13 @@ import type { CalendarEventsOverview } from '../lib/googleCalendar.ts';
 import type { PaymentRemindersOverview } from '../lib/paymentReminders.ts';
 import { ILLUSTRATIONS } from '../types.ts';
 import { PhotoIllustrationImg } from './DoodleChrome.tsx';
-import { GoogleCalendarConnectButton } from './GoogleCalendarConnectButton.tsx';
 
 interface FloatingMessage {
   id: string;
   sender: 'user' | 'assistant';
   text: string;
   sources?: AssistantGroundingSource[];
+  appliedChanges?: string[];
   viaVoice?: boolean;
 }
 
@@ -26,14 +26,17 @@ interface FloatingAssistantProps {
   onConsumePresetPrompt: () => void;
   remindersOverview?: PaymentRemindersOverview;
   calendarOverview?: CalendarEventsOverview;
-  calendarLoading?: boolean;
-  onConnectCalendar?: () => void;
   isOnline: boolean;
   getAuthToken: () => Promise<string | null>;
   onSendMessage: (
     question: string,
-    history: AssistantChatHistoryItem[]
-  ) => Promise<{ reply: string; sources?: AssistantGroundingSource[] }>;
+    history: AssistantChatHistoryItem[],
+    viaVoice?: boolean
+  ) => Promise<{
+    reply: string;
+    sources?: AssistantGroundingSource[];
+    appliedChanges?: string[];
+  }>;
 }
 
 function formatTimer(seconds: number): string {
@@ -85,8 +88,6 @@ export function FloatingAssistant({
   onConsumePresetPrompt,
   remindersOverview,
   calendarOverview,
-  calendarLoading = false,
-  onConnectCalendar,
   isOnline,
   getAuthToken,
   onSendMessage,
@@ -135,7 +136,7 @@ export function FloatingAssistant({
       setLoading(true);
 
       try {
-        const res = await onSendMessage(clean, historyForApi);
+        const res = await onSendMessage(clean, historyForApi, viaVoice);
         const assistantId = `a-${Date.now()}-${Math.random()}`;
         setMessages((prev) => [
           ...prev,
@@ -144,6 +145,7 @@ export function FloatingAssistant({
             sender: 'assistant',
             text: res.reply,
             sources: res.sources,
+            appliedChanges: res.appliedChanges,
           },
         ]);
         speakIfAutoRef.current(assistantId, res.reply);
@@ -237,10 +239,19 @@ export function FloatingAssistant({
                 framed
                 className="w-10 h-10"
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
                 <h2 className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
                   Clara
                 </h2>
+                <span
+                  className={`rounded-full border px-1.5 py-0 text-[9.5px] font-display font-bold shrink-0 ${
+                    isOnline
+                      ? 'border-[#4A2E1B]/25 bg-[#E8F2DF] text-[#3C6E29]'
+                      : 'border-[#4A2E1B]/25 bg-[#FFFDF7] text-[#7B583E]'
+                  }`}
+                >
+                  {isOnline ? 'Wi-Fi · Al día' : 'Offline'}
+                </span>
               </div>
             </div>
 
@@ -298,112 +309,9 @@ export function FloatingAssistant({
 
           {/* Scrollable Internal Message Thread */}
           <div className="flex-1 min-h-[100px] overflow-y-auto overscroll-contain px-2.5 sm:px-3 py-2 space-y-2 bg-[#FFFDF7]">
-            {messages.length === 0 && !loading && !voice.isTranscribing && (() => {
-              const combinedBriefing = [
-                remindersOverview?.briefingText,
-                calendarOverview?.briefingText,
-              ]
-                .filter(Boolean)
-                .join(' ');
-              const topCal = calendarOverview?.anticipationEvents[0] || null;
-              const starterChips = [
-                topCal
-                  ? {
-                      label: `Ver ${topCal.kind === 'birthday' ? 'cumpleaños' : 'evento'}`,
-                      prompt: topCal.claraChatPrompt,
-                    }
-                  : {
-                      label: 'Cumples y agenda',
-                      prompt:
-                        '¿Qué cumpleaños o eventos tengo en mi Google Calendar en los próximos 7 días y qué conviene preparar?',
-                    },
-                {
-                  label: '¿Qué tengo que pagar?',
-                  prompt:
-                    '¿Qué pagos tengo pendientes este mes y cómo vengo con las facturas del monotributo?',
-                },
-                {
-                  label: 'Organizá mis facturas',
-                  prompt:
-                    'Organizame las facturas emitidas de este mes y decime si me falta facturar algún ingreso.',
-                },
-                {
-                  label: 'Negocios digitales',
-                  prompt:
-                    'Dame un consejo práctico para administrar y hacer crecer mis negocios digitales y membresías este mes.',
-                },
-              ];
-
-              return (
-                <div className="space-y-2">
-                  <div className="flex items-start gap-2">
-                    <PhotoIllustrationImg
-                      src={ILLUSTRATIONS.contadoraAvatar}
-                      alt=""
-                      framed
-                      className="w-7 h-7 mt-0.5"
-                    />
-                    <div className="max-w-[88%] rounded-2xl rounded-tl-sm border border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-2 text-xs leading-relaxed text-[#4A2E1B] space-y-1.5">
-                      <p>
-                        {combinedBriefing ||
-                          '¡Hola! Soy Clara. Podés escribirme o mandarme un audio para revisar tus pagos, cumpleaños del calendario, facturas o tus negocios digitales.'}
-                      </p>
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        {!calendarOverview?.connectedInSession && onConnectCalendar && (
-                          <GoogleCalendarConnectButton
-                            compact
-                            loading={calendarLoading}
-                            label="Conectar Calendar"
-                            onClick={onConnectCalendar}
-                          />
-                        )}
-                        {combinedBriefing && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              voice.primeAudioPlayback();
-                              void voice.toggleSpeakText('clara-briefing', combinedBriefing);
-                            }}
-                            className={`ml-auto inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
-                              voice.speakingId === 'clara-briefing'
-                                ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
-                                : 'border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#7B583E]'
-                            }`}
-                          >
-                            {voice.loadingSpeechId === 'clara-briefing' ? (
-                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                            ) : voice.speakingId === 'clara-briefing' ? (
-                              <Square className="w-2.5 h-2.5 fill-current" />
-                            ) : (
-                              <Volume2 className="w-3 h-3" />
-                            )}
-                            <span>
-                              {voice.speakingId === 'clara-briefing' ? 'Parar' : 'Escuchar aviso'}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 pl-9">
-                    {starterChips.map((chip) => (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => {
-                          voice.primeAudioPlayback();
-                          void sendQuestion(chip.prompt);
-                        }}
-                        className="rounded-xl border border-[#4A2E1B]/30 bg-[#FFF3CF] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer transition-colors"
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
+            {messages.length === 0 && !loading && !voice.isTranscribing && (
+              <div className="h-full min-h-[80px]" aria-hidden="true" />
+            )}
 
             {messages.map((msg) => {
               const isSpeakingThis = voice.speakingId === msg.id;
@@ -437,6 +345,21 @@ export function FloatingAssistant({
                       </div>
                     )}
                     <p className="whitespace-pre-line">{renderFormattedText(msg.text)}</p>
+
+                    {msg.sender === 'assistant' &&
+                      msg.appliedChanges &&
+                      msg.appliedChanges.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {msg.appliedChanges.map((change, cIdx) => (
+                            <span
+                              key={`${change}-${cIdx}`}
+                              className="inline-flex items-center rounded-full border border-[#3C6E29]/35 bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-bold text-[#3C6E29]"
+                            >
+                              {change}
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
                     {msg.sender === 'assistant' && (
                       <div className="mt-1.5 flex items-center justify-end">

@@ -282,6 +282,145 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAutomationRule(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'streamType',
+          'platformOrClient',
+          'kind',
+          'category',
+          'amount',
+          'currency',
+          'cadence',
+          'dueDay',
+          'allocateGoalId',
+          'allocateGoalName',
+          'allocatePct',
+          'requiresInvoice',
+          'enabled',
+          'lastAppliedPeriod',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'streamType',
+          'platformOrClient',
+          'kind',
+          'category',
+          'amount',
+          'currency',
+          'cadence',
+          'dueDay',
+          'allocateGoalId',
+          'allocateGoalName',
+          'allocatePct',
+          'requiresInvoice',
+          'enabled',
+          'lastAppliedPeriod',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.streamType is string && data.streamType in [
+          'finanzas_personales',
+          'pilates_estudio',
+          'pilates_freelance_online',
+          'secretaria_async',
+          'membresias_web',
+          'productos_digitales_web'
+        ]
+        && data.platformOrClient is string && data.platformOrClient.size() <= 80
+        && data.kind is string && data.kind in ['recurring_income', 'recurring_expense', 'auto_allocate', 'web_tracker']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.amount is number && data.amount >= 0 && data.amount <= 999999999999
+        && isValidCurrency(data.currency)
+        && data.cadence is string && data.cadence in ['monthly', 'weekly', 'biweekly', 'per_sale']
+        && data.dueDay is number && data.dueDay >= 1 && data.dueDay <= 31
+        && data.allocateGoalId is string && (data.allocateGoalId == '' || isValidId(data.allocateGoalId))
+        && data.allocateGoalName is string && data.allocateGoalName.size() <= 100
+        && data.allocatePct is number && data.allocatePct >= 0 && data.allocatePct <= 100
+        && data.requiresInvoice is bool
+        && data.enabled is bool
+        && data.lastAppliedPeriod is string && (data.lastAppliedPeriod == '' || isValidPeriodStr(data.lastAppliedPeriod))
+        && data.notes is string && data.notes.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClaraMemory(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'factKey',
+          'category',
+          'topic',
+          'content',
+          'sourceSnippet',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'factKey',
+          'category',
+          'topic',
+          'content',
+          'sourceSnippet',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.factKey is string && data.factKey.size() >= 1 && data.factKey.size() <= 80 && data.factKey.matches('^[a-z0-9_\\-]+$')
+        && data.category is string && data.category in ['personal', 'negocio', 'finanzas', 'agenda', 'preferencia', 'otro']
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 320
+        && data.sourceSnippet is string && data.sourceSnippet.size() <= 180
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClaraMessage(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'sender',
+          'text',
+          'channel',
+          'period',
+          'viaVoice',
+          'actionSummary',
+          'createdAtMs',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'sender',
+          'text',
+          'channel',
+          'period',
+          'viaVoice',
+          'actionSummary',
+          'createdAtMs',
+          'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.sender is string && data.sender in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2500
+        && data.channel is string && data.channel in ['floating', 'asistente']
+        && isValidPeriodStr(data.period)
+        && data.viaVoice is bool
+        && data.actionSummary is string && data.actionSummary.size() <= 240
+        && data.createdAtMs is number && data.createdAtMs >= 0
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isAuthorizedOwner(userId);
       allow list: if false;
@@ -558,6 +697,106 @@ service cloud.firestore {
           && ownerExists(userId);
         allow delete: if isValidId(userId)
           && isValidId(reminderId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /automationRules/{ruleId} {
+        allow get: if isValidId(userId) && isValidId(ruleId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(ruleId)
+          && isAuthorizedOwner(userId)
+          && isValidAutomationRule(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(ruleId)
+          && isAuthorizedOwner(userId)
+          && isValidAutomationRule(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'streamType',
+              'platformOrClient',
+              'kind',
+              'category',
+              'amount',
+              'currency',
+              'cadence',
+              'dueDay',
+              'allocateGoalId',
+              'allocateGoalName',
+              'allocatePct',
+              'requiresInvoice',
+              'enabled',
+              'notes',
+              'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastAppliedPeriod',
+              'updatedAt'
+            ])
+          )
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(ruleId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /claraMemories/{memoryId} {
+        allow get: if isValidId(userId) && isValidId(memoryId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(memoryId)
+          && isAuthorizedOwner(userId)
+          && isValidClaraMemory(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(memoryId)
+          && isAuthorizedOwner(userId)
+          && isValidClaraMemory(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().factKey == existing().factKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category',
+            'topic',
+            'content',
+            'sourceSnippet',
+            'active',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(memoryId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /claraMessages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(messageId)
+          && isAuthorizedOwner(userId)
+          && isValidClaraMessage(incoming(), userId)
+          && incoming().createdAt == request.time
+          && ownerExists(userId);
+        allow update: if false;
+        allow delete: if isValidId(userId)
+          && isValidId(messageId)
           && isAuthorizedOwner(userId)
           && existing().ownerId == request.auth.uid
           && ownerExists(userId);

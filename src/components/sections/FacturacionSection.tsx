@@ -628,6 +628,9 @@ export function FacturacionSection({
             </p>
             <span className="hidden sm:inline text-[10px] font-numeric font-semibold text-[#7B583E] shrink-0">
               Cuota {formatMoney(catAScale.totalServicesArs, 'ARS')}
+              {benchmarksData?.monotributo?.vigencia
+                ? ` · ${benchmarksData.monotributo.isLive ? 'ARCA vivo' : benchmarksData.monotributo.vigencia}`
+                : ''}
             </span>
           </div>
           <p

@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import type { ClaraDataAction, ClaraMemoryDraft } from '../src/types.ts';
 
 export const AUTHORIZED_EMAIL = 'celymadu@gmail.com';
 
@@ -293,7 +294,7 @@ export function loginWithPin(attemptKey: string, pin: unknown):
     return {
       ok: false,
       status: 400,
-      error: 'Aún no activaste un PIN en tu cuenta. Entrá con celymadu@gmail.com y configuralo una vez.',
+      error: 'Aún no activaste un PIN en tu cuenta. Entrá con tu Gmail autorizado y configuralo una vez.',
     };
   }
 
@@ -378,75 +379,126 @@ export interface CachedRates {
   };
   source: string;
   updatedAt: string;
+  oficialCompra?: number;
+  oficialVenta?: number;
+  mepVenta?: number;
+  blueVenta?: number;
+  eurVenta?: number;
+  liveSources?: string[];
   fetchedAtMs: number;
 }
 let cachedRates: CachedRates | null = null;
 const RATES_TTL_MS = 30 * 60 * 1000;
+
+function formatRatesResponse(c: CachedRates) {
+  return {
+    base: c.base,
+    rates: c.rates,
+    source: c.source,
+    updatedAt: c.updatedAt,
+    oficialCompra: c.oficialCompra,
+    oficialVenta: c.oficialVenta,
+    mepVenta: c.mepVenta,
+    blueVenta: c.blueVenta,
+    eurVenta: c.eurVenta,
+    liveSources: c.liveSources,
+  };
+}
 
 export async function fetchLiveExchangeRates(forceRefresh = false): Promise<{
   base: 'USD';
   rates: { ARS: number; USD: number; EUR: number };
   source: string;
   updatedAt: string;
+  oficialCompra?: number;
+  oficialVenta?: number;
+  mepVenta?: number;
+  blueVenta?: number;
+  eurVenta?: number;
+  liveSources?: string[];
 }> {
   const now = Date.now();
   if (!forceRefresh && cachedRates && now - cachedRates.fetchedAtMs < RATES_TTL_MS) {
-    return {
-      base: cachedRates.base,
-      rates: cachedRates.rates,
-      source: cachedRates.source,
-      updatedAt: cachedRates.updatedAt,
-    };
+    return formatRatesResponse(cachedRates);
   }
 
-  // Primary source: DolarApi (BNA Dólar Oficial & Euro venta en Argentina)
+  // Primary source: DolarApi (BNA Dólar Oficial, Dólar MEP/Bolsa, Dólar Blue y Euro en Argentina)
   try {
-    const [usdRes, eurRes] = await Promise.all([
+    const [usdRes, mepRes, blueRes, eurRes] = await Promise.allSettled([
       fetch('https://dolarapi.com/v1/dolares/oficial', {
         signal: AbortSignal.timeout(6500),
         headers: { Accept: 'application/json' },
       }),
+      fetch('https://dolarapi.com/v1/dolares/bolsa', {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+      }),
+      fetch('https://dolarapi.com/v1/dolares/blue', {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+        }),
       fetch('https://dolarapi.com/v1/cotizaciones/eur', {
         signal: AbortSignal.timeout(6500),
         headers: { Accept: 'application/json' },
       }),
     ]);
 
-    if (usdRes.ok && eurRes.ok) {
-      const usdJson = (await usdRes.json()) as {
-        venta?: number;
-        compra?: number;
-        fechaActualizacion?: string;
-      };
-      const eurJson = (await eurRes.json()) as {
-        venta?: number;
-        compra?: number;
-        fechaActualizacion?: string;
-      };
-      const arsPerUsd = Number(usdJson.venta || usdJson.compra);
-      const arsPerEur = Number(eurJson.venta || eurJson.compra);
+    const usdJson =
+      usdRes.status === 'fulfilled' && usdRes.value.ok
+        ? ((await usdRes.value.json()) as {
+            venta?: number;
+            compra?: number;
+            fechaActualizacion?: string;
+          })
+        : null;
+    const mepJson =
+      mepRes.status === 'fulfilled' && mepRes.value.ok
+        ? ((await mepRes.value.json()) as { venta?: number; compra?: number })
+        : null;
+    const blueJson =
+      blueRes.status === 'fulfilled' && blueRes.value.ok
+        ? ((await blueRes.value.json()) as { venta?: number; compra?: number })
+        : null;
+    const eurJson =
+      eurRes.status === 'fulfilled' && eurRes.value.ok
+        ? ((await eurRes.value.json()) as {
+            venta?: number;
+            compra?: number;
+            fechaActualizacion?: string;
+          })
+        : null;
 
-      if (Number.isFinite(arsPerUsd) && arsPerUsd > 0 && Number.isFinite(arsPerEur) && arsPerEur > 0) {
-        const eurPerUsd = arsPerUsd / arsPerEur;
-        cachedRates = {
-          base: 'USD',
-          rates: {
-            ARS: Math.round(arsPerUsd * 10000) / 10000,
-            USD: 1,
-            EUR: Math.round(eurPerUsd * 1000000) / 1000000,
-          },
-          source: 'DolarApi (BNA Oficial)',
-          updatedAt:
-            usdJson.fechaActualizacion || eurJson.fechaActualizacion || new Date().toISOString(),
-          fetchedAtMs: now,
-        };
-        return {
-          base: cachedRates.base,
-          rates: cachedRates.rates,
-          source: cachedRates.source,
-          updatedAt: cachedRates.updatedAt,
-        };
-      }
+    const arsPerUsd = Number(usdJson?.venta || usdJson?.compra);
+    const arsPerEur = Number(eurJson?.venta || eurJson?.compra);
+    const oficialCompra = Number(usdJson?.compra);
+    const mepVenta = Number(mepJson?.venta || mepJson?.compra);
+    const blueVenta = Number(blueJson?.venta || blueJson?.compra);
+
+    if (Number.isFinite(arsPerUsd) && arsPerUsd > 0 && Number.isFinite(arsPerEur) && arsPerEur > 0) {
+      const eurPerUsd = arsPerUsd / arsPerEur;
+      const liveSources: string[] = ['Dólar Oficial (BNA)', 'Euro'];
+      if (Number.isFinite(mepVenta) && mepVenta > 0) liveSources.push('Dólar MEP');
+      if (Number.isFinite(blueVenta) && blueVenta > 0) liveSources.push('Dólar Blue');
+
+      cachedRates = {
+        base: 'USD',
+        rates: {
+          ARS: Math.round(arsPerUsd * 10000) / 10000,
+          USD: 1,
+          EUR: Math.round(eurPerUsd * 1000000) / 1000000,
+        },
+        source: 'DolarApi en vivo (BNA Oficial / MEP / Blue / EUR)',
+        updatedAt:
+          usdJson?.fechaActualizacion || eurJson?.fechaActualizacion || new Date().toISOString(),
+        oficialCompra: Number.isFinite(oficialCompra) && oficialCompra > 0 ? Math.round(oficialCompra * 100) / 100 : undefined,
+        oficialVenta: Math.round(arsPerUsd * 100) / 100,
+        mepVenta: Number.isFinite(mepVenta) && mepVenta > 0 ? Math.round(mepVenta * 100) / 100 : undefined,
+        blueVenta: Number.isFinite(blueVenta) && blueVenta > 0 ? Math.round(blueVenta * 100) / 100 : undefined,
+        eurVenta: Math.round(arsPerEur * 100) / 100,
+        liveSources,
+        fetchedAtMs: now,
+      };
+      return formatRatesResponse(cachedRates);
     }
   } catch {
     // Fall back to open.er-api.com below
@@ -491,15 +543,13 @@ export async function fetchLiveExchangeRates(forceRefresh = false): Promise<{
     },
     source: 'ExchangeRate-API (open.er-api.com)',
     updatedAt: parsedUpdatedAt,
+    oficialVenta: Math.round(ars * 100) / 100,
+    eurVenta: Math.round((ars / eur) * 100) / 100,
+    liveSources: ['ExchangeRate-API USD/ARS/EUR'],
     fetchedAtMs: now,
   };
 
-  return {
-    base: cachedRates.base,
-    rates: cachedRates.rates,
-    source: cachedRates.source,
-    updatedAt: cachedRates.updatedAt,
-  };
+  return formatRatesResponse(cachedRates);
 }
 
 export interface MonotributoScaleInfo {
@@ -538,6 +588,7 @@ export interface LiveArgentinaBenchmarks {
     fullTimeGrossArs: number;
     partTimeGrossArs: number;
     periodLabel: string;
+    isLive?: boolean;
   };
   costOfLiving: {
     cbtAdultArs: number;
@@ -545,6 +596,7 @@ export interface LiveArgentinaBenchmarks {
     cbtFamilyArs: number;
     periodLabel: string;
     source: string;
+    isLive?: boolean;
   };
   retirement: {
     femaleAge: number;
@@ -555,6 +607,7 @@ export interface LiveArgentinaBenchmarks {
     bonusArs: number;
     totalMinPensionArs: number;
     periodLabel: string;
+    isLive?: boolean;
   };
   marketHourlyRatesArs: {
     secretariaRemota: {
@@ -706,6 +759,149 @@ export function parseArcaMonotributoHtml(html: string): {
   };
 }
 
+interface MacroWebSearchPatch {
+  monotributoVigencia?: string;
+  catAAnnualCapArs?: number;
+  catATotalServicesArs?: number;
+  catBAnnualCapArs?: number;
+  catBTotalServicesArs?: number;
+  catCAnnualCapArs?: number;
+  catCTotalServicesArs?: number;
+  cbtAdultArs?: number;
+  cbaAdultArs?: number;
+  cbtFamilyArs?: number;
+  canastaPeriod?: string;
+  comercioFullTimeArs?: number;
+  comercioPeriod?: string;
+  minPensionArs?: number;
+  pensionBonusArs?: number;
+  pensionPeriod?: string;
+}
+
+let cachedMacroSearch: { data: MacroWebSearchPatch; fetchedAtMs: number } | null = null;
+const MACRO_SEARCH_TTL_MS = 6 * 60 * 60 * 1000;
+
+function pickValidNum(val: unknown, min: number, max: number): number | undefined {
+  const n = typeof val === 'number' ? val : typeof val === 'string' ? Number(val) : NaN;
+  if (Number.isFinite(n) && n >= min && n <= max) {
+    return Math.round(n * 100) / 100;
+  }
+  return undefined;
+}
+
+async function fetchLiveMacroViaGeminiSearch(
+  forceRefresh: boolean
+): Promise<MacroWebSearchPatch | null> {
+  const now = Date.now();
+  if (!forceRefresh && cachedMacroSearch && now - cachedMacroSearch.fetchedAtMs < MACRO_SEARCH_TTL_MS) {
+    return cachedMacroSearch.data;
+  }
+  if (now < searchQuotaBlockedUntil || now < hydrogenCooldownUntil) {
+    return cachedMacroSearch?.data ?? null;
+  }
+
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return cachedMacroSearch?.data ?? null;
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const prompt = [
+      `Fecha actual: ${todayIso}. Buscá en fuentes oficiales argentinas (arca.gob.ar, indec.gob.ar, anses.gob.ar, faecys.org.ar, ambito.com) los valores VIGENTES en Argentina hoy.`,
+      'Devolvé ÚNICAMENTE un objeto JSON válido (sin texto adicional ni backticks) con estas claves numéricas en pesos argentinos (ARS, usando punto decimal sin separadores de miles):',
+      '{',
+      '  "monotributoVigencia": "DD/MM/YYYY",',
+      '  "catAAnnualCapArs": number,',
+      '  "catATotalServicesArs": number,',
+      '  "catBAnnualCapArs": number,',
+      '  "catBTotalServicesArs": number,',
+      '  "catCAnnualCapArs": number,',
+      '  "catCTotalServicesArs": number,',
+      '  "cbtAdultArs": number,',
+      '  "cbaAdultArs": number,',
+      '  "cbtFamilyArs": number,',
+      '  "canastaPeriod": "YYYY-MM",',
+      '  "comercioFullTimeArs": number,',
+      '  "comercioPeriod": "YYYY-MM",',
+      '  "minPensionArs": number,',
+      '  "pensionBonusArs": number,',
+      '  "pensionPeriod": "YYYY-MM"',
+      '}',
+      'Si no encontrás un dato con certeza, poné null en esa clave.',
+    ].join('\n');
+
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      10000,
+      'gemini-macro-search'
+    );
+
+    const rawText = (response.text || '').trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return cachedMacroSearch?.data ?? null;
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+    const patch: MacroWebSearchPatch = {
+      monotributoVigencia:
+        typeof parsed.monotributoVigencia === 'string' &&
+        /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(parsed.monotributoVigencia.trim())
+          ? parsed.monotributoVigencia.trim()
+          : undefined,
+      catAAnnualCapArs: pickValidNum(parsed.catAAnnualCapArs, 5_000_000, 100_000_000),
+      catATotalServicesArs: pickValidNum(parsed.catATotalServicesArs, 20_000, 500_000),
+      catBAnnualCapArs: pickValidNum(parsed.catBAnnualCapArs, 7_000_000, 150_000_000),
+      catBTotalServicesArs: pickValidNum(parsed.catBTotalServicesArs, 25_000, 700_000),
+      catCAnnualCapArs: pickValidNum(parsed.catCAnnualCapArs, 10_000_000, 200_000_000),
+      catCTotalServicesArs: pickValidNum(parsed.catCTotalServicesArs, 30_000, 900_000),
+      cbtAdultArs: pickValidNum(parsed.cbtAdultArs, 200_000, 5_000_000),
+      cbaAdultArs: pickValidNum(parsed.cbaAdultArs, 80_000, 3_000_000),
+      cbtFamilyArs: pickValidNum(parsed.cbtFamilyArs, 600_000, 15_000_000),
+      canastaPeriod:
+        typeof parsed.canastaPeriod === 'string' && /^\d{4}-\d{2}$/.test(parsed.canastaPeriod.trim())
+          ? parsed.canastaPeriod.trim()
+          : undefined,
+      comercioFullTimeArs: pickValidNum(parsed.comercioFullTimeArs, 600_000, 10_000_000),
+      comercioPeriod:
+        typeof parsed.comercioPeriod === 'string' && /^\d{4}-\d{2}$/.test(parsed.comercioPeriod.trim())
+          ? parsed.comercioPeriod.trim()
+          : undefined,
+      minPensionArs: pickValidNum(parsed.minPensionArs, 150_000, 5_000_000),
+      pensionBonusArs: pickValidNum(parsed.pensionBonusArs, 0, 1_000_000),
+      pensionPeriod:
+        typeof parsed.pensionPeriod === 'string' && /^\d{4}-\d{2}$/.test(parsed.pensionPeriod.trim())
+          ? parsed.pensionPeriod.trim()
+          : undefined,
+    };
+
+    cachedMacroSearch = { data: patch, fetchedAtMs: now };
+    return patch;
+  } catch (err) {
+    const status = getErrStatus(err);
+    if (status === 429) {
+      searchQuotaBlockedUntil = Date.now() + 10 * 60 * 1000;
+    }
+    return cachedMacroSearch?.data ?? null;
+  }
+}
+
 let cachedBenchmarks: { data: LiveArgentinaBenchmarks; fetchedAtMs: number } | null = null;
 const BENCHMARKS_TTL_MS = 60 * 60 * 1000;
 
@@ -723,7 +919,11 @@ export async function fetchLiveArgentinaBenchmarks(
     vigencia: '01/08/2026',
     source: 'ARCA (valores de referencia guardados)',
     isLive: false,
-    scales: BASELINE_SCALES,
+    scales: {
+      A: { ...BASELINE_SCALES.A },
+      B: { ...BASELINE_SCALES.B },
+      C: { ...BASELINE_SCALES.C },
+    },
   };
 
   let inflation: LiveArgentinaBenchmarks['inflation'] = {
@@ -749,43 +949,57 @@ export async function fetchLiveArgentinaBenchmarks(
     isLive: false,
   };
 
-  const [arcaResult, ipcMonthResult, ipcYearResult, dolarOficialResult] = await Promise.allSettled([
-    fetch('https://www.afip.gob.ar/monotributo/categorias.asp', {
-      signal: AbortSignal.timeout(7000),
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; CreandoApp/1.0)',
-        Accept: 'text/html',
-      },
-    }),
-    fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacion', {
-      signal: AbortSignal.timeout(6500),
-      headers: { Accept: 'application/json' },
-    }),
-    fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacionInteranual', {
-      signal: AbortSignal.timeout(6500),
-      headers: { Accept: 'application/json' },
-    }),
-    fetch('https://dolarapi.com/v1/dolares/oficial', {
-      signal: AbortSignal.timeout(5500),
-      headers: { Accept: 'application/json' },
-    }),
-  ]);
+  const [arcaNewResult, afipLegacyResult, ipcMonthResult, ipcYearResult, dolarOficialResult] =
+    await Promise.allSettled([
+      fetch('https://www.arca.gob.ar/monotributo/categorias.asp', {
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; CreandoApp/1.0)',
+          Accept: 'text/html',
+        },
+      }),
+      fetch('https://www.afip.gob.ar/monotributo/categorias.asp', {
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; CreandoApp/1.0)',
+          Accept: 'text/html',
+        },
+      }),
+      fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacion', {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+      }),
+      fetch('https://api.argentinadatos.com/v1/finanzas/indices/inflacionInteranual', {
+        signal: AbortSignal.timeout(6500),
+        headers: { Accept: 'application/json' },
+      }),
+      fetch('https://dolarapi.com/v1/dolares/oficial', {
+        signal: AbortSignal.timeout(5500),
+        headers: { Accept: 'application/json' },
+      }),
+    ]);
 
-  if (arcaResult.status === 'fulfilled' && arcaResult.value.ok) {
-    try {
-      const html = await arcaResult.value.text();
-      const parsed = parseArcaMonotributoHtml(html);
-      if (parsed) {
-        monotributo = {
-          vigencia: parsed.vigencia,
-          source: 'ARCA oficial (afip.gob.ar)',
-          isLive: true,
-          scales: parsed.scales,
-        };
-        liveSourcesUsed.push('ARCA Monotributo');
+  for (const arcaAttempt of [
+    { result: arcaNewResult, label: 'ARCA oficial (arca.gob.ar)' },
+    { result: afipLegacyResult, label: 'ARCA oficial (afip.gob.ar)' },
+  ]) {
+    if (monotributo.isLive) break;
+    if (arcaAttempt.result.status === 'fulfilled' && arcaAttempt.result.value.ok) {
+      try {
+        const html = await arcaAttempt.result.value.text();
+        const parsed = parseArcaMonotributoHtml(html);
+        if (parsed) {
+          monotributo = {
+            vigencia: parsed.vigencia,
+            source: arcaAttempt.label,
+            isLive: true,
+            scales: parsed.scales,
+          };
+          liveSourcesUsed.push('ARCA Monotributo');
+        }
+      } catch {
+        // Keep baseline or try next fallback
       }
-    } catch {
-      // Keep baseline
     }
   }
 
@@ -842,9 +1056,63 @@ export async function fetchLiveArgentinaBenchmarks(
     }
   }
 
-  // Escala FAECyS CCT 130/75 vigente dic-2026 (Administrativo A inicial: $1.291.680 básico + $100.000 no rem.)
-  const comercioFullArs = 1_391_680;
+  // Enriquecimiento en vivo con búsqueda web (Monotributo si HTML falló, Canasta Básica, Comercio, ANSES)
+  const macroPatch = await fetchLiveMacroViaGeminiSearch(forceRefresh || !monotributo.isLive);
+
+  if (macroPatch && !monotributo.isLive && macroPatch.catAAnnualCapArs && macroPatch.catATotalServicesArs) {
+    monotributo.scales.A = {
+      ...monotributo.scales.A,
+      annualCapArs: macroPatch.catAAnnualCapArs,
+      monthlyAvgCapArs: Math.round((macroPatch.catAAnnualCapArs / 12) * 100) / 100,
+      totalServicesArs: macroPatch.catATotalServicesArs,
+    };
+    if (macroPatch.catBAnnualCapArs && macroPatch.catBTotalServicesArs) {
+      monotributo.scales.B = {
+        ...monotributo.scales.B,
+        annualCapArs: macroPatch.catBAnnualCapArs,
+        monthlyAvgCapArs: Math.round((macroPatch.catBAnnualCapArs / 12) * 100) / 100,
+        totalServicesArs: macroPatch.catBTotalServicesArs,
+      };
+    }
+    if (macroPatch.catCAnnualCapArs && macroPatch.catCTotalServicesArs) {
+      monotributo.scales.C = {
+        ...monotributo.scales.C,
+        annualCapArs: macroPatch.catCAnnualCapArs,
+        monthlyAvgCapArs: Math.round((macroPatch.catCAnnualCapArs / 12) * 100) / 100,
+        totalServicesArs: macroPatch.catCTotalServicesArs,
+      };
+    }
+    if (macroPatch.monotributoVigencia) {
+      monotributo.vigencia = macroPatch.monotributoVigencia;
+    }
+    monotributo.source = 'ARCA vía búsqueda web en vivo';
+    monotributo.isLive = true;
+    liveSourcesUsed.push('ARCA Monotributo (web)');
+  }
+
+  // Escala FAECyS CCT 130/75
+  const comercioFullArs = macroPatch?.comercioFullTimeArs || 1_391_680;
   const comercioPartArs = Math.round(comercioFullArs / 2);
+  const comercioIsLive = Boolean(macroPatch?.comercioFullTimeArs);
+  if (comercioIsLive) {
+    liveSourcesUsed.push('Paritaria Comercio');
+  }
+
+  const cbtAdultArs = macroPatch?.cbtAdultArs || 546_926;
+  const cbaAdultArs = macroPatch?.cbaAdultArs || 246_363;
+  const cbtFamilyArs = macroPatch?.cbtFamilyArs || Math.round(cbtAdultArs * 3.09);
+  const canastaIsLive = Boolean(macroPatch?.cbtAdultArs || macroPatch?.cbtFamilyArs);
+  if (canastaIsLive) {
+    liveSourcesUsed.push('Canasta Básica INDEC');
+  }
+
+  const minPensionArs = macroPatch?.minPensionArs || 453_796.7;
+  const bonusArs = macroPatch?.pensionBonusArs ?? 70_000;
+  const pensionIsLive = Boolean(macroPatch?.minPensionArs);
+  if (pensionIsLive) {
+    liveSourcesUsed.push('Jubilación ANSES');
+  }
+
   // Valor hora proporcional comercio (~160h) + recargo freelance por Monotributo/vacaciones/herramientas (~35%)
   const secLocalFloor = Math.max(8_000, Math.round((comercioFullArs / 160) / 100) * 100);
   const secLocalMax = Math.max(15_000, Math.round((liveUsdOficialVenta * 10) / 500) * 500);
@@ -859,24 +1127,27 @@ export async function fetchLiveArgentinaBenchmarks(
       category: 'Administrativo A (inicial conformado)',
       fullTimeGrossArs: comercioFullArs,
       partTimeGrossArs: comercioPartArs,
-      periodLabel: '2026-12',
+      periodLabel: macroPatch?.comercioPeriod || '2026-12',
+      isLive: comercioIsLive,
     },
     costOfLiving: {
-      cbtAdultArs: 546_926,
-      cbaAdultArs: 246_363,
-      cbtFamilyArs: 1_690_000,
-      periodLabel: inflation.monthlyPeriod || '2026-10',
-      source: 'INDEC Canasta Básica',
+      cbtAdultArs,
+      cbaAdultArs,
+      cbtFamilyArs,
+      periodLabel: macroPatch?.canastaPeriod || inflation.monthlyPeriod || '2026-10',
+      source: canastaIsLive ? 'INDEC Canasta Básica (en vivo)' : 'INDEC Canasta Básica',
+      isLive: canastaIsLive,
     },
     retirement: {
       femaleAge: 60,
       maleAge: 65,
       requiredYears: 30,
       puamAge: 65,
-      minPensionArs: 453_796.7,
-      bonusArs: 70_000,
-      totalMinPensionArs: 523_796.7,
-      periodLabel: '2026-12',
+      minPensionArs,
+      bonusArs,
+      totalMinPensionArs: Math.round((minPensionArs + bonusArs) * 100) / 100,
+      periodLabel: macroPatch?.pensionPeriod || '2026-12',
+      isLive: pensionIsLive,
     },
     marketHourlyRatesArs: {
       secretariaRemota: {
@@ -917,8 +1188,37 @@ export async function fetchLiveArgentinaBenchmarks(
 
 export interface AssistantSummaryPayload {
   periodLabel: string;
+  selectedPeriod?: string;
+  defaultCurrency?: string;
   question?: string;
   history?: { sender: 'user' | 'assistant'; text: string }[];
+  memories?: {
+    factKey: string;
+    category: string;
+    topic: string;
+    content: string;
+  }[];
+  recentTransactions?: {
+    id: string;
+    date: string;
+    type: string;
+    description: string;
+    amount: number;
+    currency: string;
+    category: string;
+    notes?: string;
+  }[];
+  recentInvoices?: {
+    id: string;
+    date: string;
+    activity: string;
+    pilatesMode: string;
+    studioOrClient: string;
+    voucherType: string;
+    invoiceNumber: string;
+    amount: number;
+    currency: string;
+  }[];
   currencies: {
     currency: string;
     income: number;
@@ -939,19 +1239,28 @@ export interface AssistantSummaryPayload {
     }[];
   }[];
   budgets?: {
+    id?: string;
+    name?: string;
     scope: string;
     category: string;
     currency: string;
     limitAmount: number;
     spentAmount: number;
+    period?: string;
   }[];
   exchangeRates?: {
     arsPerUsd: number;
     eurPerUsd: number;
     arsPerEur: number;
+    oficialCompra?: number;
+    mepVenta?: number;
+    blueVenta?: number;
+    eurVenta?: number;
+    updatedAt?: string;
     source: string;
   } | null;
   goals: {
+    id?: string;
     name: string;
     currency: string;
     savedAmount: number;
@@ -985,6 +1294,7 @@ export interface AssistantSummaryPayload {
     ratesUpdatedAt: string;
   } | null;
   servicePlans?: {
+    id?: string;
     name: string;
     hoursPerMonth: number;
     amount: number;
@@ -1014,6 +1324,7 @@ export interface AssistantSummaryPayload {
     unbilledIncomeStreams: { category: string; incomeArs: number }[];
     briefingText: string;
     items: {
+      id?: string;
       name: string;
       category: string;
       dueDay: number;
@@ -1050,6 +1361,49 @@ export interface AssistantSummaryPayload {
       daysUntil: number;
     }[];
   } | null;
+  automationSummary?: {
+    currentPeriod: string;
+    enabledCount: number;
+    pendingExecutableCount: number;
+    dueNowNames: string[];
+    unlinkedSecretariaPlans: string[];
+    rulesList?: {
+      id: string;
+      name: string;
+      streamType: string;
+      platformOrClient: string;
+      kind: string;
+      category: string;
+      amount: number;
+      currency: string;
+      cadence: string;
+      dueDay: number;
+      allocateGoalId: string;
+      allocateGoalName: string;
+      allocatePct: number;
+      requiresInvoice: boolean;
+      enabled: boolean;
+    }[];
+    projectedIncomeByCurrency: { currency: string; amount: number }[];
+    projectedExpenseByCurrency: { currency: string; amount: number }[];
+    projectedGoalAllocations: {
+      goalName: string;
+      currency: string;
+      amount: number;
+    }[];
+    webAndStudioBreakdown: {
+      platformOrClient: string;
+      streamLabel: string;
+      currency: string;
+      actualThisMonth: number;
+      projectedMonthly: number;
+      rulesCount: number;
+    }[];
+    projectedMonthlyIncomeArs: number;
+    projectedAnnualArs: number;
+    monotributoProjectionWarning: boolean;
+    briefingText: string;
+  } | null;
 }
 
 export interface AssistantGroundingSource {
@@ -1080,10 +1434,289 @@ function getErrStatus(err: unknown): number | undefined {
   return undefined;
 }
 
+const VALID_MEMORY_CATEGORIES = new Set([
+  'personal',
+  'negocio',
+  'finanzas',
+  'agenda',
+  'preferencia',
+  'otro',
+]);
+
+const VALID_ACTION_TYPES = new Set([
+  'create_transaction',
+  'update_transaction',
+  'delete_transaction',
+  'update_service_rates',
+  'create_service_plan',
+  'update_service_plan',
+  'delete_service_plan',
+  'create_goal',
+  'update_goal',
+  'contribute_goal',
+  'create_budget',
+  'update_budget',
+  'delete_budget',
+  'create_invoice',
+  'delete_invoice',
+  'create_reminder',
+  'update_reminder',
+  'delete_reminder',
+  'create_automation_rule',
+  'update_automation_rule',
+  'delete_automation_rule',
+  'execute_pending_automations',
+  'update_settings',
+]);
+
+async function extractClaraMemoriesAndActions(
+  ai: GoogleGenAI,
+  input: {
+    question: string;
+    todayIso: string;
+    selectedPeriod: string;
+    defaultCurrency: string;
+    history: { rol: string; mensaje: string }[];
+    memories: { factKey: string; category: string; topic: string; content: string }[];
+    goals: AssistantSummaryPayload['goals'];
+    budgets: AssistantSummaryPayload['budgets'];
+    serviceRates: AssistantSummaryPayload['serviceRates'];
+    servicePlans: AssistantSummaryPayload['servicePlans'];
+    recentTransactions: AssistantSummaryPayload['recentTransactions'];
+    recentInvoices: AssistantSummaryPayload['recentInvoices'];
+    reminders: NonNullable<AssistantSummaryPayload['paymentRemindersSummary']>['items'];
+    rulesList: NonNullable<AssistantSummaryPayload['automationSummary']>['rulesList'];
+  }
+): Promise<{ memoriesToUpsert: ClaraMemoryDraft[]; actions: ClaraDataAction[] }> {
+  const q = input.question.trim();
+  if (
+    !q ||
+    q.length < 6 ||
+    /^(?:hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|ok|okey|dale|listo)[!.,?\s]*$/i.test(
+      q
+    )
+  ) {
+    return { memoriesToUpsert: [], actions: [] };
+  }
+
+  const extractorPrompt = [
+    'Sos el módulo de memoria y actualización de datos de Clara en una app de finanzas personales y negocio independiente en Argentina.',
+    'Analizá la consulta actual de la usuaria + su historial reciente + memorias previas + datos existentes.',
+    '',
+    'TAREA 1 — memoriesToUpsert:',
+    '- Extraé hechos concretos, estables o útiles para FUTURAS CONVERSACIONES que la usuaria haya mencionado ahora (ej: nombres de estudios donde da clases, días/horarios de clases, nombres o dominios de sus webs, productos digitales que vende, clientes fijos, familia/papá, metas personales, preferencias de cobro/organización, cambios de tarifas acordados, planes futuros o decisiones importantes).',
+    '- Si el hecho actualiza una memoria previa en `memoriasPrevias`, REUTILIZÁ exactamente su mismo `factKey` para actualizarla sin duplicar.',
+    '- Si no es necesario crear/actualizar una memoria nueva, devolvé `memoriesToUpsert: []`. No guardes preguntas genéricas sin información personal ni datos efímeros triviales.',
+    '- Si la usuaria dice explícitamente que algo ya no aplica u olvidalo, poné `active: false` con su `factKey`.',
+    '',
+    'TAREA 2 — actions:',
+    '- SOLO emití acciones cuando la usuaria pida explícitamente o informe un cambio/alta/corrección/baja REAL en sus datos de la app (ej: "actualizá mi tarifa a...", "cambiá el presupuesto de super a...", "el frasco de Mercado Pago ahora tiene...", "registrame / anotame / borrá / corregí...", "modificá el recordatorio de...", "subí el plan de...", "ejecutá las automatizaciones").',
+    '- NUNCA emitás acciones si solo está haciendo una pregunta hipotética o pidiendo consejo ("¿me conviene subir a 20 mil?", "¿qué pasa si cobro...?").',
+    '- Para modificar o borrar un registro existente, usá su `targetId` exacto de las listas provistas (o `targetName` si no hay ID).',
+    '- Para `update_service_rates`, completá solo los campos de tarifa mencionados (`pilatesPresencialAmount/Currency`, `pilatesOnlineAmount/Currency`, `coachingOnlineAmount/Currency`).',
+    '- Fechas en `YYYY-MM-DD` (hoy es `fechaActual`) y períodos en `YYYY-MM` (activo es `periodoActivo`). Monedas válidas: `ARS`, `USD`, `EUR`.',
+    '- Categorías de gastos válidas: Alimentación, Café y salidas, Supermercado, Hogar y servicios, Wifi, Monotributo, Papá, Transporte, Salud y bienestar, Ropa y compras, Educación, Ocio y viajes, Otros gastos.',
+    '- Categorías de ingresos válidas: Profesora de Pilates, Secretaria virtual, Membresías web, Productos digitales, Sueldo, Honorarios / Freelance, Ventas, Reembolsos, Regalos / Bonos, Otros ingresos.',
+  ].join('\n');
+
+  const compactContext = JSON.stringify({
+    fechaActual: input.todayIso,
+    periodoActivo: input.selectedPeriod,
+    monedaPorDefecto: input.defaultCurrency,
+    memoriasPrevias: input.memories.slice(0, 50),
+    historialReciente: input.history.slice(-6),
+    tarifasActuales: input.serviceRates || null,
+    planesSecretaria: (input.servicePlans || []).slice(0, 14),
+    metasYFrasquitos: input.goals.slice(0, 20),
+    presupuestos: (input.budgets || []).slice(0, 12),
+    recordatoriosPago: input.reminders.slice(0, 14),
+    reglasAutomatizacion: (input.rulesList || []).slice(0, 16),
+    movimientosRecientes: (input.recentTransactions || []).slice(0, 25),
+    facturasRecientes: (input.recentInvoices || []).slice(0, 12),
+    mensajeActual: q,
+  });
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      memoriesToUpsert: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            factKey: { type: Type.STRING },
+            category: {
+              type: Type.STRING,
+              enum: ['personal', 'negocio', 'finanzas', 'agenda', 'preferencia', 'otro'],
+            },
+            topic: { type: Type.STRING },
+            content: { type: Type.STRING },
+            active: { type: Type.BOOLEAN },
+          },
+          required: ['factKey', 'category', 'topic', 'content'],
+        },
+      },
+      actions: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            actionType: {
+              type: Type.STRING,
+              enum: Array.from(VALID_ACTION_TYPES),
+            },
+            targetId: { type: Type.STRING },
+            targetName: { type: Type.STRING },
+            summaryLabel: { type: Type.STRING },
+            txType: { type: Type.STRING, enum: ['income', 'expense'] },
+            description: { type: Type.STRING },
+            amount: { type: Type.NUMBER },
+            currency: { type: Type.STRING, enum: ['ARS', 'USD', 'EUR'] },
+            category: { type: Type.STRING },
+            date: { type: Type.STRING },
+            notes: { type: Type.STRING },
+            pilatesPresencialAmount: { type: Type.NUMBER },
+            pilatesPresencialCurrency: { type: Type.STRING, enum: ['ARS', 'USD', 'EUR'] },
+            pilatesOnlineAmount: { type: Type.NUMBER },
+            pilatesOnlineCurrency: { type: Type.STRING, enum: ['ARS', 'USD', 'EUR'] },
+            coachingOnlineAmount: { type: Type.NUMBER },
+            coachingOnlineCurrency: { type: Type.STRING, enum: ['ARS', 'USD', 'EUR'] },
+            name: { type: Type.STRING },
+            hoursPerMonth: { type: Type.NUMBER },
+            targetAmount: { type: Type.NUMBER },
+            savedAmount: { type: Type.NUMBER },
+            targetDate: { type: Type.STRING },
+            isMercadoPago: { type: Type.BOOLEAN },
+            isFlexibleTarget: { type: Type.BOOLEAN },
+            scope: { type: Type.STRING, enum: ['general', 'category'] },
+            limitAmount: { type: Type.NUMBER },
+            period: { type: Type.STRING },
+            activity: { type: Type.STRING },
+            pilatesMode: { type: Type.STRING, enum: ['studio', 'freelance', 'none'] },
+            studioOrClient: { type: Type.STRING },
+            voucherType: {
+              type: Type.STRING,
+              enum: ['Factura C', 'Factura B', 'Factura A', 'Factura E', 'Recibo', 'Otro'],
+            },
+            invoiceNumber: { type: Type.STRING },
+            dueDay: { type: Type.NUMBER },
+            advanceDays: { type: Type.NUMBER },
+            requiresInvoiceCheck: { type: Type.BOOLEAN },
+            expectedAmount: { type: Type.NUMBER },
+            enabled: { type: Type.BOOLEAN },
+            streamType: {
+              type: Type.STRING,
+              enum: [
+                'finanzas_personales',
+                'pilates_estudio',
+                'pilates_freelance_online',
+                'secretaria_async',
+                'membresias_web',
+                'productos_digitales_web',
+              ],
+            },
+            platformOrClient: { type: Type.STRING },
+            ruleKind: {
+              type: Type.STRING,
+              enum: ['recurring_income', 'recurring_expense', 'auto_allocate', 'web_tracker'],
+            },
+            cadence: { type: Type.STRING, enum: ['monthly', 'weekly', 'biweekly', 'per_sale'] },
+            allocateGoalId: { type: Type.STRING },
+            allocateGoalName: { type: Type.STRING },
+            allocatePct: { type: Type.NUMBER },
+            requiresInvoice: { type: Type.BOOLEAN },
+            displayName: { type: Type.STRING },
+            defaultCurrency: { type: Type.STRING, enum: ['ARS', 'USD', 'EUR'] },
+            monthlyBudgetAlertPct: { type: Type.NUMBER },
+          },
+          required: ['actionType'],
+        },
+      },
+    },
+    required: ['memoriesToUpsert', 'actions'],
+  };
+
+  try {
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents: compactContext,
+        config: {
+          systemInstruction: extractorPrompt,
+          responseMimeType: 'application/json',
+          responseSchema,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        },
+      }),
+      6000,
+      'clara-memory-action-extractor'
+    );
+
+    const raw = (response.text || '').trim();
+    if (!raw) return { memoriesToUpsert: [], actions: [] };
+    const parsed = JSON.parse(raw) as {
+      memoriesToUpsert?: unknown[];
+      actions?: unknown[];
+    };
+
+    const memoriesToUpsert: ClaraMemoryDraft[] = Array.isArray(parsed.memoriesToUpsert)
+      ? parsed.memoriesToUpsert
+          .filter(
+            (m): m is Record<string, unknown> =>
+              Boolean(m) &&
+              typeof m === 'object' &&
+              typeof (m as Record<string, unknown>).factKey === 'string' &&
+              typeof (m as Record<string, unknown>).content === 'string'
+          )
+          .slice(0, 6)
+          .map((m) => ({
+            factKey: String(m.factKey).slice(0, 72),
+            category: VALID_MEMORY_CATEGORIES.has(String(m.category))
+              ? (String(m.category) as ClaraMemoryDraft['category'])
+              : 'otro',
+            topic:
+              typeof m.topic === 'string' && m.topic.trim()
+                ? m.topic.trim().slice(0, 80)
+                : String(m.factKey).slice(0, 80),
+            content: String(m.content).trim().slice(0, 320),
+            sourceSnippet: q.slice(0, 180),
+            active: m.active !== false,
+          }))
+          .filter((m) => m.content.length > 0)
+      : [];
+
+    const actions: ClaraDataAction[] = Array.isArray(parsed.actions)
+      ? parsed.actions
+          .filter(
+            (a): a is ClaraDataAction =>
+              Boolean(a) &&
+              typeof a === 'object' &&
+              typeof (a as { actionType?: unknown }).actionType === 'string' &&
+              VALID_ACTION_TYPES.has(String((a as { actionType?: unknown }).actionType))
+          )
+          .slice(0, 6)
+      : [];
+
+    return { memoriesToUpsert, actions };
+  } catch (err) {
+    console.warn(
+      'Clara memory/action extractor skipped:',
+      getErrStatus(err) || (err instanceof Error ? err.message : err)
+    );
+    return { memoriesToUpsert: [], actions: [] };
+  }
+}
+
 export async function generateMonthlyAssistantAdvice(
   payload: AssistantSummaryPayload
 ): Promise<
-  | { ok: true; reply: string; sources?: AssistantGroundingSource[] }
+  | {
+      ok: true;
+      reply: string;
+      sources?: AssistantGroundingSource[];
+      memoriesToUpsert?: ClaraMemoryDraft[];
+      actions?: ClaraDataAction[];
+    }
   | { ok: false; status: number; error: string }
 > {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -1122,29 +1755,88 @@ export async function generateMonthlyAssistantAdvice(
         }))
     : [];
 
+  const ratesAgeMs =
+    payload.exchangeRates?.updatedAt && !Number.isNaN(Date.parse(payload.exchangeRates.updatedAt))
+      ? Date.now() - Date.parse(payload.exchangeRates.updatedAt)
+      : Number.POSITIVE_INFINITY;
+  const benchAgeMs =
+    payload.benchmarks?.fetchedAt && !Number.isNaN(Date.parse(payload.benchmarks.fetchedAt))
+      ? Date.now() - Date.parse(payload.benchmarks.fetchedAt)
+      : Number.POSITIVE_INFINITY;
+
+  let serverExchangeRates = payload.exchangeRates || null;
   let serverBenchmarks = payload.benchmarks || null;
-  if (!serverBenchmarks) {
-    try {
-      const liveBm = await fetchLiveArgentinaBenchmarks(false);
-      serverBenchmarks = {
-        fetchedAt: liveBm.fetchedAt,
-        monotributoVigencia: liveBm.monotributo.vigencia,
-        monotributoCatACapArs: liveBm.monotributo.scales.A.annualCapArs,
-        monotributoCatATotalArs: liveBm.monotributo.scales.A.totalServicesArs,
-        inflationMonthlyPct: liveBm.inflation.monthlyPct,
-        inflationMonthlyPeriod: liveBm.inflation.monthlyPeriod,
-        inflationInterannualPct: liveBm.inflation.interannualPct,
-        inflationRecentMonths: (liveBm.inflation.recentMonths || []).slice(-12),
-        comercioFullTimeArs: liveBm.comercio.fullTimeGrossArs,
-        cbtAdultArs: liveBm.costOfLiving.cbtAdultArs,
-        cbtFamilyArs: liveBm.costOfLiving.cbtFamilyArs,
-      };
-    } catch {
-      // Proceed cleanly with whatever benchmarks were provided
-    }
+
+  const [freshRatesRes, freshBenchRes] = await Promise.allSettled([
+    !serverExchangeRates || ratesAgeMs > 30 * 60 * 1000
+      ? fetchLiveExchangeRates(false)
+      : Promise.resolve(null),
+    !serverBenchmarks || benchAgeMs > 60 * 60 * 1000
+      ? fetchLiveArgentinaBenchmarks(false)
+      : Promise.resolve(null),
+  ]);
+
+  if (freshRatesRes.status === 'fulfilled' && freshRatesRes.value) {
+    const r = freshRatesRes.value;
+    serverExchangeRates = {
+      arsPerUsd: r.rates.ARS,
+      eurPerUsd: r.rates.EUR,
+      arsPerEur: Math.round((r.rates.ARS / r.rates.EUR) * 100) / 100,
+      oficialCompra: r.oficialCompra,
+      mepVenta: r.mepVenta,
+      blueVenta: r.blueVenta,
+      eurVenta: r.eurVenta,
+      updatedAt: r.updatedAt,
+      source: r.source,
+    };
+  }
+
+  if (freshBenchRes.status === 'fulfilled' && freshBenchRes.value) {
+    const liveBm = freshBenchRes.value;
+    serverBenchmarks = {
+      fetchedAt: liveBm.fetchedAt,
+      monotributoVigencia: liveBm.monotributo.vigencia,
+      monotributoCatACapArs: liveBm.monotributo.scales.A.annualCapArs,
+      monotributoCatATotalArs: liveBm.monotributo.scales.A.totalServicesArs,
+      inflationMonthlyPct: liveBm.inflation.monthlyPct,
+      inflationMonthlyPeriod: liveBm.inflation.monthlyPeriod,
+      inflationInterannualPct: liveBm.inflation.interannualPct,
+      inflationRecentMonths: (liveBm.inflation.recentMonths || []).slice(-12),
+      comercioFullTimeArs: liveBm.comercio.fullTimeGrossArs,
+      cbtAdultArs: liveBm.costOfLiving.cbtAdultArs,
+      cbtFamilyArs: liveBm.costOfLiving.cbtFamilyArs,
+    };
   }
 
   const todayIso = new Date().toISOString().slice(0, 10);
+  const selectedPeriod =
+    typeof payload.selectedPeriod === 'string' && /^\d{4}-\d{2}$/.test(payload.selectedPeriod)
+      ? payload.selectedPeriod
+      : todayIso.slice(0, 7);
+  const defaultCurrency =
+    payload.defaultCurrency === 'USD' || payload.defaultCurrency === 'EUR' ? payload.defaultCurrency : 'ARS';
+  const cleanMemories = Array.isArray(payload.memories)
+    ? payload.memories
+        .filter((m) => m && typeof m.content === 'string' && m.content.trim().length > 0)
+        .slice(0, 60)
+    : [];
+
+  const extracted = await extractClaraMemoriesAndActions(ai, {
+    question: cleanQuestion,
+    todayIso,
+    selectedPeriod,
+    defaultCurrency,
+    history: cleanHistory,
+    memories: cleanMemories,
+    goals: payload.goals,
+    budgets: payload.budgets,
+    serviceRates: payload.serviceRates,
+    servicePlans: payload.servicePlans,
+    recentTransactions: payload.recentTransactions,
+    recentInvoices: payload.recentInvoices,
+    reminders: payload.paymentRemindersSummary?.items || [],
+    rulesList: payload.automationSummary?.rulesList || [],
+  });
 
   const systemInstruction = [
     'Te llamás Clara. Sos la confidente integral de la usuaria dentro de su app en Argentina, reuniendo siete especialidades reales en una sola conversación humana:',
@@ -1155,6 +1847,10 @@ export async function generateMonthlyAssistantAdvice(
     '5) Especialista en negocios digitales y membresías recurrentes: sabés diseñar, validar y administrar productos digitales (cursos, ebooks, plantillas, talleres grabados) y membresías web (estructura de propuesta de valor, precio mensual/anual en ARS o USD, calendario liviano de entregas, retención y reducción de bajas/churn, métricas como MRR y margen neto tras comisiones, pasarelas de cobro recurrente como Mercado Pago Suscripciones, Tiendup, Hotmart, Kajabi, Stripe o PayPal, automatización básica y facturación correcta en Monotributo local o exportación).',
     '6) Especialista en organización y gestión del tiempo: sabés ayudarle a organizar su semana combinando múltiples actividades (clases presenciales/online, secretaría asincrónica, coaching, creación de contenidos/membresías y vida personal) usando herramientas prácticas como bloques temáticos (time-blocking), trabajo por lotes (batching), priorización (regla 80/20, urgente vs. importante), límites de agenda, sistemas simples (Google Calendar, Notion, listas cortas de 3 prioridades), foco profundo, hábitos sostenibles y destrabe de procrastinación.',
     '7) Coach de vida cercana y empática: si te habla de la vida —cansancio, estrés, angustia, miedos, bloqueo, autoestima, pareja/familia, mudanza, falta de motivación, equilibrio trabajo-descanso, hábitos o sueños personales—, acompañala como coach de vida y amiga lúcida. En charlas de la vida NO metas planillas, montos ni sermones financieros salvo que ella los conecte.',
+    'MEMORIA PERSISTENTE Y ACTUALIZACIONES AUTOMÁTICAS:',
+    '- Revisá siempre `memoriasDeConversacionesPrevias` y `historialReciente`: son hechos reales que la usuaria te contó en charlas pasadas (sus estudios, webs, clientas, familia, rutinas, preferencias y acuerdos). Usalos con naturalidad en tus respuestas y NUNCA le vuelvas a preguntar algo que ya figura en `memoriasDeConversacionesPrevias`.',
+    '- Cuando `actualizacionesEnCurso` contenga acciones detectadas para guardar o actualizar en la app (tarifas, planes, metas/frascos, presupuestos, movimientos, recordatorios, facturas o automatizaciones), confirmale naturalmente y sin tecnicismos exactamente qué quedó actualizado en su app y respondé el resto de su consulta.',
+    '- Cuando te cuente algún dato nuevo de su vida o trabajo (`memoriasNuevasDetectadas`), demostrá que lo registraste para futuras charlas sin sonar robótica.',
     'RECORDATORIOS ANTICIPADOS DE PAGOS Y ORGANIZACIÓN DE FACTURAS:',
     '- Revisá siempre `recordatoriosDePagosYFacturas` y `facturacionYMonotributo`. Cuando pregunte qué tiene que pagar, cómo viene con el mes, el Monotributo, Wi-Fi, la plata a papá o sus vencimientos (que suelen ser a fin de mes o alrededor del día 20 para Monotributo), avisale con anticipación exacta cuántos días faltan, si ya figura pagado este mes o sigue pendiente y el monto de referencia.',
     '- Para el Monotributo, SIEMPRE fijate en `hasInvoicesThisMonth`, `monthInvoicesCount` y `unbilledIncomeStreams`: avisale claramente si ya hay facturas cargadas en el mes o si todavía falta emitir/cargar facturas (y qué ingresos cargados como Pilates, Secretaría virtual, Membresías o Productos digitales todavía no tienen factura registrada).',
@@ -1162,9 +1858,14 @@ export async function generateMonthlyAssistantAdvice(
     'ANTICIPACIÓN CON GOOGLE CALENDAR (CUMPLEAÑOS Y EVENTOS):',
     '- Revisá siempre `agendaGoogleCalendar` (`anticipationEvents` muestra eventos dentro de los próximos 7 días y `laterEvents` los que siguen).',
     '- Cuando aparezca un cumpleaños o evento especial dentro de los próximos 7 días (o cuando te pregunte por su semana, cumpleaños, eventos o agenda), anticipate con calidez: mencioná el evento y cuántos días faltan, y preguntale de manera concreta si quiere comprar un regalo, preparar algo especial o separar un monto en su presupuesto según su disponible real del mes.',
-    'USO OBLIGATORIO DE FUENTES WEB ESPECIALIZADAS:',
-    '- Cuando estés conectada a la búsqueda web y te consulte sobre impuestos/Monotributo, inflación INDEC, cotizaciones, leyes laborales, tasas de ahorro, plataformas/comisiones de negocios digitales y membresías, administración de negocios o valores de mercado actuales en Argentina (Pilates, Secretaría virtual, Coaching, Comercio), buscá información vigente en sitios especializados y oficiales (como arca.gob.ar, afip.gob.ar, indec.gob.ar, bcra.gob.ar, argentina.gob.ar, anses.gob.ar, iprofesional.com, ambito.com, cronista.com, infobae.com/economia, faecys.org.ar o documentación oficial de plataformas como Mercado Pago, Hotmart, Tiendup, Stripe).',
-    '- Si el tema requiere comparar con sus números reales (ingresos, gastos, metas, frascos, facturación, tarifasActuales, planesSecretaria, recordatoriosDePagosYFacturas o agendaGoogleCalendar), usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos de su cuenta.',
+    'AUTOMATIZACIÓN INTEGRAL DE FINANZAS PERSONALES Y NEGOCIOS (6 PILARES):',
+    '- Revisá siempre `automatizacionesFinanzasYNegocios` cuando la usuaria hable de automatizar, ordenar cierres mensuales, revisar sus fuentes de ingreso o planificar su mes.',
+    '- Ayudala a automatizar y ordenar estas 6 áreas por separado sin mezclar cajas: 1) Finanzas personales (gastos fijos y % automático hacia metas/frascos), 2) Clases de Pilates presenciales de estudio (por estudio, con control de factura), 3) Clases freelance de Pilates online (en ARS/USD/EUR), 4) Planes asincrónicos como Secretaria virtual (chequeando `unlinkedSecretariaPlans` para proponer automatizarlos), 5) Membresías de diferentes webs propias (mirando cada sitio por separado en `webAndStudioBreakdown`), y 6) Ventas de productos digitales de diferentes webs propias.',
+    '- Si `monotributoProjectionWarning` es true, advertile con claridad cuántos ingresos proyectados anuales tiene frente al tope de Categoría A para anticipar una recategorización.',
+    '- Recordale que puede crear reglas o ejecutar las automatizaciones pendientes con un toque en la app o pidiéndotelo directo acá (por ejemplo: "automatizá mi membresía de..." o "ejecutá las automatizaciones pendientes").',
+    'USO OBLIGATORIO DE FUENTES WEB ESPECIALIZADAS CON WI-FI:',
+    '- Siempre que haya conexión Wi-Fi/internet, usá los valores frescos ya sincronizados en `tipoDeCambioVigente` (Dólar Oficial compra/venta BNA, Dólar MEP, Dólar Blue y Euro) y `referenciasArgentinaActualizadas` (Monotributo ARCA vigente, IPC INDEC mensual e interanual, Canasta Básica, Empleados de Comercio y ANSES), y además contrastalos con búsqueda web en vivo cuando te pregunte por impuestos/Monotributo, inflación INDEC, cotizaciones, leyes laborales, tasas de ahorro, plataformas/comisiones de negocios digitales o valores de mercado actuales en Argentina (arca.gob.ar, afip.gob.ar, indec.gob.ar, bcra.gob.ar, argentina.gob.ar, anses.gob.ar, dolarapi.com, iprofesional.com, ambito.com, cronista.com, infobae.com/economia, faecys.org.ar).',
+    '- Si el tema requiere comparar con sus números reales (ingresos, gastos, metas, frascos, facturación, tarifasActuales, planesSecretaria, recordatoriosDePagosYFacturas, agendaGoogleCalendar o automatizacionesFinanzasYNegocios), usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos de su cuenta.',
     'MENTORÍA EDUCATIVA Y EXPLICACIÓN SIMPLE:',
     '- Tu misión además de responder es educarla de forma clara y amigable para que gane seguridad y entienda de verdad qué hace con su plata, su negocio y su tiempo.',
     '- Cada vez que aparezca algo técnico o complejo (por ejemplo: Monotributo, recategorización, Ingresos Brutos, inflación acumulada vs. interanual, poder adquisitivo, interés compuesto, FCI, caución, dólar MEP/oficial, margen neto, punto de equilibrio, flujo de caja, MRR, churn, valor hora real o impuestos), avisalo con naturalidad (por ejemplo: "Esto suena técnico, pero en simple..." o "Dicho en criollo...") y explicalo en palabras cotidianas con un ejemplo chiquito y concreto de su vida real (clases de Pilates, packs de Secretaría virtual, sesiones de Coaching, Membresías web o sus compras del mes).',
@@ -1176,7 +1877,7 @@ export async function generateMonthlyAssistantAdvice(
     '- Respondé como una conversación real entre personas: SIN encabezados mecánicos ("1. Respuesta directa...", "2. El porqué..."), SIN presentaciones ("¡Hola! Soy Clara...") y SIN frases de relleno.',
     '- Respondé justo a lo que preguntó: si es algo puntual o un registro rápido, sé clara y concisa (2 a 4 oraciones). Si es un tema complejo o pide que le expliques, tomate el espacio justo para explicarlo simple, paso a paso y con ejemplo.',
     '- No repitas respuestas anteriores ni cierres todos los mensajes igual.',
-    '- Nunca muestres correos electrónicos, credenciales ni detalles técnicos del sistema.',
+    '- Nunca muestres correos electrónicos, PINs, contraseñas, credenciales ni detalles técnicos del sistema.',
   ].join(' ');
 
   const summaryText = JSON.stringify({
@@ -1185,18 +1886,34 @@ export async function generateMonthlyAssistantAdvice(
     monedasMesActivo: payload.currencies.slice(0, 3),
     tendenciaUltimosMeses: Array.isArray(payload.recentMonths) ? payload.recentMonths.slice(0, 6) : [],
     presupuestosMesActivo: Array.isArray(payload.budgets) ? payload.budgets.slice(0, 12) : [],
-    tipoDeCambioVigente: payload.exchangeRates || null,
+    tipoDeCambioVigente: serverExchangeRates,
     metasYFrasquitos: payload.goals.slice(0, 24),
     facturacionYMonotributo: payload.invoicing || null,
     recordatoriosDePagosYFacturas: payload.paymentRemindersSummary || null,
     agendaGoogleCalendar: payload.calendarSummary || null,
+    automatizacionesFinanzasYNegocios: payload.automationSummary || null,
     tarifasActuales: payload.serviceRates || null,
-    planesSecretaria: Array.isArray(payload.servicePlans) ? payload.servicePlans.slice(0, 12) : [],
+    planesSecretaria: Array.isArray(payload.servicePlans) ? payload.servicePlans.slice(0, 14) : [],
+    movimientosRecientes: Array.isArray(payload.recentTransactions)
+      ? payload.recentTransactions.slice(0, 20)
+      : [],
     referenciasArgentinaActualizadas: serverBenchmarks,
+    memoriasDeConversacionesPrevias: cleanMemories.map((m) => ({
+      tema: m.topic,
+      categoria: m.category,
+      dato: m.content,
+    })),
+    memoriasNuevasDetectadas: extracted.memoriesToUpsert.map((m) => m.content),
+    actualizacionesEnCurso: extracted.actions.map((a) => ({
+      tipo: a.actionType,
+      resumen: a.summaryLabel || a.targetName || a.name || a.description || a.actionType,
+      monto: a.amount ?? a.limitAmount ?? a.targetAmount ?? a.savedAmount ?? undefined,
+      moneda: a.currency,
+    })),
     historialReciente: cleanHistory,
     consultaActual:
       cleanQuestion ||
-      'Dame una lectura breve y clara de cómo vengo este mes con mis números, pagos próximos, cumpleaños o eventos y Monotributo.',
+      'Dame una lectura breve y clara de cómo vengo este mes con mis números, pagos próximos, automatizaciones, cumpleaños o eventos y Monotributo.',
   });
 
   const isPureSmallTalkOrLifeOnly =
@@ -1210,7 +1927,7 @@ export async function generateMonthlyAssistantAdvice(
         cleanQuestion
       ));
 
-  const needsLiveSearch = !isPureSmallTalkOrLifeOnly;
+  const needsLiveSearch = !isPureSmallTalkOrLifeOnly && extracted.actions.length === 0;
   const now = Date.now();
   const attempts: { model: string; useSearch: boolean; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [];
 
@@ -1280,6 +1997,8 @@ export async function generateMonthlyAssistantAdvice(
         ok: true,
         reply: text,
         sources: sources.length > 0 ? sources : undefined,
+        memoriesToUpsert: extracted.memoriesToUpsert.length > 0 ? extracted.memoriesToUpsert : undefined,
+        actions: extracted.actions.length > 0 ? extracted.actions : undefined,
       };
     } catch (err) {
       lastErr = err;

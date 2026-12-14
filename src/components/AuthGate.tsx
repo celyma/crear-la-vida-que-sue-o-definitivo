@@ -10,7 +10,6 @@ interface AuthGateProps {
   busy: boolean;
   pinPreVerified: boolean;
   biometricReady?: boolean;
-  ownerEmail?: string;
   onGoogleSignIn: () => Promise<void>;
   onPinLogin: (pin: string) => Promise<void>;
   onVerifyPin: (pin: string) => Promise<void>;
@@ -25,7 +24,6 @@ export function AuthGate({
   busy,
   pinPreVerified,
   biometricReady = false,
-  ownerEmail = 'celymadu@gmail.com',
   onGoogleSignIn,
   onPinLogin,
   onVerifyPin,
@@ -125,7 +123,7 @@ export function AuthGate({
           </h1>
           <div className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-0.5 text-[11px] font-bold text-[#4A2E1B]">
             <Lock className="w-3 h-3 text-[#3C6E29] shrink-0" />
-            <span className="truncate">Solo accesible para {ownerEmail}</span>
+            <span className="truncate">Espacio privado protegido</span>
           </div>
           <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug pt-0.5">
             {mode === 'signin'
@@ -182,15 +180,14 @@ export function AuthGate({
             </button>
 
             <p className="text-[11px] text-[#7B583E] leading-snug">
-              Cualquier otro correo distinto de <strong className="text-[#4A2E1B]">{ownerEmail}</strong>{' '}
-              es rechazado automáticamente.
+              Acceso exclusivo para la cuenta autorizada. Cualquier otro correo es rechazado automáticamente.
             </p>
           </div>
         ) : mode === 'signin' && pinPreVerified ? (
           <div className="space-y-3">
             <div className="rounded-2xl border-2 border-[#4A2E1B] bg-[#E8F2DF] px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#4A2E1B] leading-snug">
-              Identidad verificada. Confirmá una vez con <strong className="font-bold">{ownerEmail}</strong>{' '}
-              para sincronizar tus registros privados.
+              Identidad verificada. Confirmá una vez con tu Gmail autorizado para sincronizar tus
+              registros privados.
             </div>
             <button
               type="button"
@@ -217,8 +214,7 @@ export function AuthGate({
             {biometricReady && onBiometricUnlock ? (
               <>
                 <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#E8F2DF]/75 px-3.5 py-2 text-xs text-[#4A2E1B] leading-snug">
-                  Huella / Face ID registrada para <strong className="font-bold">{ownerEmail}</strong> en
-                  este dispositivo.
+                  Huella / Face ID registrada y lista en este dispositivo.
                 </div>
                 <button
                   type="button"
@@ -233,7 +229,7 @@ export function AuthGate({
             ) : (
               <>
                 <div className="rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FCE79C]/55 px-3.5 py-2.5 text-xs text-[#4A2E1B] leading-relaxed">
-                  Para usar Huella o Face ID, primero entrá con tu Gmail ({ownerEmail}) y activala en este
+                  Para usar Huella o Face ID, primero entrá con tu Gmail autorizado y activala en este
                   dispositivo. Si cerrás sesión, el desbloqueo rápido queda guardado en tu próximo ingreso.
                 </div>
                 <button
@@ -251,7 +247,7 @@ export function AuthGate({
         ) : mode === 'signin' && tab === 'pin' && pinConfigured === false ? (
           <div className="space-y-3">
             <div className="rounded-2xl border-2 border-[#4A2E1B]/35 bg-[#FCE79C]/55 px-3.5 py-2.5 text-xs text-[#4A2E1B] leading-relaxed">
-              Todavía no hay un PIN guardado en este servidor. Entrá una vez con tu Gmail ({ownerEmail})
+              Todavía no hay un PIN guardado en este servidor. Entrá una vez con tu Gmail autorizado
               para configurar y sincronizar tu PIN secreto.
             </div>
             <button
@@ -289,9 +285,11 @@ export function AuthGate({
               <div className="relative">
                 <input
                   id="unlock-pin"
+                  name="private-pin-entry"
                   type={showPin ? 'text' : 'password'}
                   inputMode="numeric"
-                  autoComplete="current-password"
+                  autoComplete="off"
+                  data-lpignore="true"
                   maxLength={8}
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}

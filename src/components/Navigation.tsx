@@ -27,6 +27,14 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { id: 'inicio', label: 'Inicio', shortLabel: 'Inicio', iconSrc: ILLUSTRATIONS.inicio, group: 'main' },
   {
+    id: 'avisos',
+    label: 'Avisos de Clara',
+    shortLabel: 'Avisos',
+    iconSrc: ILLUSTRATIONS.contadoraAvatar,
+    isPhotoIcon: true,
+    group: 'main',
+  },
+  {
     id: 'asistente',
     label: 'Clara · Asistente',
     shortLabel: 'Clara',
@@ -156,6 +164,7 @@ export function Navigation({
   const renderDesktopItem = (item: NavItem) => {
     const active = activeSection === item.id;
     const isAssistant = item.id === 'asistente';
+    const isAvisos = item.id === 'avisos';
     const shortcutNum = NAV_ITEMS.findIndex((n) => n.id === item.id) + 1;
     return (
       <button
@@ -178,7 +187,7 @@ export function Navigation({
           ) : (
             <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
           )}
-          {isAssistant && hasClaraAlerts && (
+          {isAvisos && hasClaraAlerts && (
             <span
               aria-hidden="true"
               className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#4A2E1B] bg-[#F58E3C]"
@@ -256,6 +265,7 @@ export function Navigation({
   const renderTabletRailButton = (item: NavItem) => {
     const active = activeSection === item.id;
     const isAssistant = item.id === 'asistente';
+    const isAvisos = item.id === 'avisos';
     return (
       <button
         key={item.id}
@@ -277,7 +287,7 @@ export function Navigation({
           ) : (
             <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7" />
           )}
-          {isAssistant && hasClaraAlerts && (
+          {isAvisos && hasClaraAlerts && (
             <span
               aria-hidden="true"
               className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#4A2E1B] bg-[#F58E3C]"
@@ -547,7 +557,7 @@ export function Navigation({
           >
             <div className="relative">
               <LayoutGrid className="w-5 h-5 text-[#4A2E1B] shrink-0" />
-              {isOverflowSectionActive && !moreDrawerOpen && (
+              {(isOverflowSectionActive || hasClaraAlerts) && !moreDrawerOpen && (
                 <span
                   aria-hidden="true"
                   className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#F58E3C] border border-[#4A2E1B]"

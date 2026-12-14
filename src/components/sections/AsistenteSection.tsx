@@ -11,12 +11,14 @@ import {
   Mic,
   Plus,
   Send,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useVoiceAssistant } from '../../hooks/useVoiceAssistant.ts';
+import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import type {
   AssistantChatHistoryItem,
   AssistantGroundingSource,
@@ -79,6 +81,8 @@ interface AsistenteSectionProps {
   transactions: Transaction[];
   goals: Goal[];
   goalContributions: GoalContribution[];
+  automationOverview?: AutomationOverview;
+  onOpenAutomations?: () => void;
   settings: UserSettings;
   busy: boolean;
   onCreateTransaction: (payload: {
@@ -102,8 +106,13 @@ interface AsistenteSectionProps {
   onContributeGoal: (goal: Goal, amount: number, date: string, note: string) => Promise<boolean>;
   onCelebration: (goalName: string) => void;
   onAskAssistant: (
-    summary: AssistantRequestSummary
-  ) => Promise<{ reply: string; sources?: AssistantGroundingSource[] }>;
+    summary: AssistantRequestSummary,
+    meta?: { viaVoice?: boolean }
+  ) => Promise<{
+    reply: string;
+    sources?: AssistantGroundingSource[];
+    appliedChanges?: string[];
+  }>;
   isOnline: boolean;
   getAuthToken: () => Promise<string | null>;
   onNavigate: (section: SectionId) => void;
@@ -240,6 +249,8 @@ export function AsistenteSection({
   transactions,
   goals,
   goalContributions,
+  automationOverview,
+  onOpenAutomations,
   settings,
   busy,
   onCreateTransaction,
@@ -285,15 +296,16 @@ export function AsistenteSection({
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiSources, setAiSources] = useState<AssistantGroundingSource[]>([]);
+  const [aiAppliedChanges, setAiAppliedChanges] = useState<string[]>([]);
   const [aiHistory, setAiHistory] = useState<AssistantChatHistoryItem[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
-  const askAiRef = useRef<(presetOrEvent?: string | React.FormEvent) => Promise<void>>(async () => {});
+  const askAiRef = useRef<(presetOrEvent?: string | React.FormEvent, viaVoice?: boolean) => Promise<void>>(async () => {});
 
   const handleVoiceTranscript = useCallback((transcript: string) => {
     setStep(4);
     setVisitedSteps((prev) => (prev.includes(4) ? prev : [...prev, 4]));
-    void askAiRef.current(transcript);
+    void askAiRef.current(transcript, true);
   }, []);
 
   const voice = useVoiceAssistant({
@@ -331,6 +343,7 @@ export function AsistenteSection({
     setRecentMessages([]);
     setAiReply(null);
     setAiSources([]);
+    setAiAppliedChanges([]);
     setAiHistory([]);
     setAiError(null);
   }, [selectedPeriod]);
@@ -740,7 +753,7 @@ export function AsistenteSection({
     }
   };
 
-  const handleAskAI = async (presetOrEvent?: string | React.FormEvent) => {
+  const handleAskAI = async (presetOrEvent?: string | React.FormEvent, viaVoice = false) => {
     voice.primeAudioPlayback();
     let questionText = aiQuestion.trim();
     if (typeof presetOrEvent === 'string') {
@@ -751,42 +764,47 @@ export function AsistenteSection({
 
     setAiLoading(true);
     setAiError(null);
+    setAiAppliedChanges([]);
     if (questionText) {
       pushChat('user', questionText);
     }
 
     try {
-      const result = await onAskAssistant({
-        periodLabel: getMonthLabelEs(selectedPeriod),
-        question: questionText,
-        history: aiHistory.slice(-6),
-        currencies: currencySummaries.map((s) => ({
-          currency: s.currency,
-          income: s.income,
-          expense: s.expense,
-          balance: s.balance,
-          savingsPct: s.savingsPct,
-          incomeByCategory: s.incomeByCategory,
-          expenseByCategory: s.expenseByCategory,
-        })),
-        goals: goals.map((g) => {
-          const meta = parseGoalMeta(g.description);
-          return {
-            name: g.name,
-            currency: g.currency,
-            savedAmount: g.savedAmount,
-            targetAmount: g.targetAmount,
-            remaining: meta.isFlexibleTarget
-              ? 0
-              : Math.max(0, roundMoney(g.targetAmount - g.savedAmount)),
-            status: g.status,
-            isMercadoPago: meta.isMercadoPago,
-            isFlexibleTarget: meta.isFlexibleTarget,
-          };
-        }),
-      });
+      const result = await onAskAssistant(
+        {
+          periodLabel: getMonthLabelEs(selectedPeriod),
+          question: questionText,
+          history: aiHistory.slice(-6),
+          currencies: currencySummaries.map((s) => ({
+            currency: s.currency,
+            income: s.income,
+            expense: s.expense,
+            balance: s.balance,
+            savingsPct: s.savingsPct,
+            incomeByCategory: s.incomeByCategory,
+            expenseByCategory: s.expenseByCategory,
+          })),
+          goals: goals.map((g) => {
+            const meta = parseGoalMeta(g.description);
+            return {
+              name: g.name,
+              currency: g.currency,
+              savedAmount: g.savedAmount,
+              targetAmount: g.targetAmount,
+              remaining: meta.isFlexibleTarget
+                ? 0
+                : Math.max(0, roundMoney(g.targetAmount - g.savedAmount)),
+              status: g.status,
+              isMercadoPago: meta.isMercadoPago,
+              isFlexibleTarget: meta.isFlexibleTarget,
+            };
+          }),
+        },
+        { viaVoice }
+      );
       setAiReply(result.reply);
       setAiSources(result.sources || []);
+      setAiAppliedChanges(result.appliedChanges || []);
       voice.speakIfAutoEnabled('asistente-reply', result.reply);
       if (questionText) {
         setAiHistory((prev) => [
@@ -892,6 +910,28 @@ export function AsistenteSection({
             )}
             <span className="hidden sm:inline">{voice.autoSpeak ? 'Voz' : 'Silencio'}</span>
           </button>
+
+          {onOpenAutomations && (() => {
+            const pendingAuto =
+              (automationOverview?.pendingExecutableRules.length || 0) +
+              (automationOverview?.unlinkedSecretariaPlans.length || 0);
+            return (
+              <button
+                type="button"
+                onClick={onOpenAutomations}
+                title="Abrir centro de automatización de finanzas y negocios"
+                className="doodle-pill-btn bg-[#FFF3CF] hover:bg-[#FCE79C] px-2.5 py-1 font-display font-bold text-xs text-[#4A2E1B] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#B85B14]" />
+                <span>Automatizar</span>
+                {pendingAuto > 0 && (
+                  <span className="rounded-full bg-[#4A2E1B] text-[#FFFDF7] px-1.5 py-0 text-[10px] font-numeric">
+                    {pendingAuto}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
           {currencySummaries.length > 1 && (
             <div className="flex items-center gap-0.5 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
@@ -1491,6 +1531,18 @@ export function AsistenteSection({
                       <p className="text-xs sm:text-[13px] text-[#4A2E1B] leading-snug whitespace-pre-line">
                         {renderBoldText(aiReply)}
                       </p>
+                      {aiAppliedChanges.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {aiAppliedChanges.map((change, idx) => (
+                            <span
+                              key={`${change}-${idx}`}
+                              className="inline-flex items-center rounded-full border border-[#3C6E29]/35 bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-bold text-[#3C6E29]"
+                            >
+                              {change}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
                         <div className="flex flex-wrap items-center gap-1">
                           {aiSources.map((src) => (
@@ -1537,21 +1589,7 @@ export function AsistenteSection({
                       </div>
                     </div>
                   ) : (
-                    <div className="w-full rounded-2xl border border-[#4A2E1B]/15 bg-[#FFFDF7]/90 px-3 py-2 space-y-0.5">
-                      <p className="text-[11px] sm:text-xs font-semibold text-[#4A2E1B] line-clamp-2">
-                        {activeSummary && activeSummary.incomeByCategory.length > 0
-                          ? `Tus ingresos: ${activeSummary.incomeByCategory
-                              .slice(0, 3)
-                              .map((c) => `${c.category} (${formatMoney(c.amount, activeSummary.currency)})`)
-                              .join(' · ')}.`
-                          : 'Sin ingresos cargados este mes.'}
-                      </p>
-                      {activeSummary && activeSummary.prevIncome > 0 && (
-                        <p className="text-[11px] text-[#7B583E]">
-                          Mes pasado: +{formatMoney(activeSummary.prevIncome, activeSummary.currency)}.
-                        </p>
-                      )}
-                    </div>
+                    <div className="h-full min-h-[40px]" aria-hidden="true" />
                   )}
                 </div>
 

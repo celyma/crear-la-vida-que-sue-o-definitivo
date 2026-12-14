@@ -4,7 +4,14 @@ import {
   INCOME_CATEGORIES,
   parseGoalMeta,
   type ArgentinaBenchmarksData,
+  type AutomationRule,
+  type AutomationRuleKind,
+  type AutomationStreamType,
   type Budget,
+  type ClaraDataAction,
+  type ClaraMemory,
+  type ClaraMemoryCategory,
+  type ClaraMemoryDraft,
   type CurrencyCode,
   type ExchangeRatesData,
   type Goal,
@@ -20,6 +27,7 @@ import {
 } from '../types.ts';
 import type { AssistantChatHistoryItem } from './assistantSummary.ts';
 import { getLast12Periods } from './assistantSummary.ts';
+import { evaluateAutomations, getStreamLabel } from './automationEngine.ts';
 import {
   convertAmount,
   formatMoney,
@@ -27,6 +35,7 @@ import {
   roundMoney,
   sumMoney,
 } from './currency.ts';
+import type { AutomationRuleInput } from './firestoreService.ts';
 import {
   evaluateUpcomingCalendarEvents,
   type CalendarEventItem,
@@ -45,12 +54,14 @@ export interface ClaraAdvisorInput {
   serviceRates?: UserServiceRates | null;
   servicePlans?: ServicePlanRate[];
   paymentReminders?: PaymentReminder[];
+  automationRules?: AutomationRule[];
   calendarEvents?: CalendarEventItem[];
   calendarSyncedAt?: string | null;
   calendarConnected?: boolean;
   defaultCurrency: CurrencyCode;
   question: string;
   history?: AssistantChatHistoryItem[];
+  memories?: ClaraMemory[];
   now?: Date;
 }
 
@@ -93,6 +104,13 @@ export interface ClaraAdvisorResult {
   transactionToCreate?: ClaraParsedTransactionPayload;
   invoiceToCreate?: ClaraParsedInvoicePayload;
   reminderToCreate?: ClaraParsedReminderPayload;
+  automationRuleToCreate?: AutomationRuleInput;
+  executeAutomationAction?: {
+    mode: 'pending_due' | 'rule_id';
+    ruleId?: string;
+  };
+  memoriesToUpsert?: ClaraMemoryDraft[];
+  actionsToExecute?: ClaraDataAction[];
 }
 
 const FIXED_CATEGORY_SET = new Set([
@@ -1221,6 +1239,7 @@ function buildBaselineSnapshot(input: ClaraAdvisorInput) {
 
 type IntentTopic =
   | 'small_talk'
+  | 'automation_advisor'
   | 'calendar_events'
   | 'payment_reminders'
   | 'educational_concept'
@@ -1339,6 +1358,14 @@ function inferTopicFromText(norm: string): IntentTopic | null {
 
   if (asksPlainExplanation && mentionsComplexConcept) {
     return 'educational_concept';
+  }
+
+  if (
+    /\b(automatiz\w*|reglas?\s+automatic\w*|cierre\s+automatic\w*|mis\s+(?:diferentes\s+)?webs|todas\s+mis\s+webs|membresias?\s+de\s+(?:mis\s+)?webs|productos?\s+digitales?\s+de\s+(?:mis\s+)?webs|planes?\s+asincronic\w*)\b/.test(
+      norm
+    )
+  ) {
+    return 'automation_advisor';
   }
 
   if (
@@ -1775,6 +1802,492 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     }
   }
 
+  // 0b-2) CHAT-DRIVEN AUTOMATION EXECUTION ("ejecutá las automatizaciones pendientes")
+  if (
+    /\b(ejecuta(?:r|me)?|aplica(?:r|me)?|corre(?:r|me)?|registra(?:me|r)?|hace(?:me)?\s+el\s+cierre)\b/.test(
+      normQ
+    ) &&
+    /\b(automatizacion\w*|reglas?|pendientes?\s+automatic\w*|cobros?\s+automatic\w*|cierre\s+automatic\w*)\b/.test(
+      normQ
+    )
+  ) {
+    const evalAuto = evaluateAutomations({
+      rules: input.automationRules || [],
+      servicePlans: input.servicePlans || [],
+      transactions: input.transactions,
+      invoices: input.invoices,
+      goals: input.goals,
+      ratesData,
+      benchmarksData: bm,
+      targetPeriod: input.selectedPeriod,
+      now: s.now,
+    });
+    if (evalAuto.pendingExecutableRules.length === 0) {
+      return {
+        reply:
+          evalAuto.enabledCount === 0
+            ? 'Todavía no tenés reglas automáticas creadas. Podés activar plantillas en **Automatizar** o pedirme acá por ejemplo: *"automatizá mi membresía de web YogaClub por 55000 el día 10 y separá 20% para Viajar"*.'
+            : `Ya tenés todas tus reglas automáticas ejecutables al día en **${evalAuto.currentPeriodLabel}**.${
+                evalAuto.variableWebTrackers.length > 0
+                  ? ` Solo quedan **${evalAuto.variableWebTrackers.length}** cierres variables de productos digitales para registrar cuando cierres tus webs.`
+                  : ''
+              }`,
+      };
+    }
+    const previewNames = evalAuto.pendingExecutableRules
+      .slice(0, 4)
+      .map((e) => `**${e.rule.name}** (${formatMoney(e.rule.amount, e.rule.currency)})`)
+      .join(', ');
+    return {
+      executeAutomationAction: { mode: 'pending_due' },
+      reply: `¡Listo! Ejecuté **${evalAuto.pendingExecutableRules.length}** automatización(es) pendiente(s) de **${evalAuto.currentPeriodLabel}**: ${previewNames}${
+        evalAuto.pendingExecutableRules.length > 4 ? ' y más' : ''
+      }. Ya quedaron registradas en tus movimientos y metas.`,
+    };
+  }
+
+  // 0b-3) CHAT-DRIVEN AUTOMATION RULE CREATION ("automatizá mi membresía de web X por 55000 el día 10 y separá 20% para Viajar")
+  const hasAutoCreateVerb =
+    /\b(automatiz\w*|programa(?:me|r)?\s+(?:un\s+)?(?:cobro|ingreso|gasto|ahorro|regla)|crea(?:me)?\s+(?:una\s+)?regla\s+automatica)\b/.test(
+      normQ
+    );
+  const looksLikeAutoQuestion =
+    question.includes('?') ||
+    /^(como|que|cuales|cuanto|puedo|me\s+conviene|tengo|explicame)\b/.test(normQ);
+
+  if (hasAutoCreateVerb && !looksLikeAutoQuestion) {
+    // Strip day & percentage phrases before extracting money amount
+    const pctMatch = normQ.match(/(\d{1,2})\s*%/);
+    const allocPctRaw = pctMatch ? Math.min(100, Math.max(0, Number(pctMatch[1]))) : 0;
+    const autoDayMatch = normQ.match(/\b(?:el\s+dia|dia|los)\s+(\d{1,2})\b/);
+    const dueDayParsed =
+      autoDayMatch && Number(autoDayMatch[1]) >= 1 && Number(autoDayMatch[1]) <= 31
+        ? Number(autoDayMatch[1])
+        : 0;
+
+    const cleanedForMoney = question
+      .replace(/\b(?:el\s+d[ií]a|d[ií]a|los)\s+\d{1,2}\b/gi, ' ')
+      .replace(/\d{1,2}\s*%/g, ' ');
+    const money = parseMoneyMention(cleanedForMoney, input.defaultCurrency, 100);
+
+    let streamType: AutomationStreamType = 'finanzas_personales';
+    let category = 'Otros gastos';
+    let kind: AutomationRuleKind = 'recurring_expense';
+    let requiresInvoice = false;
+    let defaultName = 'Automatización mensual';
+    let defaultPlatform = 'Personal';
+
+    if (/\bpilates\b/.test(normQ) && /\b(online|freelance|zoom|virtual|particular\w*)\b/.test(normQ)) {
+      streamType = 'pilates_freelance_online';
+      category = 'Profesora de Pilates';
+      kind = 'recurring_income';
+      requiresInvoice = true;
+      defaultName = 'Pilates freelance online';
+      defaultPlatform = 'Alumnas online';
+    } else if (/\b(pilates|reformer|estudio)\b/.test(normQ)) {
+      streamType = 'pilates_estudio';
+      category = 'Profesora de Pilates';
+      kind = 'recurring_income';
+      requiresInvoice = true;
+      defaultName = 'Clases Pilates presencial — Estudio';
+      defaultPlatform = 'Estudio Pilates';
+    } else if (/\b(secretaria|asistente\s+virtual|asincronic\w*)\b/.test(normQ)) {
+      streamType = 'secretaria_async';
+      category = 'Secretaria virtual';
+      kind = 'recurring_income';
+      requiresInvoice = true;
+      defaultName = 'Plan asincrónico Secretaria virtual';
+      defaultPlatform = 'Plan mensual clienta';
+    } else if (/\b(membresia\w*|suscripcion\w*)\b/.test(normQ)) {
+      streamType = 'membresias_web';
+      category = 'Membresías web';
+      kind = 'recurring_income';
+      requiresInvoice = true;
+      defaultName = 'Membresías Web';
+      defaultPlatform = 'Mi Web';
+    } else if (/\b(productos?\s+digital\w*|curso\w*|ebook\w*|plantilla\w*|tienda\w*)\b/.test(normQ)) {
+      streamType = 'productos_digitales_web';
+      category = 'Productos digitales';
+      kind = money && money.amount > 0 ? 'recurring_income' : 'web_tracker';
+      requiresInvoice = true;
+      defaultName = 'Ventas Productos digitales';
+      defaultPlatform = 'Tienda Web';
+    } else {
+      const expCat = matchCategory(normQ, 'expense');
+      const isSavingsOnly =
+        /\b(ahorr\w*|separa\w*|meta\w*|frasco\w*|fondo)\b/.test(normQ) && !expCat;
+      streamType = 'finanzas_personales';
+      category = expCat?.category || 'Otros gastos';
+      kind = isSavingsOnly ? 'auto_allocate' : 'recurring_expense';
+      requiresInvoice = false;
+      defaultName = isSavingsOnly
+        ? 'Ahorro automático mensual'
+        : `${category} mensual automático`;
+      defaultPlatform = 'Finanzas personales';
+    }
+
+    // Extract specific website domain, store, studio, or client name
+    const domainMatch = question.match(
+      /\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com(?:\.ar)?|net|org|io|ar|shop|store|academy|club|app))\b/i
+    );
+    const siteOrClientMatch = question.match(
+      /\b(?:de\s+(?:la\s+|mi\s+)?(?:web|tienda|estudio|plataforma)|web|tienda|estudio|para\s+(?:clienta|estudio)?)\s+([a-záéíóúñ0-9][a-záéíóúñ0-9._-]{1,40}(?:\s+[a-záéíóúñ0-9._-]{1,25})?)/i
+    );
+    let platformOrClient = defaultPlatform;
+    if (domainMatch && domainMatch[1]) {
+      platformOrClient = domainMatch[1].toLowerCase();
+    } else if (siteOrClientMatch && siteOrClientMatch[1]) {
+      const candidate = siteOrClientMatch[1]
+        .replace(/\b(?:por|el|d[ií]a|de|en|y|con|para|que|separa|separar|\d+.*)\b.*$/i, '')
+        .trim();
+      if (
+        candidate.length >= 2 &&
+        !/^(viajar|jubilarme|mudarme|emergencia|ahorro|pesos|dolares|euros|ars|usd|eur)$/i.test(
+          candidate
+        )
+      ) {
+        platformOrClient = candidate.charAt(0).toUpperCase() + candidate.slice(1);
+      }
+    }
+
+    // Match goal if percentage or goal name is mentioned
+    let allocateGoalId = '';
+    let allocateGoalName = '';
+    for (const g of s.activeGoals) {
+      const gNorm = normalizeText(g.name);
+      if (gNorm.length >= 3 && normQ.includes(gNorm)) {
+        allocateGoalId = g.id;
+        allocateGoalName = g.name;
+        break;
+      }
+    }
+    const allocatePct =
+      kind === 'auto_allocate'
+        ? 100
+        : allocPctRaw > 0
+        ? allocPctRaw
+        : allocateGoalId
+        ? 15
+        : 0;
+    if ((allocatePct > 0 || kind === 'auto_allocate') && !allocateGoalId && s.activeGoals.length > 0) {
+      allocateGoalId = s.activeGoals[0].id;
+      allocateGoalName = s.activeGoals[0].name;
+    }
+
+    const finalDueDay =
+      dueDayParsed > 0
+        ? dueDayParsed
+        : streamType === 'productos_digitales_web' || streamType === 'membresias_web'
+        ? 28
+        : 10;
+    const ruleAmount = money?.amount ? roundMoney(money.amount) : 0;
+    const ruleCurrency: CurrencyCode = money?.currency || input.defaultCurrency;
+    const finalName =
+      platformOrClient !== defaultPlatform
+        ? `${defaultName.split('—')[0].trim()} — ${platformOrClient}`.slice(0, 90)
+        : defaultName;
+
+    return {
+      automationRuleToCreate: {
+        name: finalName,
+        streamType,
+        platformOrClient,
+        kind,
+        category,
+        amount: ruleAmount,
+        currency: ruleCurrency,
+        cadence: 'monthly',
+        dueDay: finalDueDay,
+        allocateGoalId,
+        allocateGoalName,
+        allocatePct,
+        requiresInvoice,
+        enabled: true,
+        notes: 'Automatización creada con Clara',
+      },
+      reply: `¡Hecho! Creé la automatización **${finalName}** (${getStreamLabel(streamType)}${
+        platformOrClient ? ` · ${platformOrClient}` : ''
+      }) para el **día ${finalDueDay}** de cada mes${
+        ruleAmount > 0 ? ` por **${formatMoney(ruleAmount, ruleCurrency)}**` : ' (cierre variable mensual)'
+      }${
+        allocatePct > 0 && allocateGoalName
+          ? ` con separación automática del **${allocatePct}%** hacia tu meta **${allocateGoalName}**`
+          : ''
+      }.`,
+    };
+  }
+
+  // 0b-4) CHAT-DRIVEN DIRECT DATA UPDATES (tarifas, metas/frascos, presupuestos, borrar movimiento, moneda)
+  const isUpdateOrCreateQuestion =
+    question.includes('?') ||
+    /^(cuanto|que |cual|donde|cuando|como|por que|me conviene|puedo|deberia)\b/.test(normQ);
+
+  if (!isUpdateOrCreateQuestion) {
+    // 0b-4a) Update service hourly rates ("actualizá mi hora de pilates presencial a 18000")
+    const hasRateUpdateVerb =
+      /\b(actualiza(?:me|r)?|cambia(?:me|r)?|pone(?:me|r)?|subi(?:me|r)?|deja(?:me|r)?|ajusta(?:me|r)?|fija(?:me|r)?|cobra(?:ndo)?)\b/.test(
+        normQ
+      );
+    const mentionsServiceRateTarget =
+      /\b(pilates\s+(?:presencial|estudio|online|virtual)|coaching(?:\s+online)?|valor\s+(?:de\s+)?hora|tarifa\s+de\s+(?:pilates|coaching))\b/.test(
+        normQ
+      );
+    if (hasRateUpdateVerb && mentionsServiceRateTarget) {
+      const money = parseMoneyMention(question, input.defaultCurrency, 100);
+      if (money && money.amount > 0) {
+        const isCoaching = /\bcoaching\b/.test(normQ);
+        const isOnlinePilates = /\bpilates\b/.test(normQ) && /\b(online|virtual|zoom)\b/.test(normQ);
+        const isPresencialPilates =
+          /\bpilates\b/.test(normQ) && (/\b(presencial|estudio)\b/.test(normQ) || !isOnlinePilates);
+
+        const rateAction: ClaraDataAction = {
+          actionType: 'update_service_rates',
+          summaryLabel: isCoaching
+            ? 'Tarifa Coaching actualizada'
+            : isOnlinePilates
+            ? 'Tarifa Pilates online actualizada'
+            : 'Tarifa Pilates presencial actualizada',
+        };
+        let label = 'Pilates presencial';
+        if (isCoaching) {
+          rateAction.coachingOnlineAmount = money.amount;
+          rateAction.coachingOnlineCurrency = money.currency;
+          label = 'Coaching online';
+        } else if (isOnlinePilates && !isPresencialPilates) {
+          rateAction.pilatesOnlineAmount = money.amount;
+          rateAction.pilatesOnlineCurrency = money.currency;
+          label = 'Pilates online';
+        } else {
+          rateAction.pilatesPresencialAmount = money.amount;
+          rateAction.pilatesPresencialCurrency = money.currency;
+          label = 'Pilates presencial';
+        }
+        return {
+          actionsToExecute: [rateAction],
+          reply: `¡Listo! Ya actualicé tu tarifa de **${label}** a **${formatMoney(
+            money.amount,
+            money.currency
+          )}** en tu perfil para los próximos cálculos y recomendaciones.`,
+        };
+      }
+    }
+
+    // 0b-4b) Delete last or matching transaction ("borrá el último gasto", "eliminá el gasto de café")
+    if (
+      /\b(borra(?:me|r)?|elimina(?:me|r)?|saca(?:me|r)?|anula(?:me|r)?)\b/.test(normQ) &&
+      /\b(gasto|egreso|ingreso|movimiento|cobro|pago|compra)\b/.test(normQ)
+    ) {
+      const wantsExpense = /\b(gasto|egreso|compra|pago)\b/.test(normQ);
+      const wantsIncome = /\b(ingreso|cobro)\b/.test(normQ);
+      const ordered = [...input.transactions]
+        .filter((t) => (wantsExpense && !wantsIncome ? t.type === 'expense' : wantsIncome && !wantsExpense ? t.type === 'income' : true))
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const specificMatch = question.match(/\b(?:de|del|que\s+dice|llamado)\s+([a-záéíóúñ0-9\s]{2,40})/i);
+      const keyword = specificMatch?.[1] ? normalizeText(specificMatch[1]).replace(/\b(hoy|ayer|mes)\b/g, '').trim() : '';
+      const targetTx =
+        (keyword.length >= 2
+          ? ordered.find((t) => normalizeText(`${t.description} ${t.category}`).includes(keyword))
+          : undefined) || (/ultimo|ultima|reciente/.test(normQ) ? ordered[0] : undefined);
+
+      if (targetTx) {
+        return {
+          actionsToExecute: [
+            {
+              actionType: 'delete_transaction',
+              targetId: targetTx.id,
+              targetName: targetTx.description,
+              summaryLabel: `Eliminado: ${targetTx.description}`,
+            },
+          ],
+          reply: `Listo, eliminé el movimiento **${targetTx.description}** (**${formatMoney(
+            targetTx.amount,
+            targetTx.currency
+          )}** del ${targetTx.date}).`,
+        };
+      }
+    }
+
+    // 0b-4c) Contribute to, update, or create a goal / Mercado Pago jar
+    const mentionsGoalWord = /\b(meta|frasco|frasquito|ahorro|alcancia|mercado\s+pago)\b/.test(normQ);
+    if (mentionsGoalWord) {
+      const matchedGoal = s.activeGoals.find((g) => {
+        const gNorm = normalizeText(g.name);
+        return gNorm.length >= 3 && normQ.includes(gNorm);
+      });
+      const money = parseMoneyMention(question, input.defaultCurrency, 100);
+
+      if (
+        matchedGoal &&
+        money &&
+        /\b(aporta(?:me|r)?|separa(?:me|r)?|pone(?:me|r)?|suma(?:me|r)?|mete(?:me|r)?|agrega(?:me|r)?)\b/.test(
+          normQ
+        )
+      ) {
+        return {
+          actionsToExecute: [
+            {
+              actionType: 'contribute_goal',
+              targetId: matchedGoal.id,
+              targetName: matchedGoal.name,
+              amount: money.amount,
+              currency: matchedGoal.currency,
+              date: formatYmd(s.now),
+              summaryLabel: `Aporte a ${matchedGoal.name}`,
+            },
+          ],
+          reply: `¡Genial! Ya sumé **${formatMoney(
+            money.amount,
+            matchedGoal.currency
+          )}** a tu ${parseGoalMeta(matchedGoal.description).isMercadoPago ? 'frasco' : 'meta'} **${
+            matchedGoal.name
+          }**.`,
+        };
+      }
+
+      if (
+        matchedGoal &&
+        money &&
+        /\b(actualiza(?:me|r)?|cambia(?:me|r)?|subi(?:me|r)?|baja(?:me|r)?|edita(?:me|r)?|pone(?:me|r)?)\b/.test(
+          normQ
+        )
+      ) {
+        const updatesSaved = /\b(llevo|tengo|acumulado|saldo|ahora\s+tiene)\b/.test(normQ);
+        return {
+          actionsToExecute: [
+            {
+              actionType: 'update_goal',
+              targetId: matchedGoal.id,
+              targetName: matchedGoal.name,
+              ...(updatesSaved ? { savedAmount: money.amount } : { targetAmount: money.amount }),
+              summaryLabel: `Meta actualizada: ${matchedGoal.name}`,
+            },
+          ],
+          reply: `¡Listo! Actualicé ${updatesSaved ? 'lo ahorrado en' : 'el objetivo de'} **${
+            matchedGoal.name
+          }** a **${formatMoney(money.amount, matchedGoal.currency)}**.`,
+        };
+      }
+
+      if (
+        !matchedGoal &&
+        money &&
+        /\b(crea(?:me|r)?|agrega(?:me|r)?|arma(?:me|r)?|abrite|abrime)\b/.test(normQ)
+      ) {
+        const nameMatch = question.match(
+          /\b(?:meta|frasco|frasquito|ahorro)\s+(?:de\s+|para\s+|llamad[oa]\s+)?([A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s]{2,40}?)(?:\s+(?:de|por|con|a|en|objetivo|\d)|$)/i
+        );
+        const cleanName = nameMatch?.[1]
+          ? nameMatch[1].replace(/\b(mercado\s+pago|libre|sin\s+tope)\b/gi, '').trim()
+          : '';
+        if (cleanName.length >= 2) {
+          const finalName = capitalizeFirst(cleanName);
+          const isMP = /\bmercado\s*pago\b|\bfrasco\b|\bfrasquito\b/.test(normQ);
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'create_goal',
+                name: finalName,
+                targetAmount: money.amount,
+                savedAmount: 0,
+                currency: money.currency,
+                isMercadoPago: isMP,
+                summaryLabel: `Meta creada: ${finalName}`,
+              },
+            ],
+            reply: `¡Listo! Creé tu ${isMP ? 'frasco' : 'meta'} **${finalName}** con objetivo de **${formatMoney(
+              money.amount,
+              money.currency
+            )}**.`,
+          };
+        }
+      }
+    }
+
+    // 0b-4d) Create or update budget ("poné un presupuesto de Supermercado de 180000")
+    if (
+      /\b(crea(?:me|r)?|actualiza(?:me|r)?|cambia(?:me|r)?|pone(?:me|r)?|fija(?:me|r)?|subi(?:me|r)?)\b/.test(
+        normQ
+      ) &&
+      /\bpresupuesto\b/.test(normQ)
+    ) {
+      const money = parseMoneyMention(question, input.defaultCurrency, 100);
+      if (money && money.amount > 0) {
+        const catMatch = matchCategory(normQ, 'expense');
+        const isGeneral = /\bgeneral\b/.test(normQ) || !catMatch;
+        const targetCat = isGeneral ? 'General' : catMatch.category;
+        const existingBudget = input.budgets.find(
+          (b) =>
+            b.period === input.selectedPeriod &&
+            (isGeneral ? b.scope === 'general' : normalizeText(b.category) === normalizeText(targetCat))
+        );
+        if (existingBudget) {
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'update_budget',
+                targetId: existingBudget.id,
+                targetName: existingBudget.name,
+                limitAmount: money.amount,
+                currency: money.currency,
+                summaryLabel: `Presupuesto actualizado: ${existingBudget.name}`,
+              },
+            ],
+            reply: `¡Listo! Actualicé el presupuesto **${existingBudget.name}** de ${getMonthLabelEs(
+              input.selectedPeriod
+            )} a **${formatMoney(money.amount, money.currency)}**.`,
+          };
+        }
+        return {
+          actionsToExecute: [
+            {
+              actionType: 'create_budget',
+              name: isGeneral ? 'Presupuesto general' : targetCat,
+              scope: isGeneral ? 'general' : 'category',
+              category: targetCat,
+              limitAmount: money.amount,
+              currency: money.currency,
+              period: input.selectedPeriod,
+              summaryLabel: `Presupuesto creado: ${isGeneral ? 'General' : targetCat}`,
+            },
+          ],
+          reply: `¡Listo! Creé el presupuesto de **${
+            isGeneral ? 'Presupuesto general' : targetCat
+          }** para ${getMonthLabelEs(input.selectedPeriod)} con tope de **${formatMoney(
+            money.amount,
+            money.currency
+          )}**.`,
+        };
+      }
+    }
+
+    // 0b-4e) Default currency setting change
+    if (
+      /\b(cambia(?:me|r)?|pone(?:me|r)?|usa(?:r)?)\b/.test(normQ) &&
+      /\bmoneda\s+(?:principal|por\s+defecto|predeterminada)\b/.test(normQ)
+    ) {
+      const nextCur: CurrencyCode | null = /\b(usd|dolar(?:es)?)\b/.test(normQ)
+        ? 'USD'
+        : /\b(eur|euro(?:s)?)\b/.test(normQ)
+        ? 'EUR'
+        : /\b(ars|peso(?:s)?)\b/.test(normQ)
+        ? 'ARS'
+        : null;
+      if (nextCur) {
+        return {
+          actionsToExecute: [
+            {
+              actionType: 'update_settings',
+              defaultCurrency: nextCur,
+              summaryLabel: `Moneda principal: ${nextCur}`,
+            },
+          ],
+          reply: `¡Listo! Cambié tu moneda principal predeterminada a **${nextCur}**.`,
+        };
+      }
+    }
+  }
+
   // 0c) CHAT-DRIVEN TRANSACTION CREATION ("anotame un gasto / ingreso ...")
   const txCmd = tryParseTransactionCommand(
     question,
@@ -1805,6 +2318,21 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         input.history
       ),
     };
+  }
+
+  // 0d) EXPLICIT MEMORY CAPTURE ("acordate que...", "tené en cuenta que...", "mis webs son...")
+  const offlineMem = tryExtractOfflineMemoryNote(question);
+  if (offlineMem) {
+    return {
+      memoriesToUpsert: [offlineMem],
+      reply: `¡Anotado! Voy a recordar esto para nuestras próximas charlas (**${offlineMem.topic}**): ${offlineMem.content}.`,
+    };
+  }
+
+  // 0e) EXPLICIT MEMORY RECALL ("¿qué te conté de...?", "¿te acordás...?", "¿qué sabés de mí?")
+  const memoryRecallReply = tryAnswerFromSavedMemories(question, input.memories, true);
+  if (memoryRecallReply) {
+    return { reply: memoryRecallReply };
   }
 
   const topic = detectTopic(question, input.history);
@@ -1852,6 +2380,7 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   }
 
   const zeroDataOkTopics: IntentTopic[] = [
+    'automation_advisor',
     'calendar_events',
     'payment_reminders',
     'educational_concept',
@@ -1872,6 +2401,89 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     return {
       reply: `Todavía no tenés movimientos cargados en ${s.currentStats.label}.`,
     };
+  }
+
+  // 1-auto) AUTOMATIZACIÓN DE FINANZAS PERSONALES, PILATES, SECRETARIA, MEMBRESÍAS Y PRODUCTOS DIGITALES
+  if (topic === 'automation_advisor') {
+    const evalAuto = evaluateAutomations({
+      rules: input.automationRules || [],
+      servicePlans: input.servicePlans || [],
+      transactions: input.transactions,
+      invoices: input.invoices,
+      goals: input.goals,
+      ratesData,
+      benchmarksData: bm,
+      targetPeriod: input.selectedPeriod,
+      now: s.now,
+    });
+
+    if (evalAuto.enabledCount === 0) {
+      const planTip =
+        evalAuto.unlinkedSecretariaPlans.length > 0
+          ? ` Además detecté **${evalAuto.unlinkedSecretariaPlans.length} plan(es) de Secretaria virtual** (${evalAuto.unlinkedSecretariaPlans
+              .map((p) => p.name)
+              .slice(0, 3)
+              .join(', ')}) listos para automatizar con un toque.`
+          : '';
+      return {
+        reply: `Todavía no activaste reglas en tu **Centro de Automatización**. Podés separar automáticamente tus 6 pilares sin mezclar cajas: **Finanzas personales** (gastos fijos + % a frascos), **Pilates estudio**, **Pilates online**, **Planes asincrónicos de Secretaria**, **Membresías de cada web** y **Productos digitales de cada tienda**.${planTip} Tocá **Automatizar** o pedímelo por acá (ej. *"automatizá mi membresía de web YogaClub por 55000 el día 10 y separá 20% para Viajar"*).`,
+      };
+    }
+
+    const parts: string[] = [];
+    parts.push(
+      `En **${evalAuto.currentPeriodLabel}** tenés **${evalAuto.enabledCount}** automatización(es) activa(s): **${evalAuto.appliedRules.length}** ya aplicada(s) y **${evalAuto.pendingExecutableRules.length}** pendiente(s) de cobro o ahorro fijo.`
+    );
+
+    if (evalAuto.webAndStudioBreakdown.length > 0) {
+      const topSites = evalAuto.webAndStudioBreakdown
+        .slice(0, 5)
+        .map(
+          (w) =>
+            `**${w.platformOrClient}** (${w.streamLabel}: ${formatMoney(
+              w.actualThisMonth > 0 ? w.actualThisMonth : w.projectedMonthly,
+              w.currency
+            )}${w.actualThisMonth > 0 ? ' real' : ' proyectado'})`
+        )
+        .join(', ');
+      parts.push(`Por web y modalidad: ${topSites}.`);
+    }
+
+    if (evalAuto.projectedGoalAllocations.length > 0) {
+      const allocTxt = evalAuto.projectedGoalAllocations
+        .map((g) => `**${formatMoney(g.amount, g.currency)}** a **${g.goalName}**`)
+        .join(' y ');
+      parts.push(`Tus reglas separan automáticamente ${allocTxt} este mes.`);
+    }
+
+    if (evalAuto.unlinkedSecretariaPlans.length > 0) {
+      parts.push(
+        `Tenés **${evalAuto.unlinkedSecretariaPlans.length}** plan(es) de **Secretaria virtual** (${evalAuto.unlinkedSecretariaPlans
+          .map((p) => p.name)
+          .slice(0, 3)
+          .join(', ')}) sin regla automática todavía.`
+      );
+    }
+
+    if (evalAuto.monotributoProjectionWarning && evalAuto.monotributoCatACapArs) {
+      parts.push(
+        `Ojo Monotributo: con tus ingresos proyectados llegarías a **${formatMoney(
+          evalAuto.projectedAnnualArs,
+          'ARS'
+        )}/año**, cerca o arriba del tope Categoría A (**${formatMoney(
+          evalAuto.monotributoCatACapArs,
+          'ARS'
+        )}**).`
+      );
+    }
+
+    if (evalAuto.pendingExecutableRules.length > 0) {
+      parts.push(
+        `Si querés aplicar ahora las pendientes, decime *"ejecutá las automatizaciones pendientes"* o tocalo directo en el panel **Automatizar**.`
+      );
+    }
+
+    return { reply: parts.join(' ') };
   }
 
   // 1a) GOOGLE CALENDAR: CUMPLEAÑOS Y EVENTOS CON 1 SEMANA DE ANTICIPACIÓN
@@ -3004,6 +3616,12 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     const arsPerUsd = formatMoney(ratesData.rates.ARS, 'ARS');
     const arsPerEur = formatMoney(roundMoney(ratesData.rates.ARS / ratesData.rates.EUR), 'ARS');
+    const mepText = ratesData.mepVenta ? ` · Dólar MEP: **${formatMoney(ratesData.mepVenta, 'ARS')}**` : '';
+    const blueText = ratesData.blueVenta ? ` · Dólar Blue: **${formatMoney(ratesData.blueVenta, 'ARS')}**` : '';
+    const compraText =
+      ratesData.oficialCompra && ratesData.oficialCompra > 0
+        ? ` (compra ${formatMoney(ratesData.oficialCompra, 'ARS')} / venta ${arsPerUsd})`
+        : '';
     const mentionedMoney = parseMoneyMention(question, 'ARS', 1);
 
     if (mentionedMoney) {
@@ -3014,25 +3632,27 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       const asEur = convertAmount(amt, cur, 'EUR', ratesData) ?? 0;
 
       return {
-        reply: `**${formatMoney(amt, cur)}** hoy son **${formatMoney(asArs, 'ARS')}**, **${formatMoney(
+        reply: `**${formatMoney(amt, cur)}** hoy equivalen a **${formatMoney(asArs, 'ARS')}**, **${formatMoney(
           asUsd,
           'USD'
         )} oficial** o **${formatMoney(asEur, 'EUR')}**.`,
       };
     }
 
-    const asksUsd = /\b(dolar\w*|usd|u\$s|us\$|oficial)\b/.test(normQ);
+    const asksUsd = /\b(dolar\w*|usd|u\$s|us\$|oficial|mep|blue)\b/.test(normQ);
     const asksEur = /\b(euro\w*|eur)\b/.test(normQ);
 
     if (asksUsd && !asksEur) {
-      return { reply: `Hoy el dólar oficial está en **${arsPerUsd}**.` };
+      return {
+        reply: `Hoy el dólar oficial está en **${arsPerUsd}**${compraText}${mepText}${blueText}.`,
+      };
     }
     if (asksEur && !asksUsd) {
       return { reply: `Hoy el euro está en **${arsPerEur}**.` };
     }
 
     return {
-      reply: `Hoy el dólar oficial está en **${arsPerUsd}** y el euro en **${arsPerEur}**.`,
+      reply: `Hoy el dólar oficial está en **${arsPerUsd}**${compraText}${mepText}${blueText} y el euro en **${arsPerEur}**.`,
     };
   }
 
@@ -3325,7 +3945,12 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 13) CONVERSACIÓN ABIERTA Y DUDAS HUMANAS
+  // 13) CONVERSACIÓN ABIERTA, MEMORIA CONTEXTUAL Y DUDAS HUMANAS
+  const fallbackMemoryReply = tryAnswerFromSavedMemories(question, input.memories, false);
+  if (fallbackMemoryReply) {
+    return { reply: fallbackMemoryReply };
+  }
+
   if (/\b(que\s+opinas|que\s+hago|ayud\w*|no\s+se\s+que|decime|vos\s+que\s+decis|como\s+ves)\b/.test(normQ)) {
     return {
       reply: pickNatural(
@@ -3347,6 +3972,123 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       input.history
     ),
   };
+}
+
+function sanitizeMemoryFactKeyLocal(raw: string): string {
+  const clean = normalizeText(raw)
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 72);
+  return clean || `nota_${Date.now().toString(36)}`;
+}
+
+function tryExtractOfflineMemoryNote(question: string): ClaraMemoryDraft | null {
+  const trimmed = question.trim();
+  if (!trimmed || trimmed.includes('?') || trimmed.length < 10) return null;
+  const norm = normalizeText(trimmed);
+
+  const explicitLead = trimmed.match(
+    /^(?:che\s+)?(?:clara[,!\s]+)?(?:acordate|acuerdate|recorda|anota|tene\s+en\s+cuenta|tené\s+en\s+cuenta|no\s+te\s+olvides|para\s+futuras\s+(?:consultas|charlas)|para\s+que\s+sepas|te\s+cuento)\s+(?:que\s+)?(.+)$/i
+  );
+  const declarativePattern =
+    /^(?:mis?\s+(?:webs?|sitios?|estudios?|clases?|alumnas?|clientas?|planes?|productos?|metas?|objetivos?|horarios?)|trabajo\s+en|doy\s+clases\s+en|prefiero\s+|cobro\s+por|los\s+(?:lunes|martes|miercoles|jueves|viernes|sabados|domingos)\s+)\b/i.test(
+      norm
+    );
+
+  const rawContent = explicitLead?.[1]?.trim() || (declarativePattern ? trimmed : '');
+  if (!rawContent || rawContent.length < 8) return null;
+
+  const contentNorm = normalizeText(rawContent);
+  let category: ClaraMemoryCategory = 'otro';
+  let topic = 'Nota guardada';
+
+  if (/\b(web|sitio|pagina|pilates|estudio|secretaria|clienta|alumna|membresia|tienda|producto|coaching)\b/.test(contentNorm)) {
+    category = 'negocio';
+    if (/\b(web|sitio|tienda|membresia)\b/.test(contentNorm)) topic = 'Webs y membresías';
+    else if (/\bpilates|estudio\b/.test(contentNorm)) topic = 'Clases de Pilates';
+    else if (/\bsecretaria\b/.test(contentNorm)) topic = 'Secretaria virtual';
+    else topic = 'Negocio y servicios';
+  } else if (/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo|horario|turno|semana|cumple)\b/.test(contentNorm)) {
+    category = 'agenda';
+    topic = 'Agenda y horarios';
+  } else if (/\b(prefiero|me gusta|no quiero|siempre prefiero)\b/.test(contentNorm)) {
+    category = 'preferencia';
+    topic = 'Preferencia personal';
+  } else if (/\b(ahorr|dolar|peso|euro|banco|mercado pago|monotributo|sueldo|meta|viaj)\b/.test(contentNorm)) {
+    category = 'finanzas';
+    topic = 'Contexto financiero';
+  } else {
+    category = 'personal';
+    topic = 'Contexto personal';
+  }
+
+  const keyWords = contentNorm
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !/^(para|como|pero|donde|cuando|porque|estos|estas|tengo|sobre|entre)$/.test(w))
+    .slice(0, 4);
+  const factKey = sanitizeMemoryFactKeyLocal(`${category}_${keyWords.join('_') || topic}`);
+
+  return {
+    factKey,
+    category,
+    topic,
+    content: rawContent.slice(0, 300),
+    sourceSnippet: trimmed.slice(0, 160),
+    active: true,
+  };
+}
+
+function tryAnswerFromSavedMemories(
+  question: string,
+  memories: ClaraMemory[] | undefined,
+  requireExplicitRecallCue: boolean
+): string | null {
+  const activeMemories = (memories || []).filter((m) => m.active !== false && m.content);
+  if (activeMemories.length === 0) return null;
+
+  const norm = normalizeText(question);
+  const isExplicitRecall =
+    /\b(te\s+acordas|acordas|que\s+sabes\s+de\s+mi|que\s+te\s+conte|que\s+recordas|que\s+anotaste|lo\s+que\s+te\s+dije|cuales\s+eran\s+mis|como\s+se\s+llamaba|donde\s+daba|que\s+te\s+hable)\b/.test(
+      norm
+    );
+
+  if (requireExplicitRecallCue && !isExplicitRecall) {
+    return null;
+  }
+
+  const stopWords = new Set([
+    'para', 'como', 'cual', 'cuales', 'donde', 'cuando', 'porque', 'sobre', 'entre',
+    'tengo', 'tenia', 'acordas', 'recordas', 'conte', 'dije', 'sabes', 'clara', 'hola',
+    'esto', 'esta', 'este', 'unos', 'unas', 'eran', 'llamaba', 'queria', 'quiero',
+  ]);
+  const tokens = norm
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !stopWords.has(t));
+
+  const scored = activeMemories
+    .map((m) => {
+      const hay = normalizeText(`${m.topic} ${m.content} ${m.category}`);
+      let score = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) score += 1;
+      }
+      return { m, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  if (scored.length > 0) {
+    const top = scored.slice(0, 3).map((e) => `• **${e.m.topic}**: ${e.m.content}`);
+    return `Sí, me acuerdo de esto que charlamos:\n${top.join('\n')}`;
+  }
+
+  if (isExplicitRecall) {
+    const top = activeMemories.slice(0, 5).map((m) => `• **${m.topic}**: ${m.content}`);
+    return `Esto es lo que tengo guardado de nuestras charlas anteriores:\n${top.join('\n')}`;
+  }
+
+  return null;
 }
 
 export function askClaraOffline(input: ClaraAdvisorInput): string {

@@ -2,6 +2,7 @@ export type CurrencyCode = 'ARS' | 'USD' | 'EUR';
 
 export type SectionId =
   | 'inicio'
+  | 'avisos'
   | 'asistente'
   | 'movimientos'
   | 'facturacion'
@@ -165,6 +166,110 @@ export interface PaymentReminder {
   updatedAt?: unknown;
 }
 
+export type AutomationStreamType =
+  | 'finanzas_personales'
+  | 'pilates_estudio'
+  | 'pilates_freelance_online'
+  | 'secretaria_async'
+  | 'membresias_web'
+  | 'productos_digitales_web';
+
+export type AutomationRuleKind =
+  | 'recurring_income'
+  | 'recurring_expense'
+  | 'auto_allocate'
+  | 'web_tracker';
+
+export type AutomationCadence = 'monthly' | 'weekly' | 'biweekly' | 'per_sale';
+
+export interface AutomationRule {
+  id: string;
+  ownerId: string;
+  name: string;
+  streamType: AutomationStreamType;
+  platformOrClient: string; // Estudio, clienta o dominio/nombre de la web propia
+  kind: AutomationRuleKind;
+  category: string;
+  amount: number;
+  currency: CurrencyCode;
+  cadence: AutomationCadence;
+  dueDay: number; // 1..31
+  allocateGoalId: string;
+  allocateGoalName: string;
+  allocatePct: number; // 0..100
+  requiresInvoice: boolean;
+  enabled: boolean;
+  lastAppliedPeriod: string; // YYYY-MM or ''
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const AUTOMATION_STREAM_OPTIONS: {
+  id: AutomationStreamType;
+  label: string;
+  shortLabel: string;
+  defaultCategory: string;
+  defaultKind: AutomationRuleKind;
+  platformPlaceholder: string;
+  helperText: string;
+}[] = [
+  {
+    id: 'finanzas_personales',
+    label: 'Finanzas personales',
+    shortLabel: 'Personales',
+    defaultCategory: 'Hogar y servicios',
+    defaultKind: 'recurring_expense',
+    platformPlaceholder: 'Ej: Alquiler, ahorro automático, frasquito MP',
+    helperText: 'Gastos fijos, reserva de impuestos o reparto automático a tus metas.',
+  },
+  {
+    id: 'pilates_estudio',
+    label: 'Pilates presencial (estudio)',
+    shortLabel: 'Pilates estudio',
+    defaultCategory: 'Profesora de Pilates',
+    defaultKind: 'recurring_income',
+    platformPlaceholder: 'Ej: Estudio Alma, Estudio Centro',
+    helperText: 'Liquidación mensual o quincenal por clases dadas en cada estudio.',
+  },
+  {
+    id: 'pilates_freelance_online',
+    label: 'Pilates freelance online',
+    shortLabel: 'Pilates online',
+    defaultCategory: 'Profesora de Pilates',
+    defaultKind: 'recurring_income',
+    platformPlaceholder: 'Ej: Alumnas Zoom, Pack mensual 1:1',
+    helperText: 'Clases virtuales freelance en pesos, dólares o euros con cierre automático.',
+  },
+  {
+    id: 'secretaria_async',
+    label: 'Planes asincrónicos (Secretaria virtual)',
+    shortLabel: 'Secretaria async',
+    defaultCategory: 'Secretaria virtual',
+    defaultKind: 'recurring_income',
+    platformPlaceholder: 'Ej: Clienta / Plan 10 hs asincrónico',
+    helperText: 'Abonos mensuales de Secretaría virtual asincrónica y control de factura.',
+  },
+  {
+    id: 'membresias_web',
+    label: 'Membresías de mis webs',
+    shortLabel: 'Membresías webs',
+    defaultCategory: 'Membresías web',
+    defaultKind: 'recurring_income',
+    platformPlaceholder: 'Ej: miwebpilates.com, Comunidad Club',
+    helperText: 'Ingresos recurrentes mensuales (MRR) separados por cada sitio web tuyo.',
+  },
+  {
+    id: 'productos_digitales_web',
+    label: 'Productos digitales de mis webs',
+    shortLabel: 'Digitales webs',
+    defaultCategory: 'Productos digitales',
+    defaultKind: 'web_tracker',
+    platformPlaceholder: 'Ej: tienda.miweb.com, Hotmart / Tiendup',
+    helperText: 'Cierre de ventas de cursos, guías y plantillas por cada web propia.',
+  },
+];
+
 export interface UserSecurity {
   ownerId: string;
   pinEnabled: boolean;
@@ -180,6 +285,12 @@ export interface ExchangeRatesData {
   rates: Record<CurrencyCode, number>;
   source: string;
   updatedAt: string;
+  oficialCompra?: number;
+  oficialVenta?: number;
+  mepVenta?: number;
+  blueVenta?: number;
+  eurVenta?: number;
+  liveSources?: string[];
 }
 
 export interface MonotributoScaleEntry {
@@ -218,6 +329,7 @@ export interface ArgentinaBenchmarksData {
     fullTimeGrossArs: number;
     partTimeGrossArs: number;
     periodLabel: string;
+    isLive?: boolean;
   };
   costOfLiving: {
     cbtAdultArs: number;
@@ -225,6 +337,7 @@ export interface ArgentinaBenchmarksData {
     cbtFamilyArs: number;
     periodLabel: string;
     source: string;
+    isLive?: boolean;
   };
   retirement: {
     femaleAge: number;
@@ -235,6 +348,7 @@ export interface ArgentinaBenchmarksData {
     bonusArs: number;
     totalMinPensionArs: number;
     periodLabel: string;
+    isLive?: boolean;
   };
   marketHourlyRatesArs: {
     secretariaRemota: {
@@ -431,3 +545,125 @@ export function buildGoalDescription(
       : '';
   return `${prefix}${clean}`.trim().slice(0, 300);
 }
+
+export type ClaraMemoryCategory =
+  | 'personal'
+  | 'negocio'
+  | 'finanzas'
+  | 'agenda'
+  | 'preferencia'
+  | 'otro';
+
+export interface ClaraMemory {
+  id: string;
+  ownerId: string;
+  factKey: string;
+  category: ClaraMemoryCategory;
+  topic: string;
+  content: string;
+  sourceSnippet: string;
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ClaraMemoryDraft {
+  factKey: string;
+  category: ClaraMemoryCategory;
+  topic: string;
+  content: string;
+  sourceSnippet?: string;
+  active?: boolean;
+}
+
+export type ClaraMessageChannel = 'floating' | 'asistente';
+
+export interface ClaraMessage {
+  id: string;
+  ownerId: string;
+  sender: 'user' | 'assistant';
+  text: string;
+  channel: ClaraMessageChannel;
+  period: string;
+  viaVoice: boolean;
+  actionSummary: string;
+  createdAtMs: number;
+  createdAt?: unknown;
+}
+
+export type ClaraDataActionType =
+  | 'create_transaction'
+  | 'update_transaction'
+  | 'delete_transaction'
+  | 'update_service_rates'
+  | 'create_service_plan'
+  | 'update_service_plan'
+  | 'delete_service_plan'
+  | 'create_goal'
+  | 'update_goal'
+  | 'contribute_goal'
+  | 'create_budget'
+  | 'update_budget'
+  | 'delete_budget'
+  | 'create_invoice'
+  | 'delete_invoice'
+  | 'create_reminder'
+  | 'update_reminder'
+  | 'delete_reminder'
+  | 'create_automation_rule'
+  | 'update_automation_rule'
+  | 'delete_automation_rule'
+  | 'execute_pending_automations'
+  | 'update_settings';
+
+export interface ClaraDataAction {
+  actionType: ClaraDataActionType;
+  targetId?: string;
+  targetName?: string;
+  summaryLabel?: string;
+  txType?: TransactionType;
+  description?: string;
+  amount?: number;
+  currency?: CurrencyCode;
+  category?: string;
+  date?: string;
+  notes?: string;
+  pilatesPresencialAmount?: number;
+  pilatesPresencialCurrency?: CurrencyCode;
+  pilatesOnlineAmount?: number;
+  pilatesOnlineCurrency?: CurrencyCode;
+  coachingOnlineAmount?: number;
+  coachingOnlineCurrency?: CurrencyCode;
+  name?: string;
+  hoursPerMonth?: number;
+  targetAmount?: number;
+  savedAmount?: number;
+  targetDate?: string;
+  isMercadoPago?: boolean;
+  isFlexibleTarget?: boolean;
+  scope?: 'general' | 'category';
+  limitAmount?: number;
+  period?: string;
+  activity?: string;
+  pilatesMode?: PilatesWorkMode;
+  studioOrClient?: string;
+  voucherType?: InvoiceVoucherType;
+  invoiceNumber?: string;
+  dueDay?: number;
+  advanceDays?: number;
+  requiresInvoiceCheck?: boolean;
+  expectedAmount?: number;
+  enabled?: boolean;
+  streamType?: AutomationStreamType;
+  platformOrClient?: string;
+  ruleKind?: AutomationRuleKind;
+  cadence?: AutomationCadence;
+  allocateGoalId?: string;
+  allocateGoalName?: string;
+  allocatePct?: number;
+  requiresInvoice?: boolean;
+  displayName?: string;
+  defaultCurrency?: CurrencyCode;
+  monthlyBudgetAlertPct?: number;
+}
+

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AuthGate } from './components/AuthGate.tsx';
+import { AutomationCenterModal } from './components/AutomationCenter.tsx';
 import { ContributeModal } from './components/ContributeModal.tsx';
 import { IllustrationImg, PhotoIllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -23,6 +24,7 @@ import { FloatingAssistant } from './components/FloatingAssistant.tsx';
 import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
 import { TransactionModal, type TransactionDraft } from './components/TransactionModal.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
+import { AvisosSection } from './components/sections/AvisosSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
 import { CrecimientoSection } from './components/sections/CrecimientoSection.tsx';
 import { FacturacionSection } from './components/sections/FacturacionSection.tsx';
@@ -37,8 +39,15 @@ import {
   type AssistantChatHistoryItem,
   type AssistantGroundingSource,
 } from './lib/assistantSummary.ts';
+import {
+  buildAutoTag,
+  buildRuleExecutionDate,
+  buildRuleExecutionDescription,
+  evaluateAutomations,
+} from './lib/automationEngine.ts';
 import { askClaraWithActions } from './lib/claraAdvisor.ts';
-import { getCurrentPeriod } from './lib/currency.ts';
+import { executeClaraDataActionsAndMemories } from './lib/claraActionExecutor.ts';
+import { convertAmount, getCurrentPeriod, roundMoney } from './lib/currency.ts';
 import {
   clearBiometricEnrollment,
   clearOfflinePinVerifier,
@@ -76,7 +85,9 @@ import {
   type CalendarEventItem,
 } from './lib/googleCalendar.ts';
 import {
+  appendClaraMessage,
   contributeToGoal,
+  createAutomationRule,
   createBudget,
   createGoal,
   createInvoice,
@@ -85,7 +96,10 @@ import {
   createTransaction,
   disableSecurityPin,
   ensureOwnerBootstrap,
+  markAutomationRuleApplied,
   markGoalCompleted,
+  pruneOldClaraMessages,
+  removeAutomationRule,
   removeBudget,
   removeGoal,
   removeInvoice,
@@ -93,7 +107,10 @@ import {
   removeServicePlan,
   removeTransaction,
   saveSecurityPin,
+  subscribeAutomationRules,
   subscribeBudgets,
+  subscribeClaraMemories,
+  subscribeClaraMessages,
   subscribeGoalContributions,
   subscribeGoals,
   subscribeInvoices,
@@ -103,6 +120,7 @@ import {
   subscribeServiceRates,
   subscribeSettings,
   subscribeTransactions,
+  updateAutomationRule,
   updateBudget,
   updateGoal,
   updateInvoice,
@@ -111,12 +129,19 @@ import {
   updateSettings,
   updateTransaction,
   upsertServiceRates,
+  type AutomationRuleInput,
 } from './lib/firestoreService.ts';
-import { DEFAULT_PAYMENT_REMINDERS, evaluatePaymentReminders } from './lib/paymentReminders.ts';
+import { evaluatePaymentReminders } from './lib/paymentReminders.ts';
 import {
   ILLUSTRATIONS,
   type ArgentinaBenchmarksData,
+  type AutomationRule,
   type Budget,
+  type ClaraDataAction,
+  type ClaraMemory,
+  type ClaraMemoryDraft,
+  type ClaraMessage,
+  type ClaraMessageChannel,
   type CurrencyCode,
   type ExchangeRatesData,
   type Goal,
@@ -243,6 +268,8 @@ function FinanceAppContent() {
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentReminders, setPaymentReminders] = useState<PaymentReminder[]>([]);
+  const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
+  const [automationModalOpen, setAutomationModalOpen] = useState(false);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
   const [calendarSyncedAt, setCalendarSyncedAt] = useState<string | null>(null);
   const [calendarConnectedInSession, setCalendarConnectedInSession] = useState(false);
@@ -251,6 +278,8 @@ function FinanceAppContent() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [serviceRates, setServiceRates] = useState<UserServiceRates | null>(null);
   const [servicePlans, setServicePlans] = useState<ServicePlanRate[]>([]);
+  const [claraMemories, setClaraMemories] = useState<ClaraMemory[]>([]);
+  const [claraMessages, setClaraMessages] = useState<ClaraMessage[]>([]);
   const [security, setSecurity] = useState<UserSecurity | null>(null);
   const [securityLoaded, setSecurityLoaded] = useState(false);
 
@@ -285,7 +314,8 @@ function FinanceAppContent() {
   // Quick Goal Contribute from Inicio
   const [quickContribGoal, setQuickContribGoal] = useState<Goal | null>(null);
   const [celebratingGoalName, setCelebratingGoalName] = useState<string | null>(null);
-  const ratesFetchedThisSessionRef = useRef(false);
+  const lastRatesSyncMsRef = useRef(0);
+  const wasOnlineForRatesRef = useRef(isOnline);
   const calendarFetchedThisSessionRef = useRef(false);
 
   useEffect(() => {
@@ -597,9 +627,12 @@ function FinanceAppContent() {
       setGoalContributions([]);
       setInvoices([]);
       setPaymentReminders([]);
+      setAutomationRules([]);
       setCalendarEvents([]);
       setCalendarSyncedAt(null);
       setServicePlans([]);
+      setClaraMemories([]);
+      setClaraMessages([]);
       return;
     }
     setSyncError(null);
@@ -670,6 +703,21 @@ function FinanceAppContent() {
         (list) => setPaymentReminders(list),
         (msg) => setSyncError(msg)
       ),
+      subscribeAutomationRules(
+        user.uid,
+        (list) => setAutomationRules(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeClaraMemories(
+        user.uid,
+        (list) => setClaraMemories(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeClaraMessages(
+        user.uid,
+        (list) => setClaraMessages(list),
+        (msg) => setSyncError(msg)
+      ),
     ];
 
     return () => {
@@ -707,18 +755,24 @@ function FinanceAppContent() {
           }),
         ]);
 
+        let ratesErrMsg: string | null = null;
+        let updatedAny = false;
+
         if (ratesRes.status === 'fulfilled') {
           const res = ratesRes.value;
           const data = await safeReadJson<ExchangeRatesData & { error?: string }>(res);
-          if (!res.ok || !data || !data.rates) {
-            throw new Error(data?.error || 'Error al obtener cotizaciones.');
+          if (res.ok && data && data.rates) {
+            setRatesData(data);
+            writeCachedRates(data);
+            updatedAny = true;
+          } else {
+            ratesErrMsg = data?.error || 'Error al obtener cotizaciones.';
           }
-          setRatesData(data);
-          writeCachedRates(data);
         } else {
-          throw ratesRes.reason instanceof Error
-            ? ratesRes.reason
-            : new Error('Error al obtener cotizaciones.');
+          ratesErrMsg =
+            ratesRes.reason instanceof Error
+              ? ratesRes.reason.message
+              : 'Error al obtener cotizaciones.';
         }
 
         if (benchRes.status === 'fulfilled' && benchRes.value.ok) {
@@ -726,7 +780,15 @@ function FinanceAppContent() {
           if (bench && bench.monotributo?.scales?.A) {
             setBenchmarksData(bench);
             writeCachedBenchmarks(bench);
+            updatedAny = true;
           }
+        }
+
+        if (updatedAny) {
+          lastRatesSyncMsRef.current = Date.now();
+        }
+        if (ratesErrMsg && !ratesData && forceRefresh) {
+          setRatesError(ratesErrMsg);
         }
       } catch (err) {
         if (!ratesData) {
@@ -741,12 +803,54 @@ function FinanceAppContent() {
     [user, isUnlocked, ratesData]
   );
 
+  // Sincronización automática cuando hay Wi-Fi / conexión (al desbloquear, al reconectar, al volver a primer plano y cada 30 min)
   useEffect(() => {
-    if (isUnlocked && isOnline && !ratesLoading && !ratesFetchedThisSessionRef.current) {
-      ratesFetchedThisSessionRef.current = true;
-      void fetchRates(false);
+    const justReconnected = !wasOnlineForRatesRef.current && isOnline;
+    wasOnlineForRatesRef.current = isOnline;
+    if (!isUnlocked || !isOnline || ratesLoading) return;
+
+    const now = Date.now();
+    const ratesStale =
+      !ratesData?.updatedAt ||
+      Number.isNaN(Date.parse(ratesData.updatedAt)) ||
+      now - Date.parse(ratesData.updatedAt) > 20 * 60 * 1000;
+    const benchStale =
+      !benchmarksData?.fetchedAt ||
+      Number.isNaN(Date.parse(benchmarksData.fetchedAt)) ||
+      now - Date.parse(benchmarksData.fetchedAt) > 45 * 60 * 1000 ||
+      !benchmarksData.monotributo?.isLive;
+    const needsSyncNow =
+      lastRatesSyncMsRef.current === 0 || justReconnected || ratesStale || benchStale;
+
+    if (needsSyncNow && now - lastRatesSyncMsRef.current > 60 * 1000) {
+      lastRatesSyncMsRef.current = now;
+      void fetchRates(justReconnected);
     }
-  }, [isUnlocked, isOnline, ratesLoading, fetchRates]);
+  }, [isUnlocked, isOnline, ratesLoading, ratesData, benchmarksData, fetchRates]);
+
+  useEffect(() => {
+    if (!isUnlocked || !isOnline || typeof document === 'undefined') return;
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRatesSyncMsRef.current > 15 * 60 * 1000) {
+        lastRatesSyncMsRef.current = Date.now();
+        void fetchRates(false);
+      }
+    };
+    const intervalId = window.setInterval(() => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (Date.now() - lastRatesSyncMsRef.current > 28 * 60 * 1000) {
+        lastRatesSyncMsRef.current = Date.now();
+        void fetchRates(false);
+      }
+    }, 5 * 60 * 1000);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isUnlocked, isOnline, fetchRates]);
 
   const availablePeriods = useMemo(() => {
     const set = new Set<string>([getCurrentPeriod(), selectedPeriod]);
@@ -774,6 +878,21 @@ function FinanceAppContent() {
         connectedInSession: calendarConnectedInSession,
       }),
     [calendarEvents, calendarSyncedAt, calendarConnectedInSession]
+  );
+
+  const automationOverview = useMemo(
+    () =>
+      evaluateAutomations({
+        rules: automationRules,
+        servicePlans,
+        transactions,
+        invoices,
+        goals,
+        ratesData,
+        benchmarksData,
+        targetPeriod: selectedPeriod,
+      }),
+    [automationRules, servicePlans, transactions, invoices, goals, ratesData, benchmarksData, selectedPeriod]
   );
 
   const syncGoogleCalendar = useCallback(
@@ -893,14 +1012,141 @@ function FinanceAppContent() {
     }
   }, []);
 
+  const executeAutomationRule = useCallback(
+    async (rule: AutomationRule, overrideAmount?: number) => {
+      if (!user) return;
+      const targetPeriod = selectedPeriod || getCurrentPeriod();
+      const execAmount =
+        typeof overrideAmount === 'number' && overrideAmount > 0 ? roundMoney(overrideAmount) : rule.amount;
+      if (execAmount <= 0) {
+        throw new Error('Definí un monto mayor a cero para registrar esta automatización.');
+      }
+      const execDate = buildRuleExecutionDate(targetPeriod, rule.dueDay);
+      const autoTag = buildAutoTag(rule.id);
+
+      await runMutation(async () => {
+        if (rule.kind !== 'auto_allocate') {
+          const txType: TransactionType =
+            rule.kind === 'recurring_expense' ? 'expense' : 'income';
+          await createTransaction(user.uid, {
+            type: txType,
+            description: buildRuleExecutionDescription(rule),
+            amount: execAmount,
+            currency: rule.currency,
+            category: rule.category,
+            date: execDate,
+            notes: `${rule.notes ? `${rule.notes} · ` : ''}${autoTag}`.slice(0, 300),
+          });
+        }
+
+        if (
+          (rule.allocateGoalId && rule.allocatePct > 0) ||
+          (rule.kind === 'auto_allocate' && rule.allocateGoalId)
+        ) {
+          const targetGoal = goals.find((g) => g.id === rule.allocateGoalId);
+          if (targetGoal && targetGoal.status !== 'completed') {
+            const rawAlloc =
+              rule.kind === 'auto_allocate'
+                ? execAmount
+                : roundMoney((execAmount * rule.allocatePct) / 100);
+            const finalGoalAmount =
+              targetGoal.currency === rule.currency
+                ? rawAlloc
+                : ratesData
+                ? convertAmount(rawAlloc, rule.currency, targetGoal.currency, ratesData) ?? 0
+                : 0;
+            if (finalGoalAmount > 0) {
+              const contribRes = await contributeToGoal(
+                user.uid,
+                targetGoal,
+                finalGoalAmount,
+                execDate,
+                `Separación automática · ${rule.name} ${autoTag}`.slice(0, 200)
+              );
+              if (contribRes.completedNow) {
+                setCelebratingGoalName(targetGoal.name);
+              }
+            }
+          }
+        }
+
+        await markAutomationRuleApplied(user.uid, rule.id, targetPeriod);
+      });
+    },
+    [user, selectedPeriod, goals, ratesData, runMutation]
+  );
+
+  const runPendingAutomations = useCallback(async () => {
+    if (!user) return;
+    const pending = automationOverview.pendingExecutableRules;
+    for (const ev of pending) {
+      await executeAutomationRule(ev.rule);
+    }
+  }, [user, automationOverview.pendingExecutableRules, executeAutomationRule]);
+
   const askContadoraLocal = useCallback(
     async (
       question: string,
-      history?: AssistantChatHistoryItem[]
-    ): Promise<{ reply: string; sources?: AssistantGroundingSource[] }> => {
+      history?: AssistantChatHistoryItem[],
+      channel: ClaraMessageChannel = 'floating',
+      viaVoice = false
+    ): Promise<{
+      reply: string;
+      sources?: AssistantGroundingSource[];
+      appliedChanges?: string[];
+    }> => {
       let currentRates = ratesData;
       let currentBenchmarks = benchmarksData;
       let idToken: string | null = null;
+      const trimmedQuestion = question.trim();
+
+      // Merge persisted Firestore history with active UI history so Clara remembers across sessions/devices
+      const mergedHistory: AssistantChatHistoryItem[] = [];
+      for (const m of claraMessages.slice(-10)) {
+        mergedHistory.push({ sender: m.sender, text: m.text });
+      }
+      for (const h of history || []) {
+        const last = mergedHistory[mergedHistory.length - 1];
+        if (!last || last.sender !== h.sender || last.text.trim() !== h.text.trim()) {
+          mergedHistory.push(h);
+        }
+      }
+      // Remove duplicate of current user turn if snapshot already delivered it
+      while (
+        mergedHistory.length > 0 &&
+        mergedHistory[mergedHistory.length - 1].sender === 'user' &&
+        mergedHistory[mergedHistory.length - 1].text.trim() === trimmedQuestion
+      ) {
+        mergedHistory.pop();
+      }
+      const effectiveHistory = mergedHistory.slice(-10);
+
+      if (user && isUnlocked && trimmedQuestion) {
+        void appendClaraMessage(user.uid, {
+          sender: 'user',
+          text: trimmedQuestion,
+          channel,
+          period: selectedPeriod,
+          viaVoice,
+          createdAtMs: Date.now(),
+        });
+      }
+
+      const persistAssistantTurn = (replyText: string, actionSummary = '') => {
+        if (!user || !isUnlocked || !replyText.trim()) return;
+        void appendClaraMessage(user.uid, {
+          sender: 'assistant',
+          text: replyText.trim(),
+          channel,
+          period: selectedPeriod,
+          viaVoice: false,
+          actionSummary,
+          createdAtMs: Date.now() + 1,
+        });
+        if (claraMessages.length > 82) {
+          void pruneOldClaraMessages(user.uid, claraMessages, 70);
+        }
+      };
 
       const isBenchStale =
         !currentBenchmarks?.fetchedAt ||
@@ -909,7 +1155,7 @@ function FinanceAppContent() {
         !currentRates?.updatedAt ||
         Date.now() - new Date(currentRates.updatedAt).getTime() > 30 * 60 * 1000;
       const explicitInternetAsk =
-        /\b(actualiz|en internet|de internet|hoy|mercado|valores de hoy|inflacion|inflación|aumentar|aumento|poco|mucho|coaching|monotributo|arca|afip|recategor|negocio|inversion|plazo\s+fijo|fci)\b/i.test(
+        /\b(actualiz|en internet|de internet|hoy|mercado|valores de hoy|inflacion|inflación|aumentar|aumento|poco|mucho|coaching|monotributo|arca|afip|recategor|negocio|inversion|plazo\s+fijo|fci|euro|mep|blue|dolar|dólar|usd|oficial|canasta|jubil|comercio|cotiz|wifi|wi-fi|dato)\b/i.test(
           question
         );
 
@@ -966,106 +1212,136 @@ function FinanceAppContent() {
         serviceRates,
         servicePlans,
         paymentReminders,
+        automationRules,
         calendarEvents,
         calendarSyncedAt,
         calendarConnected: calendarConnectedInSession,
         defaultCurrency: settings.defaultCurrency,
         question,
-        history,
+        history: effectiveHistory,
+        memories: claraMemories,
       });
 
+      const offlineActions: ClaraDataAction[] = [...(result.actionsToExecute || [])];
       if (result.transactionToCreate) {
-        if (!user) {
-          return {
-            reply:
-              'Necesito que inicies sesión primero para poder guardar ese movimiento en tus registros.',
-          };
-        }
-        try {
-          await runMutation(() => createTransaction(user.uid, result.transactionToCreate!));
-        } catch (err) {
-          return {
-            reply: `Entendí el movimiento, pero no lo pude guardar todavía: ${
-              err instanceof Error ? err.message : 'error al escribir en la base'
-            }. Revisá e intentá de nuevo.`,
-          };
-        }
-        return { reply: result.reply };
+        offlineActions.push({
+          actionType: 'create_transaction',
+          txType: result.transactionToCreate.type,
+          description: result.transactionToCreate.description,
+          amount: result.transactionToCreate.amount,
+          currency: result.transactionToCreate.currency,
+          category: result.transactionToCreate.category,
+          date: result.transactionToCreate.date,
+          notes: result.transactionToCreate.notes,
+          summaryLabel: `${result.transactionToCreate.type === 'income' ? 'Ingreso' : 'Gasto'}: ${
+            result.transactionToCreate.description
+          }`,
+        });
       }
-
       if (result.invoiceToCreate) {
-        if (!user) {
-          return {
-            reply:
-              'Necesito que inicies sesión primero para poder archivar esa factura en Facturación.',
-          };
-        }
-        try {
-          await runMutation(() =>
-            createInvoice(user.uid, {
-              ...result.invoiceToCreate!,
-              file: null,
-            })
-          );
-        } catch (err) {
-          return {
-            reply: `Entendí la factura, pero no la pude archivar todavía: ${
-              err instanceof Error ? err.message : 'error al escribir en la base'
-            }. Revisá e intentá de nuevo.`,
-          };
-        }
-        return { reply: result.reply };
+        offlineActions.push({
+          actionType: 'create_invoice',
+          ...result.invoiceToCreate,
+          summaryLabel: `Factura archivada (${result.invoiceToCreate.voucherType})`,
+        });
       }
-
       if (result.reminderToCreate) {
+        offlineActions.push({
+          actionType: 'create_reminder',
+          ...result.reminderToCreate,
+          summaryLabel: `Recordatorio: ${result.reminderToCreate.name}`,
+        });
+      }
+      if (result.automationRuleToCreate) {
+        offlineActions.push({
+          actionType: 'create_automation_rule',
+          name: result.automationRuleToCreate.name,
+          streamType: result.automationRuleToCreate.streamType,
+          platformOrClient: result.automationRuleToCreate.platformOrClient,
+          ruleKind: result.automationRuleToCreate.kind,
+          category: result.automationRuleToCreate.category,
+          amount: result.automationRuleToCreate.amount,
+          currency: result.automationRuleToCreate.currency,
+          cadence: result.automationRuleToCreate.cadence,
+          dueDay: result.automationRuleToCreate.dueDay,
+          allocateGoalId: result.automationRuleToCreate.allocateGoalId,
+          allocateGoalName: result.automationRuleToCreate.allocateGoalName,
+          allocatePct: result.automationRuleToCreate.allocatePct,
+          requiresInvoice: result.automationRuleToCreate.requiresInvoice,
+          enabled: result.automationRuleToCreate.enabled,
+          notes: result.automationRuleToCreate.notes,
+          summaryLabel: `Automatización: ${result.automationRuleToCreate.name}`,
+        });
+      }
+      if (result.executeAutomationAction) {
+        offlineActions.push({
+          actionType: 'execute_pending_automations',
+          summaryLabel: 'Automatizaciones aplicadas',
+        });
+      }
+      const offlineMemories = result.memoriesToUpsert || [];
+
+      if (offlineActions.length > 0 || offlineMemories.length > 0) {
         if (!user) {
           return {
             reply:
-              'Necesito que inicies sesión primero para poder guardar ese recordatorio de pago.',
+              'Necesito que inicies sesión primero para poder guardar esos cambios en tu cuenta.',
           };
         }
         try {
-          await runMutation(async () => {
-            const incoming = result.reminderToCreate!;
-            if (paymentReminders.length === 0) {
-              const incomingNameLower = incoming.name.toLowerCase();
-              for (const def of DEFAULT_PAYMENT_REMINDERS) {
-                if (def.name.toLowerCase() === incomingNameLower) continue;
-                await createPaymentReminder(user.uid, {
-                  name: def.name,
-                  category: def.category,
-                  dueDay: def.dueDay,
-                  advanceDays: def.advanceDays,
-                  requiresInvoiceCheck: def.requiresInvoiceCheck,
-                  expectedAmount: def.expectedAmount,
-                  currency: def.currency,
-                  enabled: def.enabled,
-                  notes: def.notes,
-                });
-              }
-            }
-            await createPaymentReminder(user.uid, incoming);
+          const execRes = await executeClaraDataActionsAndMemories({
+            uid: user.uid,
+            actions: offlineActions,
+            memoriesToUpsert: offlineMemories,
+            context: {
+              selectedPeriod,
+              defaultCurrency: settings.defaultCurrency,
+              transactions,
+              budgets,
+              goals,
+              invoices,
+              paymentReminders,
+              serviceRates,
+              servicePlans,
+              automationRules,
+              settings,
+              runPendingAutomations,
+              onCelebration: (goalName) => setCelebratingGoalName(goalName),
+            },
+            runMutation,
           });
-        } catch (err) {
+          const appliedChanges = [
+            ...execRes.appliedChanges,
+            ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
+          ];
+          const finalReply =
+            execRes.failedChanges.length > 0
+              ? `${result.reply}\n\n(No pude completar: ${execRes.failedChanges.join(', ')}.)`
+              : result.reply;
+          persistAssistantTurn(finalReply, appliedChanges.join(' · '));
           return {
-            reply: `Entendí el recordatorio, pero no lo pude guardar todavía: ${
-              err instanceof Error ? err.message : 'error al escribir en la base'
-            }. Revisá e intentá de nuevo.`,
+            reply: finalReply,
+            appliedChanges: appliedChanges.length > 0 ? appliedChanges : undefined,
           };
+        } catch (err) {
+          const errReply = `Entendí el cambio, pero no lo pude guardar todavía: ${
+            err instanceof Error ? err.message : 'error al escribir en la base'
+          }. Revisá e intentá de nuevo.`;
+          persistAssistantTurn(errReply);
+          return { reply: errReply };
         }
-        return { reply: result.reply };
       }
 
-      const trimmedQ = question.trim();
       const isTinyGreeting =
         /^(?:hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|nos\s+vemos|ok|okey|dale|listo)[!.,?\s]*$/i.test(
-          trimmedQ
+          trimmedQuestion
         );
 
       if (isOnline && idToken && !isTinyGreeting) {
         try {
           const payload = buildAssistantSummaryPayload({
             selectedPeriod,
+            defaultCurrency: settings.defaultCurrency,
             transactions,
             budgets,
             goals,
@@ -1075,11 +1351,13 @@ function FinanceAppContent() {
             servicePlans,
             benchmarks: currentBenchmarks,
             paymentReminders,
+            automationRules,
             calendarEvents,
             calendarSyncedAt,
             calendarConnectedInSession,
+            memories: claraMemories,
             question,
-            history,
+            history: effectiveHistory,
           });
           const aiRes = await fetch('/api/assistant', {
             method: 'POST',
@@ -1088,17 +1366,68 @@ function FinanceAppContent() {
               Authorization: `Bearer ${idToken}`,
             },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(19000),
+            signal: AbortSignal.timeout(26000),
           });
           if (aiRes.ok) {
             const aiData = await safeReadJson<{
               reply?: string;
               sources?: AssistantGroundingSource[];
+              memoriesToUpsert?: ClaraMemoryDraft[];
+              actions?: ClaraDataAction[];
             }>(aiRes);
             if (aiData && typeof aiData.reply === 'string' && aiData.reply.trim()) {
+              let finalReply = aiData.reply.trim();
+              let appliedChanges: string[] = [];
+              const aiActions = Array.isArray(aiData.actions) ? aiData.actions : [];
+              const aiMemories = Array.isArray(aiData.memoriesToUpsert)
+                ? aiData.memoriesToUpsert
+                : [];
+
+              if (user && (aiActions.length > 0 || aiMemories.length > 0)) {
+                try {
+                  const execRes = await executeClaraDataActionsAndMemories({
+                    uid: user.uid,
+                    actions: aiActions,
+                    memoriesToUpsert: aiMemories,
+                    context: {
+                      selectedPeriod,
+                      defaultCurrency: settings.defaultCurrency,
+                      transactions,
+                      budgets,
+                      goals,
+                      invoices,
+                      paymentReminders,
+                      serviceRates,
+                      servicePlans,
+                      automationRules,
+                      settings,
+                      runPendingAutomations,
+                      onCelebration: (goalName) => setCelebratingGoalName(goalName),
+                    },
+                    runMutation,
+                  });
+                  appliedChanges = [
+                    ...execRes.appliedChanges,
+                    ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
+                  ];
+                  if (execRes.failedChanges.length > 0) {
+                    finalReply = `${finalReply}\n\n(No pude actualizar: ${execRes.failedChanges.join(
+                      ', '
+                    )}.)`;
+                  }
+                } catch {
+                  finalReply = `${finalReply}\n\n(No pude guardar algunos cambios en la base; probá de nuevo en un momento.)`;
+                }
+              }
+
+              persistAssistantTurn(finalReply, appliedChanges.join(' · '));
               return {
-                reply: aiData.reply.trim(),
-                sources: Array.isArray(aiData.sources) && aiData.sources.length > 0 ? aiData.sources : undefined,
+                reply: finalReply,
+                sources:
+                  Array.isArray(aiData.sources) && aiData.sources.length > 0
+                    ? aiData.sources
+                    : undefined,
+                appliedChanges: appliedChanges.length > 0 ? appliedChanges : undefined,
               };
             }
           }
@@ -1107,6 +1436,7 @@ function FinanceAppContent() {
         }
       }
 
+      persistAssistantTurn(result.reply);
       return { reply: result.reply };
     },
     [
@@ -1114,6 +1444,7 @@ function FinanceAppContent() {
       isUnlocked,
       isOnline,
       runMutation,
+      runPendingAutomations,
       selectedPeriod,
       transactions,
       budgets,
@@ -1121,6 +1452,7 @@ function FinanceAppContent() {
       goalContributions,
       invoices,
       paymentReminders,
+      automationRules,
       calendarEvents,
       calendarSyncedAt,
       calendarConnectedInSession,
@@ -1128,13 +1460,15 @@ function FinanceAppContent() {
       benchmarksData,
       serviceRates,
       servicePlans,
-      settings.defaultCurrency,
+      settings,
+      claraMemories,
+      claraMessages,
     ]
   );
 
   const handleFloatingChatSend = useCallback(
-    async (question: string, history: AssistantChatHistoryItem[]) => {
-      return askContadoraLocal(question, history);
+    async (question: string, history: AssistantChatHistoryItem[], viaVoice = false) => {
+      return askContadoraLocal(question, history, 'floating', viaVoice);
     },
     [askContadoraLocal]
   );
@@ -1160,7 +1494,7 @@ function FinanceAppContent() {
         clearInMemoryGoogleAccessToken();
         await signOut(auth);
         setAuthError(
-          `Acceso denegado para ${cred.user.email || 'esta cuenta'}. Esta aplicación es privada.`
+          'Acceso denegado. Esta cuenta no está autorizada para esta aplicación privada.'
         );
         return;
       }
@@ -1317,7 +1651,7 @@ function FinanceAppContent() {
       const bioInfo = getEnrolledBiometricInfo();
       if (!bioInfo || bioInfo.email !== AUTHORIZED_EMAIL) {
         setAuthError(
-          `Todavía no registraste tu huella para ${AUTHORIZED_EMAIL} en este dispositivo.`
+          'Todavía no registraste tu huella en este dispositivo.'
         );
         return;
       }
@@ -1375,6 +1709,8 @@ function FinanceAppContent() {
       setInvoices([]);
       setServiceRates(null);
       setServicePlans([]);
+      setClaraMemories([]);
+      setClaraMessages([]);
       setFloatingChatOpen(false);
       setFarewellScreen(true);
     } finally {
@@ -1467,7 +1803,6 @@ function FinanceAppContent() {
         busy={authBusy}
         pinPreVerified={pinPreVerified}
         biometricReady={signedOutBioReady}
-        ownerEmail={AUTHORIZED_EMAIL}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
         onVerifyPin={handleVerifyPin}
@@ -1489,7 +1824,6 @@ function FinanceAppContent() {
         busy={authBusy}
         pinPreVerified={pinPreVerified}
         biometricReady={Boolean(user && biometricEnrolled)}
-        ownerEmail={AUTHORIZED_EMAIL}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
         onVerifyPin={handleVerifyPin}
@@ -1512,7 +1846,9 @@ function FinanceAppContent() {
     remindersOverview.urgentItems.length > 0 ||
       remindersOverview.hasMonotributoInvoiceWarning ||
       remindersOverview.unbilledIncomeStreams.length > 0 ||
-      calendarOverview.anticipationEvents.length > 0
+      calendarOverview.anticipationEvents.length > 0 ||
+      automationOverview.dueNowRules.length > 0 ||
+      automationOverview.unlinkedSecretariaPlans.length > 0
   );
 
   const renderTopSyncBadge = (compact = false) => {
@@ -1761,11 +2097,29 @@ function FinanceAppContent() {
                 goals={goals}
                 invoices={invoices}
                 remindersOverview={remindersOverview}
+                automationOverview={automationOverview}
                 calendarOverview={calendarOverview}
-                calendarLoading={calendarLoading}
-                onConnectCalendar={() => void syncGoogleCalendar(true)}
                 settings={settings}
                 ratesData={ratesData}
+                onNavigate={(s) => navigateToSection(s)}
+                onQuickAddTransaction={(type, draft) => {
+                  setEditingTx(null);
+                  setTxModalDraft(draft || null);
+                  setTxModalType(type);
+                  setTxModalOpen(true);
+                }}
+              />
+            )}
+
+            {activeSection === 'avisos' && (
+              <AvisosSection
+                remindersOverview={remindersOverview}
+                calendarOverview={calendarOverview}
+                calendarLoading={calendarLoading}
+                automationOverview={automationOverview}
+                settings={settings}
+                onConnectCalendar={() => void syncGoogleCalendar(true)}
+                onOpenAutomations={() => setAutomationModalOpen(true)}
                 onNavigate={(s) => navigateToSection(s)}
                 onAskClara={(presetQuestion) => {
                   setFloatingChatOpen(true);
@@ -1788,6 +2142,8 @@ function FinanceAppContent() {
                 transactions={transactions}
                 goals={goals}
                 goalContributions={goalContributions}
+                automationOverview={automationOverview}
+                onOpenAutomations={() => setAutomationModalOpen(true)}
                 settings={settings}
                 busy={mutationBusy}
                 onCreateTransaction={async (payload) => {
@@ -1803,8 +2159,13 @@ function FinanceAppContent() {
                   return res.completedNow;
                 }}
                 onCelebration={(goalName) => setCelebratingGoalName(goalName)}
-                onAskAssistant={async (summary) => {
-                  return askContadoraLocal(summary.question || '', summary.history);
+                onAskAssistant={async (summary, meta) => {
+                  return askContadoraLocal(
+                    summary.question || '',
+                    summary.history,
+                    'asistente',
+                    Boolean(meta?.viaVoice)
+                  );
                 }}
                 isOnline={isOnline}
                 getAuthToken={getAuthToken}
@@ -1952,6 +2313,8 @@ function FinanceAppContent() {
                 goals={goals}
                 defaultCurrency={settings.defaultCurrency}
                 ratesData={ratesData}
+                automationOverview={automationOverview}
+                onOpenAutomations={() => setAutomationModalOpen(true)}
                 onQuickAddTransaction={(type) => {
                   setEditingTx(null);
                   setTxModalDraft(null);
@@ -1972,11 +2335,46 @@ function FinanceAppContent() {
                 serviceRates={serviceRates}
                 servicePlans={servicePlans}
                 paymentReminders={paymentReminders}
+                goals={goals}
+                automationRules={automationRules}
+                automationOverview={automationOverview}
                 calendarOverview={calendarOverview}
                 calendarLoading={calendarLoading}
                 calendarError={calendarError}
                 onConnectCalendar={() => void syncGoogleCalendar(true)}
                 onDisconnectCalendar={handleDisconnectGoogleCalendar}
+                onCreateAutomationRule={async (next: AutomationRuleInput) => {
+                  await runMutation(() => createAutomationRule(user.uid, next));
+                }}
+                onUpdateAutomationRule={async (id: string, next: AutomationRuleInput) => {
+                  await runMutation(() => updateAutomationRule(user.uid, id, next));
+                }}
+                onToggleAutomationRule={async (rule: AutomationRule) => {
+                  await runMutation(() =>
+                    updateAutomationRule(user.uid, rule.id, {
+                      name: rule.name,
+                      streamType: rule.streamType,
+                      platformOrClient: rule.platformOrClient,
+                      kind: rule.kind,
+                      category: rule.category,
+                      amount: rule.amount,
+                      currency: rule.currency,
+                      cadence: rule.cadence,
+                      dueDay: rule.dueDay,
+                      allocateGoalId: rule.allocateGoalId,
+                      allocateGoalName: rule.allocateGoalName,
+                      allocatePct: rule.allocatePct,
+                      requiresInvoice: rule.requiresInvoice,
+                      enabled: !rule.enabled,
+                      notes: rule.notes,
+                    })
+                  );
+                }}
+                onDeleteAutomationRule={async (id: string) => {
+                  await runMutation(() => removeAutomationRule(user.uid, id));
+                }}
+                onExecuteAutomationRule={executeAutomationRule}
+                onRunPendingAutomations={runPendingAutomations}
                 ratesData={ratesData}
                 ratesError={ratesError}
                 ratesLoading={ratesLoading}
@@ -2126,6 +2524,53 @@ function FinanceAppContent() {
         </div>
       )}
 
+      <AutomationCenterModal
+        open={automationModalOpen}
+        onClose={() => setAutomationModalOpen(false)}
+        overview={automationOverview}
+        rules={automationRules}
+        goals={goals}
+        defaultCurrency={settings.defaultCurrency}
+        busy={mutationBusy}
+        onCreateRule={async (next) => {
+          await runMutation(() => createAutomationRule(user.uid, next));
+        }}
+        onUpdateRule={async (id, next) => {
+          await runMutation(() => updateAutomationRule(user.uid, id, next));
+        }}
+        onToggleRule={async (rule) => {
+          await runMutation(() =>
+            updateAutomationRule(user.uid, rule.id, {
+              name: rule.name,
+              streamType: rule.streamType,
+              platformOrClient: rule.platformOrClient,
+              kind: rule.kind,
+              category: rule.category,
+              amount: rule.amount,
+              currency: rule.currency,
+              cadence: rule.cadence,
+              dueDay: rule.dueDay,
+              allocateGoalId: rule.allocateGoalId,
+              allocateGoalName: rule.allocateGoalName,
+              allocatePct: rule.allocatePct,
+              requiresInvoice: rule.requiresInvoice,
+              enabled: !rule.enabled,
+              notes: rule.notes,
+            })
+          );
+        }}
+        onDeleteRule={async (id) => {
+          await runMutation(() => removeAutomationRule(user.uid, id));
+        }}
+        onExecuteRule={executeAutomationRule}
+        onRunPendingRules={runPendingAutomations}
+        onAskClara={(presetQuestion) => {
+          setAutomationModalOpen(false);
+          setFloatingChatOpen(true);
+          setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
+        }}
+      />
+
       {(activeSection !== 'asistente' || floatingChatOpen) && (
         <FloatingAssistant
           open={floatingChatOpen}
@@ -2134,8 +2579,6 @@ function FinanceAppContent() {
           onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
           remindersOverview={remindersOverview}
           calendarOverview={calendarOverview}
-          calendarLoading={calendarLoading}
-          onConnectCalendar={() => void syncGoogleCalendar(true)}
           isOnline={isOnline}
           getAuthToken={getAuthToken}
           onSendMessage={handleFloatingChatSend}
@@ -2187,9 +2630,8 @@ function FinanceAppContent() {
             </div>
 
             <p className="text-xs text-[#7B583E] leading-relaxed">
-              Tu app es exclusiva para <strong className="text-[#4A2E1B]">{AUTHORIZED_EMAIL}</strong>.
-              Guardá tu PIN secreto y, si querés, activá tu huella / Face ID en este dispositivo para
-              entrar en un toque.
+              Tu app es completamente privada y exclusiva para la titular. Guardá tu PIN secreto y,
+              si querés, activá tu huella / Face ID en este dispositivo para entrar en un toque.
             </p>
 
             {quickSecFeedback && (
@@ -2252,6 +2694,8 @@ function FinanceAppContent() {
                       id="quick-pin-1"
                       type="password"
                       inputMode="numeric"
+                      autoComplete="new-password"
+                      data-lpignore="true"
                       maxLength={8}
                       value={quickPin1}
                       onChange={(e) => setQuickPin1(e.target.value.replace(/\D/g, ''))}
@@ -2270,6 +2714,8 @@ function FinanceAppContent() {
                       id="quick-pin-2"
                       type="password"
                       inputMode="numeric"
+                      autoComplete="new-password"
+                      data-lpignore="true"
                       maxLength={8}
                       value={quickPin2}
                       onChange={(e) => setQuickPin2(e.target.value.replace(/\D/g, ''))}

@@ -2,7 +2,10 @@ import {
   CURRENCIES,
   parseGoalMeta,
   type ArgentinaBenchmarksData,
+  type AutomationRule,
   type Budget,
+  type ClaraMemory,
+  type CurrencyCode,
   type ExchangeRatesData,
   type Goal,
   type Invoice,
@@ -11,6 +14,7 @@ import {
   type Transaction,
   type UserServiceRates,
 } from '../types.ts';
+import { evaluateAutomations } from './automationEngine.ts';
 import { convertAmount, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
 import { evaluateUpcomingCalendarEvents, type CalendarEventItem } from './googleCalendar.ts';
 import { evaluatePaymentReminders } from './paymentReminders.ts';
@@ -27,8 +31,37 @@ export interface AssistantGroundingSource {
 
 export interface ClientAssistantRequestPayload {
   periodLabel: string;
+  selectedPeriod?: string;
+  defaultCurrency?: string;
   question?: string;
   history?: AssistantChatHistoryItem[];
+  memories?: {
+    factKey: string;
+    category: string;
+    topic: string;
+    content: string;
+  }[];
+  recentTransactions?: {
+    id: string;
+    date: string;
+    type: string;
+    description: string;
+    amount: number;
+    currency: string;
+    category: string;
+    notes?: string;
+  }[];
+  recentInvoices?: {
+    id: string;
+    date: string;
+    activity: string;
+    pilatesMode: string;
+    studioOrClient: string;
+    voucherType: string;
+    invoiceNumber: string;
+    amount: number;
+    currency: string;
+  }[];
   currencies: {
     currency: string;
     income: number;
@@ -49,19 +82,28 @@ export interface ClientAssistantRequestPayload {
     }[];
   }[];
   budgets?: {
+    id?: string;
+    name?: string;
     scope: string;
     category: string;
     currency: string;
     limitAmount: number;
     spentAmount: number;
+    period?: string;
   }[];
   exchangeRates?: {
     arsPerUsd: number;
     eurPerUsd: number;
     arsPerEur: number;
+    oficialCompra?: number;
+    mepVenta?: number;
+    blueVenta?: number;
+    eurVenta?: number;
+    updatedAt?: string;
     source: string;
   } | null;
   goals: {
+    id?: string;
     name: string;
     currency: string;
     savedAmount: number;
@@ -95,6 +137,7 @@ export interface ClientAssistantRequestPayload {
     ratesUpdatedAt: string;
   } | null;
   servicePlans?: {
+    id?: string;
     name: string;
     hoursPerMonth: number;
     amount: number;
@@ -124,6 +167,7 @@ export interface ClientAssistantRequestPayload {
     unbilledIncomeStreams: { category: string; incomeArs: number }[];
     briefingText: string;
     items: {
+      id?: string;
       name: string;
       category: string;
       dueDay: number;
@@ -160,6 +204,49 @@ export interface ClientAssistantRequestPayload {
       daysUntil: number;
     }[];
   };
+  automationSummary?: {
+    currentPeriod: string;
+    enabledCount: number;
+    pendingExecutableCount: number;
+    dueNowNames: string[];
+    unlinkedSecretariaPlans: string[];
+    rulesList?: {
+      id: string;
+      name: string;
+      streamType: string;
+      platformOrClient: string;
+      kind: string;
+      category: string;
+      amount: number;
+      currency: string;
+      cadence: string;
+      dueDay: number;
+      allocateGoalId: string;
+      allocateGoalName: string;
+      allocatePct: number;
+      requiresInvoice: boolean;
+      enabled: boolean;
+    }[];
+    projectedIncomeByCurrency: { currency: string; amount: number }[];
+    projectedExpenseByCurrency: { currency: string; amount: number }[];
+    projectedGoalAllocations: {
+      goalName: string;
+      currency: string;
+      amount: number;
+    }[];
+    webAndStudioBreakdown: {
+      platformOrClient: string;
+      streamLabel: string;
+      currency: string;
+      actualThisMonth: number;
+      projectedMonthly: number;
+      rulesCount: number;
+    }[];
+    projectedMonthlyIncomeArs: number;
+    projectedAnnualArs: number;
+    monotributoProjectionWarning: boolean;
+    briefingText: string;
+  };
 }
 
 export function getLast12Periods(anchorPeriod: string): string[] {
@@ -185,6 +272,7 @@ export function getLast12Periods(anchorPeriod: string): string[] {
 
 export function buildAssistantSummaryPayload(params: {
   selectedPeriod: string;
+  defaultCurrency?: CurrencyCode;
   transactions: Transaction[];
   budgets?: Budget[];
   goals: Goal[];
@@ -193,6 +281,8 @@ export function buildAssistantSummaryPayload(params: {
   serviceRates?: UserServiceRates | null;
   servicePlans?: ServicePlanRate[];
   paymentReminders?: PaymentReminder[];
+  automationRules?: AutomationRule[];
+  memories?: ClaraMemory[];
   calendarEvents?: CalendarEventItem[];
   calendarSyncedAt?: string | null;
   calendarConnectedInSession?: boolean;
@@ -202,6 +292,7 @@ export function buildAssistantSummaryPayload(params: {
 }): ClientAssistantRequestPayload {
   const {
     selectedPeriod,
+    defaultCurrency = 'ARS',
     transactions,
     budgets = [],
     goals,
@@ -210,6 +301,8 @@ export function buildAssistantSummaryPayload(params: {
     serviceRates,
     servicePlans = [],
     paymentReminders = [],
+    automationRules = [],
+    memories = [],
     calendarEvents = [],
     calendarSyncedAt = null,
     calendarConnectedInSession = false,
@@ -295,17 +388,21 @@ export function buildAssistantSummaryPayload(params: {
           .map((t) => t.amount)
       );
       return {
+        id: b.id,
+        name: b.name,
         scope: b.scope,
         category: b.scope === 'general' ? 'General' : b.category,
         currency: b.currency,
         limitAmount: b.limitAmount,
         spentAmount,
+        period: b.period,
       };
     });
 
   const mappedGoals = goals.map((g) => {
     const meta = parseGoalMeta(g.description);
     return {
+      id: g.id,
       name: g.name,
       currency: g.currency,
       savedAmount: g.savedAmount,
@@ -365,6 +462,11 @@ export function buildAssistantSummaryPayload(params: {
           arsPerUsd: ratesData.rates.ARS,
           eurPerUsd: ratesData.rates.EUR,
           arsPerEur: roundMoney(ratesData.rates.ARS / ratesData.rates.EUR),
+          oficialCompra: ratesData.oficialCompra,
+          mepVenta: ratesData.mepVenta,
+          blueVenta: ratesData.blueVenta,
+          eurVenta: ratesData.eurVenta,
+          updatedAt: ratesData.updatedAt,
           source: ratesData.source,
         }
       : null;
@@ -385,7 +487,8 @@ export function buildAssistantSummaryPayload(params: {
         }
       : null;
 
-  const mappedServicePlans = servicePlans.slice(0, 12).map((pl) => ({
+  const mappedServicePlans = servicePlans.slice(0, 16).map((pl) => ({
+    id: pl.id,
     name: pl.name,
     hoursPerMonth: pl.hoursPerMonth,
     amount: pl.amount,
@@ -422,10 +525,59 @@ export function buildAssistantSummaryPayload(params: {
     connectedInSession: calendarConnectedInSession,
   });
 
+  const automationEval = evaluateAutomations({
+    rules: automationRules,
+    servicePlans,
+    transactions,
+    invoices,
+    goals,
+    ratesData,
+    benchmarksData: benchmarks,
+    targetPeriod: selectedPeriod,
+  });
+
+  const mappedMemories = memories
+    .filter((m) => m.active !== false && m.content)
+    .slice(0, 60)
+    .map((m) => ({
+      factKey: m.factKey,
+      category: m.category,
+      topic: m.topic,
+      content: m.content,
+    }));
+
+  const mappedRecentTransactions = transactions.slice(0, 30).map((t) => ({
+    id: t.id,
+    date: t.date,
+    type: t.type,
+    description: t.description,
+    amount: t.amount,
+    currency: t.currency,
+    category: t.category,
+    notes: t.notes || undefined,
+  }));
+
+  const mappedRecentInvoices = invoices.slice(0, 15).map((inv) => ({
+    id: inv.id,
+    date: inv.date,
+    activity: inv.activity,
+    pilatesMode: inv.pilatesMode,
+    studioOrClient: inv.studioOrClient,
+    voucherType: inv.voucherType,
+    invoiceNumber: inv.invoiceNumber,
+    amount: inv.amount,
+    currency: inv.currency,
+  }));
+
   return {
     periodLabel: getMonthLabelEs(selectedPeriod),
+    selectedPeriod,
+    defaultCurrency,
     question,
     history,
+    memories: mappedMemories,
+    recentTransactions: mappedRecentTransactions,
+    recentInvoices: mappedRecentInvoices,
     currencies,
     recentMonths,
     budgets: monthBudgets,
@@ -449,7 +601,8 @@ export function buildAssistantSummaryPayload(params: {
       hasMonotributoInvoiceWarning: remindersEval.hasMonotributoInvoiceWarning,
       unbilledIncomeStreams: remindersEval.unbilledIncomeStreams,
       briefingText: remindersEval.briefingText,
-      items: remindersEval.items.slice(0, 12).map((i) => ({
+      items: remindersEval.items.slice(0, 16).map((i) => ({
+        id: i.id,
         name: i.name,
         category: i.category,
         dueDay: i.effectiveDueDay,
@@ -488,6 +641,55 @@ export function buildAssistantSummaryPayload(params: {
           dateLabelEs: e.dateLabelEs,
           daysUntil: e.daysUntil,
         })),
+    },
+    automationSummary: {
+      currentPeriod: automationEval.currentPeriod,
+      enabledCount: automationEval.enabledCount,
+      pendingExecutableCount: automationEval.pendingExecutableRules.length,
+      dueNowNames: automationEval.dueNowRules.map((d) => d.rule.name).slice(0, 8),
+      unlinkedSecretariaPlans: automationEval.unlinkedSecretariaPlans.map((p) => p.name).slice(0, 8),
+      rulesList: automationRules.slice(0, 20).map((r) => ({
+        id: r.id,
+        name: r.name,
+        streamType: r.streamType,
+        platformOrClient: r.platformOrClient,
+        kind: r.kind,
+        category: r.category,
+        amount: r.amount,
+        currency: r.currency,
+        cadence: r.cadence,
+        dueDay: r.dueDay,
+        allocateGoalId: r.allocateGoalId,
+        allocateGoalName: r.allocateGoalName,
+        allocatePct: r.allocatePct,
+        requiresInvoice: r.requiresInvoice,
+        enabled: r.enabled,
+      })),
+      projectedIncomeByCurrency: automationEval.projectedIncomeByCurrency.map((r) => ({
+        currency: r.currency,
+        amount: r.amount,
+      })),
+      projectedExpenseByCurrency: automationEval.projectedExpenseByCurrency.map((r) => ({
+        currency: r.currency,
+        amount: r.amount,
+      })),
+      projectedGoalAllocations: automationEval.projectedGoalAllocations.map((g) => ({
+        goalName: g.goalName,
+        currency: g.currency,
+        amount: g.amount,
+      })),
+      webAndStudioBreakdown: automationEval.webAndStudioBreakdown.slice(0, 16).map((w) => ({
+        platformOrClient: w.platformOrClient,
+        streamLabel: w.streamLabel,
+        currency: w.currency,
+        actualThisMonth: w.actualThisMonth,
+        projectedMonthly: w.projectedMonthly,
+        rulesCount: w.rulesCount,
+      })),
+      projectedMonthlyIncomeArs: automationEval.projectedMonthlyIncomeArs,
+      projectedAnnualArs: automationEval.projectedAnnualArs,
+      monotributoProjectionWarning: automationEval.monotributoProjectionWarning,
+      briefingText: automationEval.briefingText,
     },
   };
 }

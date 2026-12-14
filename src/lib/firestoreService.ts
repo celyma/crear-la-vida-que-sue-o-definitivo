@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocFromCache,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -15,7 +16,15 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type {
+  AutomationCadence,
+  AutomationRule,
+  AutomationRuleKind,
+  AutomationStreamType,
   Budget,
+  ClaraMemory,
+  ClaraMemoryCategory,
+  ClaraMessage,
+  ClaraMessageChannel,
   CurrencyCode,
   Goal,
   GoalContribution,
@@ -390,6 +399,36 @@ export function subscribePaymentReminders(
     (err) => {
       if (isOfflineFirestoreError(err)) return;
       onErrorMsg('Error al cargar tus recordatorios de pagos.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export function subscribeAutomationRules(
+  uid: string,
+  onData: (items: AutomationRule[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/automationRules`;
+  const q = query(collection(db, 'users', uid, 'automationRules'), where('ownerId', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<AutomationRule, 'id'>),
+      }));
+      list.sort(
+        (a, b) =>
+          a.streamType.localeCompare(b.streamType) ||
+          a.dueDay - b.dueDay ||
+          a.name.localeCompare(b.name)
+      );
+      onData(list);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar tus automatizaciones.');
       console.error('Firestore listener error:', path, err);
     }
   );
@@ -1097,3 +1136,342 @@ export async function removePaymentReminder(uid: string, id: string): Promise<vo
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export interface AutomationRuleInput {
+  name: string;
+  streamType: AutomationStreamType;
+  platformOrClient: string;
+  kind: AutomationRuleKind;
+  category: string;
+  amount: number;
+  currency: CurrencyCode;
+  cadence: AutomationCadence;
+  dueDay: number;
+  allocateGoalId: string;
+  allocateGoalName: string;
+  allocatePct: number;
+  requiresInvoice: boolean;
+  enabled: boolean;
+  notes: string;
+}
+
+export async function createAutomationRule(
+  uid: string,
+  input: AutomationRuleInput
+): Promise<string | null> {
+  const id = assertSafeId('aut');
+  const path = `users/${uid}/automationRules/${id}`;
+  const name = clampStr(input.name, 80);
+  const platformOrClient = clampStr(input.platformOrClient || '', 80);
+  const category = clampStr(input.category || 'Otros ingresos', 50);
+  const amount = Math.max(0, roundMoney(Number(input.amount) || 0));
+  const dueDay = Math.min(31, Math.max(1, Math.round(Number(input.dueDay) || 1)));
+  const allocateGoalId = clampStr(input.allocateGoalId || '', 128);
+  const allocateGoalName = clampStr(input.allocateGoalName || '', 100);
+  const allocatePct = Math.min(100, Math.max(0, Math.round(Number(input.allocatePct) || 0)));
+  const notes = clampStr(input.notes || '', 200);
+  if (!name || !category) {
+    throw new Error('Completá el nombre y la categoría de la automatización.');
+  }
+  try {
+    await setDoc(doc(db, 'users', uid, 'automationRules', id), {
+      ownerId: uid,
+      name,
+      streamType: input.streamType,
+      platformOrClient,
+      kind: input.kind,
+      category,
+      amount,
+      currency: input.currency || 'ARS',
+      cadence: input.cadence || 'monthly',
+      dueDay,
+      allocateGoalId,
+      allocateGoalName,
+      allocatePct,
+      requiresInvoice: Boolean(input.requiresInvoice),
+      enabled: input.enabled !== false,
+      lastAppliedPeriod: '',
+      notes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+    return null;
+  }
+}
+
+export async function updateAutomationRule(
+  uid: string,
+  id: string,
+  input: AutomationRuleInput
+): Promise<void> {
+  const path = `users/${uid}/automationRules/${id}`;
+  const name = clampStr(input.name, 80);
+  const platformOrClient = clampStr(input.platformOrClient || '', 80);
+  const category = clampStr(input.category || 'Otros ingresos', 50);
+  const amount = Math.max(0, roundMoney(Number(input.amount) || 0));
+  const dueDay = Math.min(31, Math.max(1, Math.round(Number(input.dueDay) || 1)));
+  const allocateGoalId = clampStr(input.allocateGoalId || '', 128);
+  const allocateGoalName = clampStr(input.allocateGoalName || '', 100);
+  const allocatePct = Math.min(100, Math.max(0, Math.round(Number(input.allocatePct) || 0)));
+  const notes = clampStr(input.notes || '', 200);
+  if (!name || !category) {
+    throw new Error('Completá el nombre y la categoría de la automatización.');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'automationRules', id), {
+      name,
+      streamType: input.streamType,
+      platformOrClient,
+      kind: input.kind,
+      category,
+      amount,
+      currency: input.currency || 'ARS',
+      cadence: input.cadence || 'monthly',
+      dueDay,
+      allocateGoalId,
+      allocateGoalName,
+      allocatePct,
+      requiresInvoice: Boolean(input.requiresInvoice),
+      enabled: input.enabled !== false,
+      notes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function markAutomationRuleApplied(
+  uid: string,
+  id: string,
+  period: string
+): Promise<void> {
+  const path = `users/${uid}/automationRules/${id}`;
+  if (!/^\d{4}-\d{2}$/.test(period)) return;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'automationRules', id), {
+      lastAppliedPeriod: period,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeAutomationRule(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/automationRules/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'automationRules', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+function timestampToMs(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+export function sanitizeClaraFactKey(raw: string): string {
+  const normalized = (raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 72);
+  return normalized || `nota_${Date.now().toString(36)}`;
+}
+
+const ALLOWED_MEMORY_CATEGORIES = new Set<ClaraMemoryCategory>([
+  'personal',
+  'negocio',
+  'finanzas',
+  'agenda',
+  'preferencia',
+  'otro',
+]);
+
+export function subscribeClaraMemories(
+  uid: string,
+  onData: (items: ClaraMemory[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/claraMemories`;
+  const q = query(
+    collection(db, 'users', uid, 'claraMemories'),
+    where('ownerId', '==', uid),
+    limit(120)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ClaraMemory, 'id'>),
+      }));
+      list.sort((a, b) => timestampToMs(b.updatedAt) - timestampToMs(a.updatedAt));
+      onData(list);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar la memoria de Clara.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export function subscribeClaraMessages(
+  uid: string,
+  onData: (items: ClaraMessage[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/claraMessages`;
+  const q = query(
+    collection(db, 'users', uid, 'claraMessages'),
+    where('ownerId', '==', uid),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ClaraMessage, 'id'>),
+      }));
+      list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+      onData(list);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar el historial con Clara.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export async function upsertClaraMemory(
+  uid: string,
+  input: {
+    factKey: string;
+    category?: ClaraMemoryCategory;
+    topic: string;
+    content: string;
+    sourceSnippet?: string;
+    active?: boolean;
+  }
+): Promise<void> {
+  const factKey = sanitizeClaraFactKey(input.factKey);
+  const docId = `mem_${factKey}`.slice(0, 80);
+  const path = `users/${uid}/claraMemories/${docId}`;
+  const ref = doc(db, 'users', uid, 'claraMemories', docId);
+
+  const category: ClaraMemoryCategory =
+    input.category && ALLOWED_MEMORY_CATEGORIES.has(input.category) ? input.category : 'otro';
+  const topic = clampStr(input.topic || factKey.replace(/_/g, ' '), 80) || 'Contexto';
+  const content = clampStr(input.content, 320);
+  const sourceSnippet = clampStr(input.sourceSnippet || '', 180);
+  const active = input.active !== false;
+
+  if (!content) return;
+
+  try {
+    const snap = await safeGetDoc(ref).catch(() => null);
+    if (!snap || !snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        factKey,
+        category,
+        topic,
+        content,
+        sourceSnippet,
+        active,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        category,
+        topic,
+        content,
+        sourceSnippet,
+        active,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function appendClaraMessage(
+  uid: string,
+  input: {
+    sender: 'user' | 'assistant';
+    text: string;
+    channel: ClaraMessageChannel;
+    period: string;
+    viaVoice?: boolean;
+    actionSummary?: string;
+    createdAtMs?: number;
+  }
+): Promise<void> {
+  const nowMs = typeof input.createdAtMs === 'number' && input.createdAtMs >= 0 ? input.createdAtMs : Date.now();
+  const id = `msg_${nowMs.toString(36)}_${crypto.randomUUID().replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)}`;
+  const path = `users/${uid}/claraMessages/${id}`;
+  const text = clampStr(input.text, 2500);
+  if (!text) return;
+  const period = /^\d{4}-\d{2}$/.test(input.period)
+    ? input.period
+    : new Date().toISOString().slice(0, 7);
+  const actionSummary = clampStr(input.actionSummary || '', 240);
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'claraMessages', id), {
+      ownerId: uid,
+      sender: input.sender,
+      text,
+      channel: input.channel,
+      period,
+      viaVoice: Boolean(input.viaVoice),
+      actionSummary,
+      createdAtMs: nowMs,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function pruneOldClaraMessages(
+  uid: string,
+  messages: ClaraMessage[],
+  keepCount = 70
+): Promise<void> {
+  if (messages.length <= keepCount + 12) return;
+  const ordered = [...messages].sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+  const toDelete = ordered.slice(0, ordered.length - keepCount);
+  const batch = writeBatch(db);
+  for (const m of toDelete.slice(0, 25)) {
+    batch.delete(doc(db, 'users', uid, 'claraMessages', m.id));
+  }
+  try {
+    await batch.commit();
+  } catch {
+    // Non-critical background cleanup
+  }
+}
+

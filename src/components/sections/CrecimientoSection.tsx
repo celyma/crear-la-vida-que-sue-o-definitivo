@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, MessageCircle, Minus, Sparkles } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Globe, MessageCircle, Minus, Sparkles } from 'lucide-react';
+import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import {
   convertAmount,
   formatMoney,
@@ -24,6 +25,8 @@ interface CrecimientoSectionProps {
   goals: Goal[];
   defaultCurrency: CurrencyCode;
   ratesData: ExchangeRatesData | null;
+  automationOverview?: AutomationOverview;
+  onOpenAutomations?: () => void;
   onQuickAddTransaction: (type: 'income' | 'expense') => void;
   onAskClara?: (presetQuestion: string) => void;
 }
@@ -74,6 +77,8 @@ export function CrecimientoSection({
   goals,
   defaultCurrency,
   ratesData,
+  automationOverview,
+  onOpenAutomations,
   onQuickAddTransaction,
   onAskClara,
 }: CrecimientoSectionProps) {
@@ -382,152 +387,248 @@ export function CrecimientoSection({
       </div>
 
       {viewMode === 'businesses' ? (
-        businessStreams.rows.length === 0 ? (
+        businessStreams.rows.length === 0 &&
+        (!automationOverview || automationOverview.webAndStudioBreakdown.length === 0) ? (
           <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
             <EmptyStateCard
-              title="Cargá tus primeros ingresos"
-              description="Cuando registres cobros de Pilates, Secretaria virtual, Membresías web o Productos digitales, vas a ver aquí qué porcentaje viene de tus negocios digitales y cuál de tus horas 1 a 1."
+              title="Cargá tus primeros ingresos o reglas"
+              description="Cuando registres cobros o reglas automáticas de Pilates presencial/online, Secretaria virtual, Membresías web o Productos digitales, vas a ver aquí cada web y estudio por separado."
               actionLabel="Agregar ingreso"
               onAction={() => onQuickAddTransaction('income')}
+              secondaryActionLabel={onOpenAutomations ? 'Automatizar negocios' : undefined}
+              onSecondaryAction={onOpenAutomations}
               illustration={ILLUSTRATIONS.crecimiento}
             />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto overscroll-contain pr-0.5">
             {/* Digital vs 1:1 Summary Strip */}
-            <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="doodle-card px-3 py-2 min-w-0">
-                <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
-                  Ingresos analizados
-                </p>
-                <p className="font-numeric font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
-                  {formatMoney(businessStreams.grandTotal, displayCurrency)}
-                </p>
-                <p className="text-[10px] text-[#7B583E] truncate">
-                  {businessStreams.rows.length} fuente{businessStreams.rows.length === 1 ? '' : 's'} activas
-                </p>
-              </div>
-
-              <div className="doodle-card px-3 py-2 min-w-0 space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <p className="text-[10.5px] font-semibold text-[#7B583E] inline-flex items-center gap-1 truncate">
-                    <Sparkles className="w-3 h-3 text-[#B85B14] shrink-0" />
-                    <span>Digital & Remoto</span>
-                  </p>
-                  <span className="font-numeric font-bold text-xs text-[#3C6E29]">
-                    {businessStreams.digitalSharePct}%
-                  </span>
-                </div>
-                <SlimProgressBar
-                  percent={businessStreams.digitalSharePct}
-                  fillClass="bg-[#A5C48D]"
-                />
-                <p className="text-[10px] font-numeric text-[#7B583E] truncate">
-                  {formatMoney(businessStreams.digitalTotal, displayCurrency)} en negocios escalables/remotos
-                </p>
-              </div>
-
-              <div className="doodle-card px-3 py-2 min-w-0 flex items-center justify-between gap-2">
-                <div className="min-w-0">
+            {businessStreams.rows.length > 0 && (
+              <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="doodle-card px-3 py-2 min-w-0">
                   <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
-                    Mayor fuente
+                    Ingresos analizados
                   </p>
-                  <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                    {businessStreams.rows[0].category}
+                  <p className="font-numeric font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
+                    {formatMoney(businessStreams.grandTotal, displayCurrency)}
                   </p>
-                  <p className="text-[10px] font-numeric text-[#3C6E29] truncate">
-                    {businessStreams.rows[0].sharePct}% del total
+                  <p className="text-[10px] text-[#7B583E] truncate">
+                    {businessStreams.rows.length} fuente{businessStreams.rows.length === 1 ? '' : 's'} activas
                   </p>
                 </div>
-                {onAskClara && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskClara(
-                        'Analizá la mezcla de mis ingresos entre Pilates, Secretaria virtual y mis negocios digitales, y armame un plan simple para hacer crecer los ingresos digitales sin agotarme.'
-                      )
-                    }
-                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 text-[#B85B14]" />
-                    <span>Estrategia</span>
-                  </button>
-                )}
+
+                <div className="doodle-card px-3 py-2 min-w-0 space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-[10.5px] font-semibold text-[#7B583E] inline-flex items-center gap-1 truncate">
+                      <Sparkles className="w-3 h-3 text-[#B85B14] shrink-0" />
+                      <span>Digital & Remoto</span>
+                    </p>
+                    <span className="font-numeric font-bold text-xs text-[#3C6E29]">
+                      {businessStreams.digitalSharePct}%
+                    </span>
+                  </div>
+                  <SlimProgressBar
+                    percent={businessStreams.digitalSharePct}
+                    fillClass="bg-[#A5C48D]"
+                  />
+                  <p className="text-[10px] font-numeric text-[#7B583E] truncate">
+                    {formatMoney(businessStreams.digitalTotal, displayCurrency)} en negocios escalables/remotos
+                  </p>
+                </div>
+
+                <div className="doodle-card px-3 py-2 min-w-0 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10.5px] font-semibold text-[#7B583E] truncate">
+                      Mayor fuente
+                    </p>
+                    <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                      {businessStreams.rows[0].category}
+                    </p>
+                    <p className="text-[10px] font-numeric text-[#3C6E29] truncate">
+                      {businessStreams.rows[0].sharePct}% del total
+                    </p>
+                  </div>
+                  {onAskClara && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAskClara(
+                          'Analizá la mezcla de mis ingresos entre Pilates, Secretaria virtual y mis negocios digitales, y armame un plan simple para hacer crecer los ingresos digitales sin agotarme.'
+                        )
+                      }
+                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-[#B85B14]" />
+                      <span>Estrategia</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* Separate Per-Website, Per-Studio & Modalidad Breakdown */}
+            {automationOverview && (
+              <section
+                aria-label="Por cada web, estudio y modalidad"
+                className="shrink-0 doodle-card p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-1.5">
+                    <Globe className="w-4 h-4 text-[#B85B14] shrink-0" />
+                    <div className="min-w-0">
+                      <h2 className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                        Por cada web, estudio y modalidad ({automationOverview.currentPeriodLabel})
+                      </h2>
+                      <p className="text-[10.5px] text-[#7B583E] truncate">
+                        Compará cobrado este mes vs proyección mensual de tus reglas automáticas
+                      </p>
+                    </div>
+                  </div>
+                  {onOpenAutomations && (
+                    <button
+                      type="button"
+                      onClick={onOpenAutomations}
+                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3 h-3 text-[#B85B14]" />
+                      <span>Gestionar automatizaciones</span>
+                    </button>
+                  )}
+                </div>
+
+                {automationOverview.webAndStudioBreakdown.length === 0 ? (
+                  <p className="text-[11px] text-[#7B583E] rounded-xl border border-dashed border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-2">
+                    Creá reglas para tus estudios de Pilates, clases online, planes de Secretaria virtual y cada web propia para seguir su rendimiento por separado.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {automationOverview.webAndStudioBreakdown.map((item) => {
+                      const pct =
+                        item.projectedMonthly > 0
+                          ? Math.min(100, Math.round((item.actualThisMonth / item.projectedMonthly) * 100))
+                          : item.actualThisMonth > 0
+                          ? 100
+                          : 0;
+                      return (
+                        <div
+                          key={`${item.streamType}-${item.platformOrClient}-${item.currency}`}
+                          className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] p-2.5 space-y-1.5 min-w-0"
+                        >
+                          <div className="flex items-start justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
+                                {item.platformOrClient}
+                              </p>
+                              <p className="text-[10px] font-semibold text-[#7B583E] truncate">
+                                {item.streamLabel}
+                              </p>
+                            </div>
+                            <span className="rounded-full border border-[#4A2E1B]/25 bg-[#FFFDF7] px-1.5 py-0 text-[9.5px] font-numeric font-bold text-[#4A2E1B] shrink-0">
+                              {pct}%
+                            </span>
+                          </div>
+                          <SlimProgressBar
+                            percent={pct}
+                            fillClass={
+                              item.streamType === 'membresias_web' ||
+                              item.streamType === 'productos_digitales_web'
+                                ? 'bg-[#A5C48D]'
+                                : 'bg-[#FCE79C]'
+                            }
+                          />
+                          <div className="flex items-center justify-between text-[10px] font-numeric text-[#7B583E]">
+                            <span>
+                              Mes:{' '}
+                              <strong className="text-[#3C6E29]">
+                                {formatMoney(item.actualThisMonth, item.currency)}
+                              </strong>
+                            </span>
+                            <span>
+                              Proy.: {formatMoney(item.projectedMonthly, item.currency)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Per-Activity Cards */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 content-start">
-              {businessStreams.rows.map((stream) => {
-                const usePhoto = hasCustomTransactionIcon('income', stream.category);
-                const iconSrc = getTransactionIconSrc('income', stream.category);
-                return (
-                  <article
-                    key={stream.category}
-                    className="doodle-card p-3 flex flex-col justify-between gap-2 min-w-0"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {usePhoto ? (
-                          <PhotoIllustrationImg
-                            src={iconSrc}
-                            alt=""
-                            framed
-                            className="w-10 h-10 shrink-0"
-                          />
-                        ) : (
-                          <IllustrationImg src={iconSrc} alt="" className="w-10 h-10 shrink-0" />
-                        )}
-                        <div className="min-w-0">
-                          <h2 className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                            {stream.category}
-                          </h2>
-                          <p className="text-[10.5px] text-[#7B583E] font-numeric truncate">
-                            {stream.count} {stream.count === 1 ? 'cobro' : 'cobros'} · Prom.{' '}
-                            {formatMoney(stream.avgTicket, displayCurrency)}
+            {businessStreams.rows.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 content-start pb-1">
+                {businessStreams.rows.map((stream) => {
+                  const usePhoto = hasCustomTransactionIcon('income', stream.category);
+                  const iconSrc = getTransactionIconSrc('income', stream.category);
+                  return (
+                    <article
+                      key={stream.category}
+                      className="doodle-card p-3 flex flex-col justify-between gap-2 min-w-0"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {usePhoto ? (
+                            <PhotoIllustrationImg
+                              src={iconSrc}
+                              alt=""
+                              framed
+                              className="w-10 h-10 shrink-0"
+                            />
+                          ) : (
+                            <IllustrationImg src={iconSrc} alt="" className="w-10 h-10 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <h2 className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                              {stream.category}
+                            </h2>
+                            <p className="text-[10.5px] text-[#7B583E] font-numeric truncate">
+                              {stream.count} {stream.count === 1 ? 'cobro' : 'cobros'} · Prom.{' '}
+                              {formatMoney(stream.avgTicket, displayCurrency)}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29]">
+                            {formatMoney(stream.total, displayCurrency)}
+                          </p>
+                          <p className="text-[10px] font-numeric text-[#7B583E]">
+                            {stream.sharePct}% del total
+                            {stream.momPct !== null
+                              ? ` · ${stream.momPct >= 0 ? '▲+' : '▼'}${stream.momPct}%`
+                              : ''}
                           </p>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29]">
-                          {formatMoney(stream.total, displayCurrency)}
-                        </p>
-                        <p className="text-[10px] font-numeric text-[#7B583E]">
-                          {stream.sharePct}% del total
-                          {stream.momPct !== null
-                            ? ` · ${stream.momPct >= 0 ? '▲+' : '▼'}${stream.momPct}%`
-                            : ''}
-                        </p>
+
+                      <SlimProgressBar
+                        percent={stream.sharePct}
+                        fillClass={stream.isDigital ? 'bg-[#A5C48D]' : 'bg-[#FCE79C]'}
+                      />
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold text-[#7B583E] truncate">
+                          {stream.isDigital ? 'Negocio digital / remoto' : 'Actividad presencial / activa'}
+                        </span>
+                        {onAskClara && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAskClara(
+                                `¿Cómo puedo optimizar precios, orden y crecimiento en ${stream.category} según lo que vengo cobrando?`
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-full border border-[#4A2E1B]/35 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[10.5px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
+                          >
+                            Consultar a Clara
+                          </button>
+                        )}
                       </div>
-                    </div>
-
-                    <SlimProgressBar
-                      percent={stream.sharePct}
-                      fillClass={stream.isDigital ? 'bg-[#A5C48D]' : 'bg-[#FCE79C]'}
-                    />
-
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold text-[#7B583E] truncate">
-                        {stream.isDigital ? 'Negocio digital / remoto' : 'Actividad presencial / activa'}
-                      </span>
-                      {onAskClara && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onAskClara(
-                              `¿Cómo puedo optimizar precios, orden y crecimiento en ${stream.category} según lo que vengo cobrando?`
-                            )
-                          }
-                          className="px-2.5 py-1 rounded-full border border-[#4A2E1B]/35 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[10.5px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"
-                        >
-                          Consultar a Clara
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )
       ) : buckets.length === 0 ? (

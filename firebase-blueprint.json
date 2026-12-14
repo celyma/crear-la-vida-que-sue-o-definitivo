@@ -247,6 +247,103 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AutomationRule": {
+      "title": "AutomationRule",
+      "description": "Recurring automation rule across personal finance, Pilates studio, freelance online Pilates, async Secretaria plans, own web memberships, and own web digital product sales",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "streamType": {
+          "type": "string",
+          "enum": [
+            "finanzas_personales",
+            "pilates_estudio",
+            "pilates_freelance_online",
+            "secretaria_async",
+            "membresias_web",
+            "productos_digitales_web"
+          ]
+        },
+        "platformOrClient": { "type": "string", "maxLength": 80 },
+        "kind": {
+          "type": "string",
+          "enum": ["recurring_income", "recurring_expense", "auto_allocate", "web_tracker"]
+        },
+        "category": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
+        "cadence": {
+          "type": "string",
+          "enum": ["monthly", "weekly", "biweekly", "per_sale"]
+        },
+        "dueDay": { "type": "number" },
+        "allocateGoalId": { "type": "string", "maxLength": 128 },
+        "allocateGoalName": { "type": "string", "maxLength": 100 },
+        "allocatePct": { "type": "number" },
+        "requiresInvoice": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "lastAppliedPeriod": { "type": "string", "maxLength": 7 },
+        "notes": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "streamType",
+        "platformOrClient",
+        "kind",
+        "category",
+        "amount",
+        "currency",
+        "cadence",
+        "dueDay",
+        "allocateGoalId",
+        "allocateGoalName",
+        "allocatePct",
+        "requiresInvoice",
+        "enabled",
+        "lastAppliedPeriod",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClaraMemory": {
+      "title": "ClaraMemory",
+      "description": "Distilled persistent conversational memory learned by Clara about the owner across sessions",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "factKey": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["personal", "negocio", "finanzas", "agenda", "preferencia", "otro"] },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "sourceSnippet": { "type": "string", "maxLength": 180 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "factKey", "category", "topic", "content", "sourceSnippet", "active", "createdAt", "updatedAt"]
+    },
+    "ClaraMessage": {
+      "title": "ClaraMessage",
+      "description": "Persistent conversation history entry with Clara across floating chat and monthly assistant",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "channel": { "type": "string", "enum": ["floating", "asistente"] },
+        "period": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "viaVoice": { "type": "boolean" },
+        "actionSummary": { "type": "string", "maxLength": 240 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sender", "text", "channel", "period", "viaVoice", "actionSummary", "createdAtMs", "createdAt"]
     }
   },
   "firestore": {
@@ -293,6 +390,18 @@
     "/users/{userId}/paymentReminders/{reminderId}": {
       "schema": { "$ref": "#/entities/PaymentReminder" },
       "description": "Owner recurring monthly payment reminders monitored by Clara"
+    },
+    "/users/{userId}/automationRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutomationRule" },
+      "description": "Owner automation rules across personal finance, Pilates, async Secretaria plans, and own websites"
+    },
+    "/users/{userId}/claraMemories/{memoryId}": {
+      "schema": { "$ref": "#/entities/ClaraMemory" },
+      "description": "Persistent facts, context, and preferences learned by Clara from conversations"
+    },
+    "/users/{userId}/claraMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClaraMessage" },
+      "description": "Persistent conversation history with Clara across sessions"
     }
   }
 }

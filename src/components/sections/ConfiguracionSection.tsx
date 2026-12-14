@@ -21,8 +21,10 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { computeAccumulatedInflationSince } from '../../lib/claraAdvisor.ts';
+import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
 import type {
+  AutomationRuleInput,
   PaymentReminderInput,
   ServicePlanInput,
   ServiceRatesInput,
@@ -34,14 +36,17 @@ import {
   EXPENSE_CATEGORIES,
   ILLUSTRATIONS,
   type ArgentinaBenchmarksData,
+  type AutomationRule,
   type CurrencyCode,
   type ExchangeRatesData,
+  type Goal,
   type PaymentReminder,
   type ServicePlanRate,
   type UserSecurity,
   type UserServiceRates,
   type UserSettings,
 } from '../../types.ts';
+import { AutomationCenter } from '../AutomationCenter.tsx';
 import { IllustrationImg } from '../DoodleChrome.tsx';
 import { GoogleCalendarConnectButton } from '../GoogleCalendarConnectButton.tsx';
 import { PWAInstallButton } from '../PWAInstallButton.tsx';
@@ -52,11 +57,20 @@ interface ConfiguracionSectionProps {
   serviceRates: UserServiceRates | null;
   servicePlans: ServicePlanRate[];
   paymentReminders?: PaymentReminder[];
+  goals?: Goal[];
+  automationRules?: AutomationRule[];
+  automationOverview?: AutomationOverview;
   calendarOverview?: CalendarEventsOverview;
   calendarLoading?: boolean;
   calendarError?: string | null;
   onConnectCalendar?: () => void;
   onDisconnectCalendar?: () => void;
+  onCreateAutomationRule?: (next: AutomationRuleInput) => Promise<void>;
+  onUpdateAutomationRule?: (id: string, next: AutomationRuleInput) => Promise<void>;
+  onToggleAutomationRule?: (rule: AutomationRule) => Promise<void>;
+  onDeleteAutomationRule?: (id: string) => Promise<void>;
+  onExecuteAutomationRule?: (rule: AutomationRule, overrideAmount?: number) => Promise<void>;
+  onRunPendingAutomations?: () => Promise<void>;
   ratesData: ExchangeRatesData | null;
   ratesError: string | null;
   ratesLoading: boolean;
@@ -103,11 +117,20 @@ export function ConfiguracionSection({
   serviceRates,
   servicePlans,
   paymentReminders = [],
+  goals = [],
+  automationRules = [],
+  automationOverview,
   calendarOverview,
   calendarLoading = false,
   calendarError = null,
   onConnectCalendar,
   onDisconnectCalendar,
+  onCreateAutomationRule,
+  onUpdateAutomationRule,
+  onToggleAutomationRule,
+  onDeleteAutomationRule,
+  onExecuteAutomationRule,
+  onRunPendingAutomations,
   ratesData,
   ratesError,
   ratesLoading,
@@ -184,7 +207,9 @@ export function ConfiguracionSection({
   const [bioBusy, setBioBusy] = useState(false);
   const [vercelGuideOpen, setVercelGuideOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'prefs' | 'pagos' | 'tarifas' | 'rates' | 'security'>('prefs');
+  const [mobileTab, setMobileTab] = useState<
+    'prefs' | 'auto' | 'pagos' | 'tarifas' | 'rates' | 'security'
+  >('prefs');
 
   useEffect(() => {
     setDisplayName(settings.displayName);
@@ -524,9 +549,10 @@ export function ConfiguracionSection({
       </div>
 
       {/* Mobile/Tablet Native Segmented Switcher */}
-      <div className="lg:hidden shrink-0 grid grid-cols-5 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+      <div className="lg:hidden shrink-0 grid grid-cols-6 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
         {([
           { id: 'prefs', label: 'Moneda' },
+          { id: 'auto', label: 'Automat.' },
           { id: 'pagos', label: 'Agenda' },
           { id: 'tarifas', label: 'Tarifas' },
           { id: 'rates', label: 'Cotiz.' },
@@ -536,7 +562,7 @@ export function ConfiguracionSection({
             key={tab.id}
             type="button"
             onClick={() => setMobileTab(tab.id)}
-            className={`min-h-[36px] py-1 px-1 rounded-full text-[10.5px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate ${
+            className={`min-h-[38px] py-1 px-0.5 rounded-full text-[10px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate whitespace-nowrap ${
               mobileTab === tab.id
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'
@@ -548,10 +574,12 @@ export function ConfiguracionSection({
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch overflow-y-auto overscroll-contain lg:overflow-hidden pr-0.5">
-        {/* Left Column: Preferences + Custom Service Rates & Async Plans */}
+        {/* Left Column: Preferences + Custom Service Rates & Async Plans + AutomationCenter */}
         <div
           className={`${
-            mobileTab === 'prefs' || mobileTab === 'tarifas' ? 'flex' : 'hidden lg:flex'
+            mobileTab === 'prefs' || mobileTab === 'tarifas' || mobileTab === 'auto'
+              ? 'flex'
+              : 'hidden lg:flex'
           } lg:col-span-6 flex-col gap-3 min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1`}
         >
           {/* Preferences Form */}
@@ -1156,6 +1184,38 @@ export function ConfiguracionSection({
               )}
             </div>
           </section>
+
+          {/* 6-Pillar Financial & Business Automation Center */}
+          {automationOverview &&
+            onCreateAutomationRule &&
+            onUpdateAutomationRule &&
+            onToggleAutomationRule &&
+            onDeleteAutomationRule &&
+            onExecuteAutomationRule &&
+            onRunPendingAutomations && (
+              <section
+                aria-label="Centro de automatizaciones de Clara"
+                className={`${
+                  mobileTab === 'auto' ? 'flex' : 'hidden lg:flex'
+                } doodle-card p-3 sm:p-4 flex-col shrink-0`}
+              >
+                <AutomationCenter
+                  compactHeader
+                  overview={automationOverview}
+                  rules={automationRules}
+                  goals={goals}
+                  defaultCurrency={defaultCurrency}
+                  busy={busy}
+                  onCreateRule={onCreateAutomationRule}
+                  onUpdateRule={onUpdateAutomationRule}
+                  onToggleRule={onToggleAutomationRule}
+                  onDeleteRule={onDeleteAutomationRule}
+                  onExecuteRule={onExecuteAutomationRule}
+                  onRunPendingRules={onRunPendingAutomations}
+                  onAskClara={onAskClara}
+                />
+              </section>
+            )}
         </div>
 
         {/* Right Column: Google Calendar + Payment Reminders + Exchange Rates + Private Account & Security */}
@@ -1576,12 +1636,23 @@ export function ConfiguracionSection({
           <div
             className={`${
               mobileTab === 'rates' ? 'block' : 'hidden lg:block'
-            } shrink-0 doodle-card p-3 sm:p-4 space-y-2`}
+            } shrink-0 doodle-card p-3 sm:p-4 space-y-2.5`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm sm:text-base font-bold text-[#4A2E1B]">
-                Cotizaciones e inflación Argentina
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                <h2 className="font-display text-sm sm:text-base font-bold text-[#4A2E1B]">
+                  Cotizaciones e inflación Argentina
+                </h2>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-display font-bold ${
+                    isOnline
+                      ? 'border-[#4A2E1B]/25 bg-[#E8F2DF] text-[#3C6E29]'
+                      : 'border-[#4A2E1B]/25 bg-[#FCE79C] text-[#7B583E]'
+                  }`}
+                >
+                  {isOnline ? 'Wi-Fi al día' : 'Caché sin conexión'}
+                </span>
+              </div>
               <button
                 type="button"
                 disabled={ratesLoading}
@@ -1600,50 +1671,89 @@ export function ConfiguracionSection({
             )}
 
             {ratesData ? (
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-1.5 sm:gap-2">
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">1 USD → ARS</p>
+                    <p className="text-[10px] text-[#7B583E]">Dólar Oficial</p>
                     <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       $ {ratesData.rates.ARS.toLocaleString('es-AR')}
                     </p>
+                    {ratesData.oficialCompra ? (
+                      <p className="text-[9.5px] text-[#7B583E] truncate">
+                        Compra $ {ratesData.oficialCompra.toLocaleString('es-AR')}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">1 USD → EUR</p>
-                    <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
-                      € {ratesData.rates.EUR.toLocaleString('es-AR')}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
-                    <p className="text-[10px] text-[#7B583E]">1 EUR → ARS</p>
+                    <p className="text-[10px] text-[#7B583E]">Euro</p>
                     <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       ${' '}
-                      {(ratesData.rates.ARS / ratesData.rates.EUR).toLocaleString('es-AR', {
-                        maximumFractionDigits: 2,
-                      })}
+                      {(ratesData.eurVenta || ratesData.rates.ARS / ratesData.rates.EUR).toLocaleString(
+                        'es-AR',
+                        {
+                          maximumFractionDigits: 2,
+                        }
+                      )}
+                    </p>
+                    <p className="text-[9.5px] text-[#7B583E] truncate">
+                      1 USD → € {ratesData.rates.EUR.toLocaleString('es-AR')}
                     </p>
                   </div>
+                  {ratesData.mepVenta ? (
+                    <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
+                      <p className="text-[10px] text-[#7B583E]">Dólar MEP</p>
+                      <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                        $ {ratesData.mepVenta.toLocaleString('es-AR')}
+                      </p>
+                    </div>
+                  ) : null}
+                  {ratesData.blueVenta ? (
+                    <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5">
+                      <p className="text-[10px] text-[#7B583E]">Dólar Blue</p>
+                      <p className="font-numeric font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+                        $ {ratesData.blueVenta.toLocaleString('es-AR')}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
+
+                {benchmarksData && (
+                  <div className="rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FFFDF7] px-2.5 py-2 space-y-1 text-[10.5px] sm:text-[11px] text-[#4A2E1B]">
+                    <p>
+                      Monotributo Cat. A ({benchmarksData.monotributo.vigencia}):{' '}
+                      <strong className="font-numeric">
+                        $ {benchmarksData.monotributo.scales.A.totalServicesArs.toLocaleString('es-AR')}/mes
+                      </strong>{' '}
+                      · tope anual{' '}
+                      <strong className="font-numeric">
+                        $ {benchmarksData.monotributo.scales.A.annualCapArs.toLocaleString('es-AR')}
+                      </strong>
+                    </p>
+                    <p>
+                      IPC INDEC:{' '}
+                      <strong className="font-numeric">
+                        {benchmarksData.inflation.monthlyPct.toLocaleString('es-AR')}%
+                      </strong>{' '}
+                      ({benchmarksData.inflation.monthlyPeriod}) ·{' '}
+                      <strong className="font-numeric">
+                        {benchmarksData.inflation.interannualPct.toLocaleString('es-AR')}%
+                      </strong>{' '}
+                      anual · Canasta adulto:{' '}
+                      <strong className="font-numeric">
+                        $ {benchmarksData.costOfLiving.cbtAdultArs.toLocaleString('es-AR')}
+                      </strong>
+                    </p>
+                    {benchmarksData.liveSourcesUsed?.length > 0 && (
+                      <p className="text-[10px] text-[#7B583E] truncate">
+                        Fuentes vivas: {benchmarksData.liveSourcesUsed.join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <p className="text-[10.5px] sm:text-[11px] text-[#7B583E] truncate">
                   {ratesData.source} · {new Date(ratesData.updatedAt).toLocaleString('es-AR')}
                 </p>
-                {benchmarksData && (
-                  <p className="text-[10.5px] sm:text-[11px] text-[#4A2E1B]">
-                    Monotributo Cat. A:{' '}
-                    <strong className="font-numeric">
-                      $ {benchmarksData.monotributo.scales.A.totalServicesArs.toLocaleString('es-AR')}
-                    </strong>{' '}
-                    · IPC INDEC:{' '}
-                    <strong className="font-numeric">
-                      {benchmarksData.inflation.monthlyPct.toLocaleString('es-AR')}%
-                    </strong>{' '}
-                    ({benchmarksData.inflation.monthlyPeriod}) ·{' '}
-                    <strong className="font-numeric">
-                      {benchmarksData.inflation.interannualPct.toLocaleString('es-AR')}%
-                    </strong>{' '}
-                    anual
-                  </p>
-                )}
               </div>
             ) : (
               !ratesError && (
@@ -1733,6 +1843,8 @@ export function ConfiguracionSection({
                 <input
                   type="password"
                   inputMode="numeric"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   maxLength={8}
                   value={pin1}
                   onChange={(e) => setPin1(e.target.value.replace(/\D/g, ''))}
@@ -1743,6 +1855,8 @@ export function ConfiguracionSection({
                 <input
                   type="password"
                   inputMode="numeric"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   maxLength={8}
                   value={pin2}
                   onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))}
