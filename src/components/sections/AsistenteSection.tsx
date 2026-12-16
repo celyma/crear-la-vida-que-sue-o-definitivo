@@ -5,7 +5,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Loader2,
   MessageCircle,
   Mic,
@@ -19,10 +18,7 @@ import {
 } from 'lucide-react';
 import { useVoiceAssistant } from '../../hooks/useVoiceAssistant.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
-import type {
-  AssistantChatHistoryItem,
-  AssistantGroundingSource,
-} from '../../lib/assistantSummary.ts';
+import type { AssistantChatHistoryItem } from '../../lib/assistantSummary.ts';
 import {
   formatMoney,
   getMonthLabelEs,
@@ -110,7 +106,7 @@ interface AsistenteSectionProps {
     meta?: { viaVoice?: boolean }
   ) => Promise<{
     reply: string;
-    sources?: AssistantGroundingSource[];
+    sources?: unknown[];
     appliedChanges?: string[];
   }>;
   isOnline: boolean;
@@ -295,7 +291,6 @@ export function AsistenteSection({
   // Step 4: Conversational advisor (100% offline with local finances)
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
-  const [aiSources, setAiSources] = useState<AssistantGroundingSource[]>([]);
   const [aiAppliedChanges, setAiAppliedChanges] = useState<string[]>([]);
   const [aiHistory, setAiHistory] = useState<AssistantChatHistoryItem[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -342,7 +337,6 @@ export function AsistenteSection({
   useEffect(() => {
     setRecentMessages([]);
     setAiReply(null);
-    setAiSources([]);
     setAiAppliedChanges([]);
     setAiHistory([]);
     setAiError(null);
@@ -803,7 +797,6 @@ export function AsistenteSection({
         { viaVoice }
       );
       setAiReply(result.reply);
-      setAiSources(result.sources || []);
       setAiAppliedChanges(result.appliedChanges || []);
       voice.speakIfAutoEnabled('asistente-reply', result.reply);
       if (questionText) {
@@ -846,7 +839,7 @@ export function AsistenteSection({
             <p className="text-[11px] text-[#7B583E] truncate">
               {isMonthEnd
                 ? 'Cierre de fin de mes · Te guío paso a paso en tu economía'
-                : 'Ingresos, gastos, ahorro posible y metas en 4 pasos simples'}
+                : 'Finanzas, Monotributo, negocios digitales y marketing en 4 pasos simples'}
             </p>
           </div>
         </div>
@@ -1000,66 +993,68 @@ export function AsistenteSection({
 
       {/* Conversational Chat Workspace */}
       <div className="flex-1 min-h-0 doodle-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 overflow-y-auto overscroll-contain lg:overflow-hidden">
-        {/* Chat Thread Header */}
-        <div className="shrink-0 space-y-1.5">
-          <div className="flex items-start gap-2">
-            <PhotoIllustrationImg
-              src={ILLUSTRATIONS.contadoraAvatar}
-              alt="Clara"
-              framed
-              className="w-9 h-9 sm:w-10 sm:h-10"
-            />
-            <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2 flex items-start justify-between gap-2">
-              <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
-                {assistantPromptText}
-              </p>
-              <button
-                type="button"
-                onClick={() => void voice.toggleSpeakText(`step-prompt-${step}`, assistantPromptText)}
-                title={
-                  voice.speakingId === `step-prompt-${step}`
-                    ? 'Detener voz'
-                    : 'Escuchar a Clara'
-                }
-                aria-label={
-                  voice.speakingId === `step-prompt-${step}`
-                    ? 'Detener voz'
-                    : 'Escuchar a Clara'
-                }
-                className={`shrink-0 w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
-                  voice.speakingId === `step-prompt-${step}`
-                    ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
-                    : 'border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#7B583E]'
-                }`}
-              >
-                {voice.loadingSpeechId === `step-prompt-${step}` ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : voice.speakingId === `step-prompt-${step}` ? (
-                  <Square className="w-2.5 h-2.5 fill-current" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {recentMessages.length > 0 && (
-            <div className="flex items-center justify-end gap-1.5">
-              {recentMessages.slice(-1).map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`max-w-[92%] rounded-full border px-3 py-0.5 text-[10.5px] sm:text-[11px] font-bold truncate ${
-                    msg.sender === 'user'
-                      ? 'bg-[#FCE79C] border-[#4A2E1B]/40 text-[#4A2E1B]'
-                      : 'bg-[#E8F2DF] border-[#3C6E29]/40 text-[#3C6E29]'
+        {/* Chat Thread Header (only for guided Steps 1-3; Step 4 chat stays blank until asked) */}
+        {step < 4 && (
+          <div className="shrink-0 space-y-1.5">
+            <div className="flex items-start gap-2">
+              <PhotoIllustrationImg
+                src={ILLUSTRATIONS.contadoraAvatar}
+                alt="Clara"
+                framed
+                className="w-9 h-9 sm:w-10 sm:h-10"
+              />
+              <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2 flex items-start justify-between gap-2">
+                <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
+                  {assistantPromptText}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void voice.toggleSpeakText(`step-prompt-${step}`, assistantPromptText)}
+                  title={
+                    voice.speakingId === `step-prompt-${step}`
+                      ? 'Detener voz'
+                      : 'Escuchar a Clara'
+                  }
+                  aria-label={
+                    voice.speakingId === `step-prompt-${step}`
+                      ? 'Detener voz'
+                      : 'Escuchar a Clara'
+                  }
+                  className={`shrink-0 w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                    voice.speakingId === `step-prompt-${step}`
+                      ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
+                      : 'border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#7B583E]'
                   }`}
                 >
-                  {msg.text}
-                </div>
-              ))}
+                  {voice.loadingSpeechId === `step-prompt-${step}` ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : voice.speakingId === `step-prompt-${step}` ? (
+                    <Square className="w-2.5 h-2.5 fill-current" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+
+            {recentMessages.length > 0 && (
+              <div className="flex items-center justify-end gap-1.5">
+                {recentMessages.slice(-1).map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`max-w-[92%] rounded-full border px-3 py-0.5 text-[10.5px] sm:text-[11px] font-bold truncate ${
+                      msg.sender === 'user'
+                        ? 'bg-[#FCE79C] border-[#4A2E1B]/40 text-[#4A2E1B]'
+                        : 'bg-[#E8F2DF] border-[#3C6E29]/40 text-[#3C6E29]'
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Interactive Reply Area */}
         <div className="flex-1 min-h-0 flex flex-col justify-start lg:justify-center gap-2 overflow-y-auto overscroll-contain">
@@ -1512,52 +1507,85 @@ export function AsistenteSection({
               {/* Automatic Breakdown + Offline Accountant Chat */}
               <div className="flex-1 min-h-[150px] rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 flex flex-col justify-between gap-1.5 overflow-hidden">
 
-                <div className="flex-1 min-h-0 flex items-center overflow-y-auto overscroll-contain">
-                  {aiLoading || voice.isTranscribing ? (
-                    <p className="text-xs font-semibold text-[#7B583E] italic inline-flex items-center gap-1.5">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B85B14]" />
-                      <span>
-                        {voice.isTranscribing
-                          ? 'Clara está escuchando tu audio...'
-                          : 'Clara está pensando...'}
-                      </span>
-                    </p>
-                  ) : aiError ? (
-                    <div className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs font-semibold text-[#4A2E1B]">
-                      {aiError}
-                    </div>
-                  ) : aiReply ? (
-                    <div className="w-full max-h-full overflow-y-auto rounded-2xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2 space-y-1.5">
+                <div className="flex-1 min-h-0 flex flex-col justify-end overflow-y-auto overscroll-contain space-y-2">
+                  {aiHistory.length === 0 && !aiReply && !aiLoading && !voice.isTranscribing && !aiError && (
+                    <div className="h-full min-h-[40px]" aria-hidden="true" />
+                  )}
+
+                  {aiHistory.map((item, idx) => {
+                    const isLastAssistant =
+                      item.sender === 'assistant' && idx === aiHistory.length - 1;
+                    const msgKey = `asistente-msg-${idx}`;
+                    return (
+                      <div
+                        key={msgKey}
+                        className={`flex ${
+                          item.sender === 'user' ? 'justify-end' : 'justify-start'
+                        }`}
+                      >
+                        <div
+                          className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs sm:text-[13px] leading-snug border ${
+                            item.sender === 'user'
+                              ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B] font-semibold rounded-tr-sm'
+                              : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#4A2E1B] rounded-tl-sm space-y-1.5'
+                          }`}
+                        >
+                          <p className="whitespace-pre-line">{renderBoldText(item.text)}</p>
+                          {isLastAssistant && aiAppliedChanges.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {aiAppliedChanges.map((change, cIdx) => (
+                                <span
+                                  key={`${change}-${cIdx}`}
+                                  className="inline-flex items-center rounded-full border border-[#3C6E29]/35 bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-bold text-[#3C6E29]"
+                                >
+                                  {change}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {item.sender === 'assistant' && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => void voice.toggleSpeakText(msgKey, item.text)}
+                                title={
+                                  voice.speakingId === msgKey
+                                    ? 'Detener audio'
+                                    : 'Escuchar respuesta'
+                                }
+                                aria-label={
+                                  voice.speakingId === msgKey
+                                    ? 'Detener audio'
+                                    : 'Escuchar respuesta'
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
+                                  voice.speakingId === msgKey
+                                    ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
+                                    : 'border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#FCE79C] text-[#7B583E]'
+                                }`}
+                              >
+                                {voice.loadingSpeechId === msgKey ? (
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                ) : voice.speakingId === msgKey ? (
+                                  <Square className="w-2.5 h-2.5 fill-current" />
+                                ) : (
+                                  <Volume2 className="w-3 h-3" />
+                                )}
+                                <span>{voice.speakingId === msgKey ? 'Parar' : 'Escuchar'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {aiHistory.length === 0 && aiReply && (
+                    <div className="w-full rounded-2xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2 space-y-1.5">
                       <p className="text-xs sm:text-[13px] text-[#4A2E1B] leading-snug whitespace-pre-line">
                         {renderBoldText(aiReply)}
                       </p>
-                      {aiAppliedChanges.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {aiAppliedChanges.map((change, idx) => (
-                            <span
-                              key={`${change}-${idx}`}
-                              className="inline-flex items-center rounded-full border border-[#3C6E29]/35 bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-bold text-[#3C6E29]"
-                            >
-                              {change}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {aiSources.map((src) => (
-                            <a
-                              key={src.uri}
-                              href={src.uri}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-semibold text-[#3C6E29]"
-                            >
-                              <span className="truncate max-w-[160px]">{src.title}</span>
-                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                            </a>
-                          ))}
-                        </div>
+                      <div className="flex justify-end">
                         <button
                           type="button"
                           onClick={() => void voice.toggleSpeakText('asistente-reply', aiReply)}
@@ -1588,8 +1616,23 @@ export function AsistenteSection({
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className="h-full min-h-[40px]" aria-hidden="true" />
+                  )}
+
+                  {(aiLoading || voice.isTranscribing) && (
+                    <p className="text-xs font-semibold text-[#7B583E] italic inline-flex items-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B85B14]" />
+                      <span>
+                        {voice.isTranscribing
+                          ? 'Clara está escuchando tu audio...'
+                          : 'Clara está pensando...'}
+                      </span>
+                    </p>
+                  )}
+
+                  {aiError && (
+                    <div className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FAD3CB] px-3 py-1.5 text-xs font-semibold text-[#4A2E1B]">
+                      {aiError}
+                    </div>
                   )}
                 </div>
 

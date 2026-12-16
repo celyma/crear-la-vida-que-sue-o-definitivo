@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   BellRing,
   Briefcase,
   Cake,
@@ -20,6 +22,7 @@ import {
   Trash2,
   TrendingUp,
 } from 'lucide-react';
+import { usePWAInstall } from '../../hooks/usePWAInstall.ts';
 import { computeAccumulatedInflationSince } from '../../lib/claraAdvisor.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
@@ -30,6 +33,7 @@ import type {
   ServiceRatesInput,
 } from '../../lib/firestoreService.ts';
 import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
+import type { NativeNotificationPermissionState } from '../../lib/nativeNotifications.ts';
 import { DEFAULT_PAYMENT_REMINDERS } from '../../lib/paymentReminders.ts';
 import {
   CURRENCIES,
@@ -79,6 +83,14 @@ interface ConfiguracionSectionProps {
   biometricEnrolled?: boolean;
   busy: boolean;
   isOnline: boolean;
+  cloudSyncing?: boolean;
+  lastCloudSyncAt?: string | null;
+  onSyncNow?: () => Promise<void>;
+  notificationPermission?: NativeNotificationPermissionState;
+  notificationsPreferred?: boolean;
+  onEnableNativeNotifications?: () => Promise<void>;
+  onToggleNotificationsPreferred?: (enabled: boolean) => void;
+  onTestNativeNotification?: () => Promise<void>;
   onSaveSettings: (next: {
     defaultCurrency: CurrencyCode;
     displayName: string;
@@ -139,6 +151,14 @@ export function ConfiguracionSection({
   biometricEnrolled = false,
   busy,
   isOnline,
+  cloudSyncing = false,
+  lastCloudSyncAt = null,
+  onSyncNow,
+  notificationPermission = 'default',
+  notificationsPreferred = true,
+  onEnableNativeNotifications,
+  onToggleNotificationsPreferred,
+  onTestNativeNotification,
   onSaveSettings,
   onSaveServiceRates,
   onCreateServicePlan,
@@ -157,6 +177,9 @@ export function ConfiguracionSection({
   onDownloadProjectZip,
   onAskClara,
 }: ConfiguracionSectionProps) {
+  const { isIOS, isInstalled } = usePWAInstall();
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState(settings.displayName);
   const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(settings.defaultCurrency);
   const [showConvertedTotals, setShowConvertedTotals] = useState(settings.showConvertedTotals);
@@ -1803,19 +1826,134 @@ export function ConfiguracionSection({
               </div>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#4A2E1B] truncate">
-                {isOnline ? (
-                  <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#3C6E29] shrink-0" />
-                ) : (
-                  <CloudOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#B85B14] shrink-0" />
-                )}
-                <span className="truncate">
-                  {isOnline
-                    ? 'Sincronizada en tu nube privada'
-                    : 'Modo sin conexión — sincronizará al volver internet'}
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-2 space-y-1.5 text-[11px] sm:text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#4A2E1B] min-w-0">
+                  {isOnline ? (
+                    <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#3C6E29] shrink-0" />
+                  ) : (
+                    <CloudOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#B85B14] shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {!isOnline
+                      ? 'Modo sin conexión — sincronizará al volver internet'
+                      : cloudSyncing
+                      ? 'Sincronizando datos y versión entre tus dispositivos...'
+                      : 'Sincronizada en tiempo real entre todos tus dispositivos'}
+                  </span>
                 </span>
-              </span>
+
+                {isOnline && onSyncNow && (
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={() => void onSyncNow()}
+                    className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[10.5px] sm:text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                    <span>{cloudSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}</span>
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[10.5px] text-[#7B583E]">
+                Las actualizaciones de la app y tus movimientos se aplican automáticamente en celular,
+                tablet y computadora.
+                {lastCloudSyncAt
+                  ? ` Última sincronización: ${new Date(lastCloudSyncAt).toLocaleTimeString('es-AR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })} hs.`
+                  : ''}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-2 space-y-1.5 text-[11px] sm:text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#4A2E1B]">
+                  {notificationPermission === 'granted' && notificationsPreferred ? (
+                    <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#3C6E29] shrink-0" />
+                  ) : (
+                    <BellOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#7B583E] shrink-0" />
+                  )}
+                  <span>
+                    {notificationPermission === 'unsupported'
+                      ? 'Avisos fuera de la app no disponibles en este navegador'
+                      : notificationPermission === 'denied'
+                      ? 'Avisos del dispositivo bloqueados en los ajustes del navegador'
+                      : notificationPermission === 'granted' && notificationsPreferred
+                      ? 'Notificaciones nativas activas en este dispositivo'
+                      : notificationPermission === 'granted'
+                      ? 'Notificaciones nativas pausadas en este dispositivo'
+                      : 'Activá notificaciones nativas para avisos de vencimientos fuera de la app'}
+                  </span>
+                </span>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {notificationPermission === 'default' && onEnableNativeNotifications && (
+                    <button
+                      type="button"
+                      disabled={notifBusy}
+                      onClick={async () => {
+                        setNotifBusy(true);
+                        setNotifFeedback(null);
+                        try {
+                          await onEnableNativeNotifications();
+                          setNotifFeedback('Listo: notificaciones activadas en este dispositivo.');
+                        } finally {
+                          setNotifBusy(false);
+                        }
+                      }}
+                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[10.5px] sm:text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <BellRing className="w-3 h-3" />
+                      <span>{notifBusy ? 'Activando...' : 'Activar notificaciones'}</span>
+                    </button>
+                  )}
+
+                  {notificationPermission === 'granted' && onTestNativeNotification && (
+                    <button
+                      type="button"
+                      disabled={notifBusy}
+                      onClick={async () => {
+                        setNotifBusy(true);
+                        setNotifFeedback(null);
+                        try {
+                          await onTestNativeNotification();
+                          setNotifFeedback('Enviamos un aviso de prueba al dispositivo.');
+                        } finally {
+                          setNotifBusy(false);
+                        }
+                      }}
+                      className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[10.5px] sm:text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Bell className="w-3 h-3" />
+                      <span>Probar aviso</span>
+                    </button>
+                  )}
+
+                  {notificationPermission === 'granted' && onToggleNotificationsPreferred && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleNotificationsPreferred(!notificationsPreferred)}
+                      className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FAD3CB] px-2.5 py-1 text-[10.5px] sm:text-[11px] font-display font-bold cursor-pointer"
+                    >
+                      {notificationsPreferred ? 'Pausar' : 'Reanudar'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {isIOS && !isInstalled && (
+                <p className="text-[10.5px] text-[#7B583E]">
+                  En iPhone/iPad: instalá la app desde Safari → Compartir → Agregar a inicio para
+                  recibir notificaciones fuera de la app.
+                </p>
+              )}
+
+              {notifFeedback && (
+                <p className="text-[10.5px] font-bold text-[#3C6E29]">{notifFeedback}</p>
+              )}
             </div>
 
             <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-1.5 pt-1 border-t border-[#4A2E1B]/15">

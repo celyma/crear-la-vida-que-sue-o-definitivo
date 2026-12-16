@@ -21,6 +21,7 @@ import { ContributeModal } from './components/ContributeModal.tsx';
 import { IllustrationImg, PhotoIllustrationImg } from './components/DoodleChrome.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { FloatingAssistant } from './components/FloatingAssistant.tsx';
+import { InAppAlertBanner } from './components/InAppAlertBanner.tsx';
 import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
 import { TransactionModal, type TransactionDraft } from './components/TransactionModal.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
@@ -84,6 +85,7 @@ import {
   writeCachedCalendarEvents,
   type CalendarEventItem,
 } from './lib/googleCalendar.ts';
+import { checkForAppUpdate } from './lib/appSync.ts';
 import {
   appendClaraMessage,
   contributeToGoal,
@@ -96,6 +98,7 @@ import {
   createTransaction,
   disableSecurityPin,
   ensureOwnerBootstrap,
+  flushCloudWrites,
   markAutomationRuleApplied,
   markGoalCompleted,
   pruneOldClaraMessages,
@@ -107,10 +110,13 @@ import {
   removeServicePlan,
   removeTransaction,
   saveSecurityPin,
+  seedConfirmedAutomationsOnce,
+  subscribeAlertStates,
   subscribeAutomationRules,
   subscribeBudgets,
   subscribeClaraMemories,
   subscribeClaraMessages,
+  subscribeFirestoreInSync,
   subscribeGoalContributions,
   subscribeGoals,
   subscribeInvoices,
@@ -128,12 +134,29 @@ import {
   updateServicePlan,
   updateSettings,
   updateTransaction,
+  upsertAlertState,
   upsertServiceRates,
+  removeAlertState,
   type AutomationRuleInput,
 } from './lib/firestoreService.ts';
+import {
+  buildInAppAlerts,
+  dispatchDueNativeNotifications,
+  getNativeNotificationPermission,
+  isNativeNotificationPreferred,
+  registerBackgroundAlertSync,
+  requestAndEnableNativeNotifications,
+  setNativeNotificationPreferred,
+  showNativeSystemNotification,
+  syncWorkerAlertsSnapshot,
+  type InAppAlertItem,
+  type NativeNotificationPermissionState,
+} from './lib/nativeNotifications.ts';
 import { evaluatePaymentReminders } from './lib/paymentReminders.ts';
 import {
   ILLUSTRATIONS,
+  type AlertState,
+  type AlertStateStatus,
   type ArgentinaBenchmarksData,
   type AutomationRule,
   type Budget,
@@ -286,6 +309,15 @@ function FinanceAppContent() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [mutationBusy, setMutationBusy] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const [notificationPermission, setNotificationPermission] =
+    useState<NativeNotificationPermissionState>(() => getNativeNotificationPermission());
+  const [notificationsPreferred, setNotificationsPreferred] = useState<boolean>(() =>
+    isNativeNotificationPreferred()
+  );
+  const [alertStates, setAlertStates] = useState<AlertState[]>([]);
+  const [alertClockMs, setAlertClockMs] = useState<number>(() => Date.now());
 
   // Live Exchange Rates & Argentine Benchmarks (with offline local cache fallback)
   const [ratesData, setRatesData] = useState<ExchangeRatesData | null>(() => readCachedRates());
@@ -315,8 +347,10 @@ function FinanceAppContent() {
   const [quickContribGoal, setQuickContribGoal] = useState<Goal | null>(null);
   const [celebratingGoalName, setCelebratingGoalName] = useState<string | null>(null);
   const lastRatesSyncMsRef = useRef(0);
+  const lastCrossDeviceSyncRef = useRef(0);
   const wasOnlineForRatesRef = useRef(isOnline);
   const calendarFetchedThisSessionRef = useRef(false);
+  const confirmedSeedAttemptedForUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!farewellScreen) return;
@@ -405,8 +439,17 @@ function FinanceAppContent() {
       setActiveSectionState(candidate);
     };
 
+    const onHashChange = () => {
+      const candidate = readSectionFromHash();
+      setActiveSectionState(candidate);
+    };
+
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, [txModalOpen, floatingChatOpen]);
 
   useEffect(() => {
@@ -633,6 +676,7 @@ function FinanceAppContent() {
       setServicePlans([]);
       setClaraMemories([]);
       setClaraMessages([]);
+      setAlertStates([]);
       return;
     }
     setSyncError(null);
@@ -718,12 +762,33 @@ function FinanceAppContent() {
         (list) => setClaraMessages(list),
         (msg) => setSyncError(msg)
       ),
+      subscribeAlertStates(
+        user.uid,
+        (list) => setAlertStates(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeFirestoreInSync(() => {
+        setLastCloudSyncAt(new Date().toISOString());
+      }),
     ];
 
     return () => {
       unsubs.forEach((u) => u());
     };
   }, [authReady, user, isUnlocked]);
+
+  useEffect(() => {
+    if (!authReady || !user || !isUnlocked || !isOnline) return;
+    if (confirmedSeedAttemptedForUidRef.current === user.uid) return;
+    confirmedSeedAttemptedForUidRef.current = user.uid;
+    void seedConfirmedAutomationsOnce(user.uid).catch((err) => {
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+      if (msg.includes('offline') || msg.includes('unavailable')) {
+        confirmedSeedAttemptedForUidRef.current = null;
+      }
+      console.error('Error seeding confirmed automations:', err);
+    });
+  }, [authReady, user, isUnlocked, isOnline]);
 
   const fetchRates = useCallback(
     async (forceRefresh = false) => {
@@ -978,6 +1043,202 @@ function FinanceAppContent() {
       void syncGoogleCalendar(false);
     }
   }, [isUnlocked, isOnline, calendarLoading, syncGoogleCalendar]);
+
+  const inAppAlerts = useMemo(
+    () =>
+      buildInAppAlerts({
+        remindersOverview,
+        calendarOverview,
+        automationOverview,
+        alertStates,
+        nowMs: alertClockMs,
+      }),
+    [remindersOverview, calendarOverview, automationOverview, alertStates, alertClockMs]
+  );
+
+  const visibleInAppAlerts = inAppAlerts;
+
+  const handleResolveAlert = useCallback(
+    async (
+      alertKey: string,
+      status: AlertStateStatus,
+      period: string,
+      snoozeHours = 4
+    ) => {
+      if (!user) return;
+      const now = Date.now();
+      const snoozeUntilMs =
+        status === 'snoozed' ? now + Math.max(1, snoozeHours) * 60 * 60 * 1000 : 0;
+
+      setAlertStates((prev) => {
+        const nextEntry: AlertState = {
+          id: alertKey,
+          ownerId: user.uid,
+          alertKey,
+          status,
+          snoozeUntilMs,
+          period,
+          updatedAtMs: now,
+        };
+        const rest = prev.filter((item) => item.alertKey !== alertKey && item.id !== alertKey);
+        return [nextEntry, ...rest];
+      });
+
+      await upsertAlertState(user.uid, {
+        alertKey,
+        status,
+        snoozeUntilMs,
+        period,
+      });
+    },
+    [user]
+  );
+
+  const handleRestoreAlert = useCallback(
+    async (alertKey: string) => {
+      if (!user) return;
+      setAlertStates((prev) =>
+        prev.filter((item) => item.alertKey !== alertKey && item.id !== alertKey)
+      );
+      await removeAlertState(user.uid, alertKey);
+    },
+    [user]
+  );
+
+  const syncAllDevicesNow = useCallback(
+    async (manual = false) => {
+      if (!user || !isUnlocked) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      setCloudSyncing(true);
+      try {
+        await Promise.allSettled([
+          flushCloudWrites(),
+          checkForAppUpdate(manual),
+          fetchRates(manual),
+          getInMemoryGoogleAccessToken() ? syncGoogleCalendar(false) : Promise.resolve(),
+        ]);
+        lastCrossDeviceSyncRef.current = Date.now();
+        setLastCloudSyncAt(new Date().toISOString());
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [user, isUnlocked, fetchRates, syncGoogleCalendar]
+  );
+
+  useEffect(() => {
+    if (!isUnlocked || !isOnline || typeof window === 'undefined') return;
+    const handleOnline = () => {
+      void syncAllDevicesNow(false);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      setAlertClockMs(Date.now());
+      setNotificationPermission(getNativeNotificationPermission());
+      if (Date.now() - lastCrossDeviceSyncRef.current > 45 * 1000) {
+        void syncAllDevicesNow(false);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isUnlocked, isOnline, syncAllDevicesNow]);
+
+  useEffect(() => {
+    if (!isUnlocked || typeof window === 'undefined') return;
+    const id = window.setInterval(() => {
+      setAlertClockMs(Date.now());
+    }, 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [isUnlocked]);
+
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const notificationsEnabled =
+      notificationPermission === 'granted' && notificationsPreferred;
+    void syncWorkerAlertsSnapshot({
+      remindersOverview,
+      calendarOverview,
+      notificationsEnabled,
+      alertStates,
+    });
+    if (notificationsEnabled) {
+      void registerBackgroundAlertSync();
+      void dispatchDueNativeNotifications(inAppAlerts);
+    }
+  }, [
+    isUnlocked,
+    remindersOverview,
+    calendarOverview,
+    alertStates,
+    inAppAlerts,
+    notificationPermission,
+    notificationsPreferred,
+  ]);
+
+  useEffect(() => {
+    if (!isUnlocked || typeof document === 'undefined') return;
+    const onVisibleOrOnline = () => {
+      if (document.visibilityState === 'hidden') return;
+      setAlertClockMs(Date.now());
+      const perm = getNativeNotificationPermission();
+      setNotificationPermission(perm);
+      if (perm === 'granted' && notificationsPreferred) {
+        void dispatchDueNativeNotifications(inAppAlerts);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibleOrOnline);
+    window.addEventListener('online', onVisibleOrOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibleOrOnline);
+      window.removeEventListener('online', onVisibleOrOnline);
+    };
+  }, [isUnlocked, notificationsPreferred, inAppAlerts]);
+
+  const handleEnableNativeNotifications = useCallback(async () => {
+    const res = await requestAndEnableNativeNotifications();
+    setNotificationPermission(res.permission);
+    if (res.permission === 'granted') {
+      setNotificationsPreferred(true);
+      await syncWorkerAlertsSnapshot({
+        remindersOverview,
+        calendarOverview,
+        notificationsEnabled: true,
+        alertStates,
+      });
+    }
+  }, [remindersOverview, calendarOverview, alertStates]);
+
+  const handleToggleNotificationsPreferred = useCallback(
+    (enabled: boolean) => {
+      setNativeNotificationPreferred(enabled);
+      setNotificationsPreferred(enabled);
+      void syncWorkerAlertsSnapshot({
+        remindersOverview,
+        calendarOverview,
+        notificationsEnabled: notificationPermission === 'granted' && enabled,
+      });
+    },
+    [remindersOverview, calendarOverview, notificationPermission]
+  );
+
+  const handleTestNativeNotification = useCallback(async () => {
+    if (getNativeNotificationPermission() !== 'granted') {
+      const res = await requestAndEnableNativeNotifications();
+      setNotificationPermission(res.permission);
+      if (res.permission !== 'granted') return;
+    }
+    await showNativeSystemNotification({
+      title: 'Prueba de aviso de Clara',
+      body: 'Así se van a ver tus alertas de vencimientos y recordatorios fuera de la app.',
+      tag: 'cely-test-notif',
+      url: '/#avisos',
+      renotify: true,
+    });
+  }, []);
 
   const runMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     setMutationBusy(true);
@@ -1875,6 +2136,14 @@ function FinanceAppContent() {
         </span>
       );
     }
+    if (cloudSyncing) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0">
+          <Loader2 className="w-3 h-3 animate-spin text-[#B85B14]" />
+          {!compact && <span>Sincronizando</span>}
+        </span>
+      );
+    }
     if (saveStatus === 'saving') {
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0">
@@ -1885,18 +2154,28 @@ function FinanceAppContent() {
     }
     if (saveStatus === 'saved') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#E8F2DF] px-2 py-0.5 text-[10.5px] font-bold text-[#3C6E29] whitespace-nowrap shrink-0">
+        <button
+          type="button"
+          onClick={() => void syncAllDevicesNow(true)}
+          title="Sincronizar tus dispositivos ahora"
+          className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2 py-0.5 text-[10.5px] font-bold text-[#3C6E29] whitespace-nowrap shrink-0 cursor-pointer"
+        >
           <Check className="w-3 h-3" />
           {!compact && <span>Guardado</span>}
-        </span>
+        </button>
       );
     }
     if (!compact) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/15 bg-[#FFFDF7] px-2 py-0.5 text-[10.5px] font-semibold text-[#3C6E29] whitespace-nowrap shrink-0">
+        <button
+          type="button"
+          onClick={() => void syncAllDevicesNow(true)}
+          title="Sincronizar datos y verificar actualizaciones"
+          className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/15 bg-[#FFFDF7] hover:bg-[#FCE79C]/50 px-2 py-0.5 text-[10.5px] font-semibold text-[#3C6E29] whitespace-nowrap shrink-0 cursor-pointer"
+        >
           <Cloud className="w-3 h-3" />
           <span>Al día</span>
-        </span>
+        </button>
       );
     }
     return null;
@@ -1922,6 +2201,8 @@ function FinanceAppContent() {
         isOnline={isOnline}
         saveStatus={saveStatus}
         syncError={syncError}
+        cloudSyncing={cloudSyncing}
+        onSyncNow={() => void syncAllDevicesNow(true)}
         hasClaraAlerts={hasClaraAlerts}
         onLock={handleLock}
         onSignOut={() => void handleSignOut()}
@@ -1971,12 +2252,6 @@ function FinanceAppContent() {
                   alt="Clara"
                   className="w-7 h-7"
                 />
-                {hasClaraAlerts && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#4A2E1B] bg-[#F58E3C]"
-                  />
-                )}
               </button>
             )}
 
@@ -2117,7 +2392,15 @@ function FinanceAppContent() {
                 calendarOverview={calendarOverview}
                 calendarLoading={calendarLoading}
                 automationOverview={automationOverview}
+                alertStates={alertStates}
                 settings={settings}
+                notificationPermission={notificationPermission}
+                notificationsPreferred={notificationsPreferred}
+                onEnableNativeNotifications={handleEnableNativeNotifications}
+                onToggleNotificationsPreferred={handleToggleNotificationsPreferred}
+                onTestNativeNotification={handleTestNativeNotification}
+                onResolveAlert={handleResolveAlert}
+                onRestoreAlert={handleRestoreAlert}
                 onConnectCalendar={() => void syncGoogleCalendar(true)}
                 onOpenAutomations={() => setAutomationModalOpen(true)}
                 onNavigate={(s) => navigateToSection(s)}
@@ -2383,6 +2666,14 @@ function FinanceAppContent() {
                 biometricEnrolled={biometricEnrolled}
                 busy={mutationBusy}
                 isOnline={isOnline}
+                cloudSyncing={cloudSyncing}
+                lastCloudSyncAt={lastCloudSyncAt}
+                onSyncNow={() => syncAllDevicesNow(true)}
+                notificationPermission={notificationPermission}
+                notificationsPreferred={notificationsPreferred}
+                onEnableNativeNotifications={handleEnableNativeNotifications}
+                onToggleNotificationsPreferred={handleToggleNotificationsPreferred}
+                onTestNativeNotification={handleTestNativeNotification}
                 onSaveSettings={async (next) => {
                   await runMutation(() => updateSettings(user.uid, next));
                 }}
@@ -2577,11 +2868,27 @@ function FinanceAppContent() {
           onToggleOpen={setFloatingChatOpen}
           presetPrompt={floatingChatPrompt}
           onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
-          remindersOverview={remindersOverview}
-          calendarOverview={calendarOverview}
           isOnline={isOnline}
           getAuthToken={getAuthToken}
           onSendMessage={handleFloatingChatSend}
+        />
+      )}
+
+      {isUnlocked && activeSection !== 'avisos' && visibleInAppAlerts.length > 0 && (
+        <InAppAlertBanner
+          alerts={visibleInAppAlerts}
+          notificationPermission={notificationPermission}
+          onEnableNativeNotifications={handleEnableNativeNotifications}
+          onNavigate={(s) => navigateToSection(s)}
+          onMarkDone={(alert: InAppAlertItem) =>
+            void handleResolveAlert(alert.id, 'done', alert.period)
+          }
+          onSnooze={(alert: InAppAlertItem, hours: number) =>
+            void handleResolveAlert(alert.id, 'snoozed', alert.period, hours)
+          }
+          onDismiss={(alert: InAppAlertItem) =>
+            void handleResolveAlert(alert.id, 'dismissed', alert.period)
+          }
         />
       )}
 

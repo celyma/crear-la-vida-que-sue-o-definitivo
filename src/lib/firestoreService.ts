@@ -5,17 +5,23 @@ import {
   doc,
   getDoc,
   getDocFromCache,
+  getDocFromServer,
+  getDocs,
   limit,
   onSnapshot,
+  onSnapshotsInSync,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  waitForPendingWrites,
   where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type {
+  AlertState,
+  AlertStateStatus,
   AutomationCadence,
   AutomationRule,
   AutomationRuleKind,
@@ -1474,4 +1480,421 @@ export async function pruneOldClaraMessages(
     // Non-critical background cleanup
   }
 }
+
+export async function seedConfirmedAutomationsOnce(uid: string): Promise<boolean> {
+  if (!uid) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+
+  const sentinelId = 'mem_pilates_online_modalidad';
+  const sentinelPath = `users/${uid}/claraMemories/${sentinelId}`;
+  const sentinelRef = doc(db, 'users', uid, 'claraMemories', sentinelId);
+
+  try {
+    const sentinelSnap = await getDocFromServer(sentinelRef);
+    if (sentinelSnap.exists()) {
+      return false;
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return false;
+    handleFirestoreError(err, OperationType.GET, sentinelPath);
+  }
+
+  let existingRules: Partial<AutomationRule>[] = [];
+  const existingRuleIds = new Set<string>();
+  const rulesPath = `users/${uid}/automationRules`;
+  try {
+    const rulesSnap = await getDocs(
+      query(collection(db, 'users', uid, 'automationRules'), where('ownerId', '==', uid), limit(50))
+    );
+    existingRules = rulesSnap.docs.map((d) => {
+      existingRuleIds.add(d.id);
+      return d.data() as Partial<AutomationRule>;
+    });
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return false;
+    handleFirestoreError(err, OperationType.LIST, rulesPath);
+  }
+
+  let defaultCurrency: CurrencyCode = 'ARS';
+  try {
+    const settingsSnap = await getDocFromServer(doc(db, 'users', uid, 'private', 'settings'));
+    const cur = settingsSnap.exists() ? (settingsSnap.data()?.defaultCurrency as CurrencyCode) : null;
+    if (cur === 'ARS' || cur === 'USD' || cur === 'EUR') {
+      defaultCurrency = cur;
+    }
+  } catch {
+    // Keep ARS default if settings read fails transiently
+  }
+
+  let serviceRates: Partial<UserServiceRates> | null = null;
+  try {
+    const ratesSnap = await getDocFromServer(doc(db, 'users', uid, 'private', 'serviceRates'));
+    if (ratesSnap.exists()) {
+      serviceRates = ratesSnap.data() as Partial<UserServiceRates>;
+    }
+  } catch {
+    // Non-critical fallback to 0
+  }
+
+  let firstPlan: Partial<ServicePlanRate> | null = null;
+  try {
+    const plansSnap = await getDocs(
+      query(collection(db, 'users', uid, 'servicePlans'), where('ownerId', '==', uid), limit(10))
+    );
+    if (!plansSnap.empty) {
+      firstPlan = plansSnap.docs[0].data() as Partial<ServicePlanRate>;
+    }
+  } catch {
+    // Non-critical fallback
+  }
+
+  let firstActiveGoal: { id: string; name: string } | null = null;
+  try {
+    const goalsSnap = await getDocs(
+      query(collection(db, 'users', uid, 'goals'), where('ownerId', '==', uid), limit(20))
+    );
+    const activeDoc = goalsSnap.docs.find((d) => d.data()?.status !== 'completed');
+    if (activeDoc) {
+      firstActiveGoal = {
+        id: activeDoc.id,
+        name: clampStr(String(activeDoc.data()?.name || ''), 100),
+      };
+    }
+  } catch {
+    // Non-critical fallback
+  }
+
+  const pilPresAmt =
+    typeof serviceRates?.pilatesPresencialAmount === 'number' &&
+    serviceRates.pilatesPresencialAmount > 0
+      ? roundMoney(serviceRates.pilatesPresencialAmount)
+      : 0;
+  const pilPresCur: CurrencyCode =
+    serviceRates?.pilatesPresencialCurrency === 'USD' ||
+    serviceRates?.pilatesPresencialCurrency === 'EUR'
+      ? serviceRates.pilatesPresencialCurrency
+      : defaultCurrency;
+
+  const pilOnlAmt =
+    typeof serviceRates?.pilatesOnlineAmount === 'number' && serviceRates.pilatesOnlineAmount > 0
+      ? roundMoney(serviceRates.pilatesOnlineAmount)
+      : 0;
+  const pilOnlCur: CurrencyCode =
+    serviceRates?.pilatesOnlineCurrency === 'USD' ||
+    serviceRates?.pilatesOnlineCurrency === 'EUR'
+      ? serviceRates.pilatesOnlineCurrency
+      : defaultCurrency;
+
+  const secAmt =
+    typeof firstPlan?.amount === 'number' && firstPlan.amount > 0
+      ? roundMoney(firstPlan.amount)
+      : 0;
+  const secCur: CurrencyCode =
+    firstPlan?.currency === 'USD' || firstPlan?.currency === 'EUR'
+      ? firstPlan.currency
+      : defaultCurrency;
+  const secPlanName = firstPlan?.name ? clampStr(String(firstPlan.name), 80) : '';
+
+  const seedSpecs: ({ id: string } & AutomationRuleInput)[] = [
+    {
+      id: 'aut_base_pilates_estudio',
+      name: 'Clases Pilates presencial — Estudio',
+      streamType: 'pilates_estudio',
+      platformOrClient: 'Estudio Pilates',
+      kind: 'recurring_income',
+      category: 'Profesora de Pilates',
+      amount: pilPresAmt,
+      currency: pilPresCur,
+      cadence: 'monthly',
+      dueDay: 5,
+      allocateGoalId: firstActiveGoal?.id || '',
+      allocateGoalName: firstActiveGoal?.name || '',
+      allocatePct: firstActiveGoal ? 10 : 0,
+      requiresInvoice: true,
+      enabled: true,
+      notes: 'Clases presenciales en estudio',
+    },
+    {
+      id: 'aut_base_pilates_online',
+      name: 'Pilates freelance online',
+      streamType: 'pilates_freelance_online',
+      platformOrClient: 'Alumnas online',
+      kind: 'recurring_income',
+      category: 'Profesora de Pilates',
+      amount: pilOnlAmt,
+      currency: pilOnlCur,
+      cadence: 'monthly',
+      dueDay: 10,
+      allocateGoalId: firstActiveGoal?.id || '',
+      allocateGoalName: firstActiveGoal?.name || '',
+      allocatePct: firstActiveGoal ? 15 : 0,
+      requiresInvoice: true,
+      enabled: true,
+      notes: 'Clases virtuales freelance (no son por Zoom)',
+    },
+    {
+      id: 'aut_base_secretaria_async',
+      name: secPlanName ? clampStr(`Plan ${secPlanName}`, 80) : 'Abono Secretaria virtual asincrónica',
+      streamType: 'secretaria_async',
+      platformOrClient: secPlanName || 'Plan mensual asincrónico',
+      kind: 'recurring_income',
+      category: 'Secretaria virtual',
+      amount: secAmt,
+      currency: secCur,
+      cadence: 'monthly',
+      dueDay: 5,
+      allocateGoalId: firstActiveGoal?.id || '',
+      allocateGoalName: firstActiveGoal?.name || '',
+      allocatePct: firstActiveGoal ? 15 : 0,
+      requiresInvoice: true,
+      enabled: true,
+      notes: 'Plan asincrónico mensual de Secretaria virtual',
+    },
+    {
+      id: 'aut_base_membresias_web',
+      name: 'Membresías Web Principal',
+      streamType: 'membresias_web',
+      platformOrClient: 'Mi Web 1',
+      kind: 'recurring_income',
+      category: 'Membresías web',
+      amount: 0,
+      currency: defaultCurrency,
+      cadence: 'monthly',
+      dueDay: 28,
+      allocateGoalId: firstActiveGoal?.id || '',
+      allocateGoalName: firstActiveGoal?.name || '',
+      allocatePct: firstActiveGoal ? 20 : 0,
+      requiresInvoice: true,
+      enabled: true,
+      notes: 'Suscripciones recurrentes por sitio web propio',
+    },
+    {
+      id: 'aut_base_digitales_web',
+      name: 'Ventas digitales — Tienda Web',
+      streamType: 'productos_digitales_web',
+      platformOrClient: 'Tienda Web 1',
+      kind: 'web_tracker',
+      category: 'Productos digitales',
+      amount: 0,
+      currency: defaultCurrency,
+      cadence: 'monthly',
+      dueDay: 28,
+      allocateGoalId: firstActiveGoal?.id || '',
+      allocateGoalName: firstActiveGoal?.name || '',
+      allocatePct: firstActiveGoal ? 20 : 0,
+      requiresInvoice: true,
+      enabled: true,
+      notes: 'Cierre variable de productos digitales por web',
+    },
+    {
+      id: 'aut_base_gastos_fijos',
+      name: 'Gastos fijos mensuales',
+      streamType: 'finanzas_personales',
+      platformOrClient: 'Finanzas personales',
+      kind: 'recurring_expense',
+      category: 'Hogar y servicios',
+      amount: 0,
+      currency: defaultCurrency,
+      cadence: 'monthly',
+      dueDay: 10,
+      allocateGoalId: '',
+      allocateGoalName: '',
+      allocatePct: 0,
+      requiresInvoice: false,
+      enabled: true,
+      notes: 'Servicios, Monotributo o gastos fijos recurrentes',
+    },
+    {
+      id: 'aut_base_ahorro_auto',
+      name: 'Ahorro automático a meta',
+      streamType: 'finanzas_personales',
+      platformOrClient: 'Meta de ahorro',
+      kind: 'auto_allocate',
+      category: 'Otros gastos',
+      amount: 0,
+      currency: defaultCurrency,
+      cadence: 'monthly',
+      dueDay: 10,
+      allocateGoalId: firstActiveGoal?.id || '',
+      allocateGoalName: firstActiveGoal?.name || '',
+      allocatePct: 100,
+      requiresInvoice: false,
+      enabled: true,
+      notes: 'Separación mensual automática hacia tus metas',
+    },
+  ];
+
+  const batch = writeBatch(db);
+  for (const spec of seedSpecs) {
+    const alreadyExists =
+      existingRuleIds.has(spec.id) ||
+      existingRules.some((r) => r.streamType === spec.streamType && r.kind === spec.kind);
+    if (alreadyExists) continue;
+
+    batch.set(doc(db, 'users', uid, 'automationRules', spec.id), {
+      ownerId: uid,
+      name: clampStr(spec.name, 80),
+      streamType: spec.streamType,
+      platformOrClient: clampStr(spec.platformOrClient, 80),
+      kind: spec.kind,
+      category: clampStr(spec.category, 50),
+      amount: Math.max(0, roundMoney(spec.amount)),
+      currency: spec.currency,
+      cadence: spec.cadence,
+      dueDay: Math.min(31, Math.max(1, Math.round(spec.dueDay))),
+      allocateGoalId: clampStr(spec.allocateGoalId, 128),
+      allocateGoalName: clampStr(spec.allocateGoalName, 100),
+      allocatePct: Math.min(100, Math.max(0, Math.round(spec.allocatePct))),
+      requiresInvoice: Boolean(spec.requiresInvoice),
+      enabled: true,
+      lastAppliedPeriod: '',
+      notes: clampStr(spec.notes, 200),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.set(sentinelRef, {
+    ownerId: uid,
+    factKey: 'pilates_online_modalidad',
+    category: 'negocio',
+    topic: 'Clases de Pilates online',
+    content: 'Las clases freelance de Pilates online NO se dan por Zoom.',
+    sourceSnippet: 'Confirmación de automatizaciones: Pilates online no es por Zoom',
+    active: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return true;
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return false;
+    handleFirestoreError(err, OperationType.WRITE, sentinelPath);
+  }
+}
+
+export function subscribeFirestoreInSync(onInSync: () => void): Unsubscribe {
+  return onSnapshotsInSync(db, () => {
+    onInSync();
+  });
+}
+
+export async function flushCloudWrites(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  try {
+    await Promise.race([
+      waitForPendingWrites(db),
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 4500);
+      }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeAlertKey(rawKey: string): string {
+  return (rawKey || 'alert')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120) || 'alert';
+}
+
+export function subscribeAlertStates(
+  uid: string,
+  onData: (list: AlertState[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/alertStates`;
+  const q = query(
+    collection(db, 'users', uid, 'alertStates'),
+    where('ownerId', '==', uid),
+    limit(120)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<AlertState, 'id'>) }))
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      onData(items);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (e) {
+        onErrorMsg(e instanceof Error ? e.message : 'Error sincronizando estado de avisos.');
+      }
+    }
+  );
+}
+
+export async function upsertAlertState(
+  uid: string,
+  input: {
+    alertKey: string;
+    status: AlertStateStatus;
+    snoozeUntilMs: number;
+    period: string;
+  }
+): Promise<void> {
+  const alertKey = sanitizeAlertKey(input.alertKey);
+  const path = `users/${uid}/alertStates/${alertKey}`;
+  const ref = doc(db, 'users', uid, 'alertStates', alertKey);
+  const status: AlertStateStatus =
+    input.status === 'done' || input.status === 'dismissed' || input.status === 'snoozed'
+      ? input.status
+      : 'dismissed';
+  const snoozeUntilMs =
+    status === 'snoozed' && Number.isFinite(input.snoozeUntilMs) && input.snoozeUntilMs > 0
+      ? Math.round(input.snoozeUntilMs)
+      : 0;
+  const period = /^\d{4}-\d{2}$/.test(input.period)
+    ? input.period
+    : new Date().toISOString().slice(0, 7);
+  const updatedAtMs = Date.now();
+
+  try {
+    const snap = await safeGetDoc(ref).catch(() => null);
+    if (!snap || !snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        alertKey,
+        status,
+        snoozeUntilMs,
+        period,
+        updatedAtMs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        status,
+        snoozeUntilMs,
+        period,
+        updatedAtMs,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeAlertState(uid: string, rawAlertKey: string): Promise<void> {
+  const alertKey = sanitizeAlertKey(rawAlertKey);
+  const path = `users/${uid}/alertStates/${alertKey}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'alertStates', alertKey));
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return;
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 

@@ -449,18 +449,32 @@ export function CrecimientoSection({
                     </p>
                   </div>
                   {onAskClara && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAskClara(
-                          'Analizá la mezcla de mis ingresos entre Pilates, Secretaria virtual y mis negocios digitales, y armame un plan simple para hacer crecer los ingresos digitales sin agotarme.'
-                        )
-                      }
-                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-[#B85B14]" />
-                      <span>Estrategia</span>
-                    </button>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAskClara(
+                            'Analizá la mezcla de mis ingresos entre Pilates, Secretaria virtual y mis negocios digitales, y armame un plan simple para hacer crecer los ingresos digitales sin agotarme.'
+                          )
+                        }
+                        className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 text-[#B85B14]" />
+                        <span>Estrategia</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAskClara(
+                            'Como experta en marketing digital y negocios digitales, armame un plan práctico de contenidos, embudo y oferta para vender más mis membresías, productos digitales y servicios sin quemarme.'
+                          )
+                        }
+                        className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1.5 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#3C6E29]" />
+                        <span>Marketing</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -615,7 +629,9 @@ export function CrecimientoSection({
                             type="button"
                             onClick={() =>
                               onAskClara(
-                                `¿Cómo puedo optimizar precios, orden y crecimiento en ${stream.category} según lo que vengo cobrando?`
+                                stream.isDigital
+                                  ? `¿Cómo puedo hacer crecer ${stream.category} con marketing digital, mejor oferta, embudo y precios según lo que vengo cobrando?`
+                                  : `¿Cómo puedo optimizar precios, orden y crecimiento en ${stream.category} según lo que vengo cobrando?`
                               )
                             }
                             className="px-2.5 py-1 rounded-full border border-[#4A2E1B]/35 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[10.5px] font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap"

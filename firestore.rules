@@ -421,6 +421,37 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAlertState(data, userId, alertKey) {
+      return data.keys().hasAll([
+          'ownerId',
+          'alertKey',
+          'status',
+          'snoozeUntilMs',
+          'period',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'alertKey',
+          'status',
+          'snoozeUntilMs',
+          'period',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.alertKey is string && isValidId(data.alertKey) && data.alertKey == alertKey
+        && data.status is string && data.status in ['done', 'dismissed', 'snoozed']
+        && data.snoozeUntilMs is number && data.snoozeUntilMs >= 0
+        && isValidPeriodStr(data.period)
+        && data.updatedAtMs is number && data.updatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isAuthorizedOwner(userId);
       allow list: if false;
@@ -797,6 +828,39 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(userId)
           && isValidId(messageId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /alertStates/{alertKey} {
+        allow get: if isValidId(userId) && isValidId(alertKey) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(alertKey)
+          && isAuthorizedOwner(userId)
+          && isValidAlertState(incoming(), userId, alertKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(alertKey)
+          && isAuthorizedOwner(userId)
+          && isValidAlertState(incoming(), userId, alertKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().alertKey == existing().alertKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'snoozeUntilMs',
+            'period',
+            'updatedAtMs',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(alertKey)
           && isAuthorizedOwner(userId)
           && existing().ownerId == request.auth.uid
           && ownerExists(userId);

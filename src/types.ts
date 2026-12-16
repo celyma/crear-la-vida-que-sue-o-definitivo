@@ -166,6 +166,20 @@ export interface PaymentReminder {
   updatedAt?: unknown;
 }
 
+export type AlertStateStatus = 'done' | 'dismissed' | 'snoozed';
+
+export interface AlertState {
+  id: string;
+  ownerId: string;
+  alertKey: string;
+  status: AlertStateStatus;
+  snoozeUntilMs: number;
+  period: string; // YYYY-MM
+  updatedAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type AutomationStreamType =
   | 'finanzas_personales'
   | 'pilates_estudio'
@@ -238,7 +252,7 @@ export const AUTOMATION_STREAM_OPTIONS: {
     shortLabel: 'Pilates online',
     defaultCategory: 'Profesora de Pilates',
     defaultKind: 'recurring_income',
-    platformPlaceholder: 'Ej: Alumnas Zoom, Pack mensual 1:1',
+    platformPlaceholder: 'Ej: Alumnas online, Pack mensual 1:1',
     helperText: 'Clases virtuales freelance en pesos, dólares o euros con cierre automático.',
   },
   {

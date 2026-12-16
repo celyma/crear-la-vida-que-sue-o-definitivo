@@ -6,7 +6,42 @@ import {defineConfig} from 'vite';
 
 import { VitePWA } from 'vite-plugin-pwa';
 
+const APP_MANIFEST = {
+  id: '/',
+  name: 'Creando la vida que sueño',
+  short_name: 'VidaSueño',
+  description:
+    'Finanzas personales privadas, ahorro y metas sincronizadas con la nube.',
+  theme_color: '#FBF5E6',
+  background_color: '#FBF5E6',
+  display: 'standalone' as const,
+  start_url: '/',
+  scope: '/',
+  icons: [
+    {
+      src: '/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
+};
+
 export default defineConfig(() => {
+  const enablePwaDevSw = process.env.DISABLE_HMR !== 'true';
+
   return {
     plugins: [
       react(),
@@ -23,43 +58,16 @@ export default defineConfig(() => {
           'assets/aistudio/*.jpg',
           'assets/aistudio/*.png',
         ],
-        manifest: {
-          id: '/',
-          name: 'Creando la vida que sueño',
-          short_name: 'VidaSueño',
-          description:
-            'Finanzas personales privadas, ahorro y metas sincronizadas con la nube.',
-          theme_color: '#FBF5E6',
-          background_color: '#FBF5E6',
-          display: 'standalone',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: APP_MANIFEST,
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          importScripts: ['/sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff,woff2}'],
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/__/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/sw\.js$/, /^\/sw-notifications\.js$/, /^\/manifest\.webmanifest$/],
           runtimeCaching: [
             {
               urlPattern: /\/api\/.*/i,
@@ -110,10 +118,53 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: enablePwaDevSw,
+          type: 'classic',
         },
       }),
+      // When HMR is disabled in dev, serve manifest.webmanifest directly and replace any legacy /dev-sw.js
+      // registration without injecting VitePWA's HMR-dependent entry point.
+      {
+        name: 'dev-pwa-cleanup-and-manifest',
+        apply: 'serve',
+        configureServer(server) {
+          if (enablePwaDevSw) return;
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url || '').split('?')[0];
+            if (urlPath === '/manifest.webmanifest') {
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(JSON.stringify(APP_MANIFEST));
+              return;
+            }
+            if (urlPath === '/dev-sw.js') {
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(
+                [
+                  'self.addEventListener("install", () => self.skipWaiting());',
+                  'self.addEventListener("activate", (event) => {',
+                  '  event.waitUntil((async () => {',
+                  '    try {',
+                  '      const keys = await caches.keys();',
+                  '      await Promise.all(keys.filter((k) => k.includes("workbox") || k.includes("precache")).map((k) => caches.delete(k)));',
+                  '    } catch {}',
+                  '    try { await self.registration.unregister(); } catch {}',
+                  '  })());',
+                  '});',
+                ].join('\n')
+              );
+              return;
+            }
+            next();
+          });
+        },
+        transformIndexHtml(html) {
+          if (enablePwaDevSw) return html;
+          if (html.includes('rel="manifest"')) return html;
+          return html.replace('</head>', '    <link rel="manifest" href="/manifest.webmanifest" />\n  </head>');
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -137,6 +188,18 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+      dedupe: ['react', 'react-dom'],
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'motion/react',
+      ],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

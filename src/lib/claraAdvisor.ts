@@ -1244,6 +1244,7 @@ type IntentTopic =
   | 'payment_reminders'
   | 'educational_concept'
   | 'life_coach'
+  | 'digital_marketing'
   | 'digital_memberships'
   | 'time_organization'
   | 'business_coach'
@@ -1352,7 +1353,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
       norm
     );
   const mentionsComplexConcept =
-    /\b(interes\s+compuesto|fci|fondo\s+comun|caucion|dolar\s+mep|mep|blue|brecha|inflacion\s+acumulada|interanual|poder\s+adquisitivo|flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|bruto\s+y\s+neto|ingresos\s+brutos|iibb|recategorizacion|monotributo|mrr|churn|tasa\s+de\s+bajas|evergreen|valor\s+hora\s+real|time\s*block\w*|batching|80\/?20|colchon\s+de\s+emergencia)\b/.test(
+    /\b(interes\s+compuesto|fci|fondo\s+comun|caucion|dolar\s+mep|mep|blue|brecha|inflacion\s+acumulada|interanual|poder\s+adquisitivo|flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|bruto\s+y\s+neto|ingresos\s+brutos|iibb|recategorizacion|monotributo|mrr|churn|tasa\s+de\s+bajas|evergreen|valor\s+hora\s+real|time\s*block\w*|batching|80\/?20|colchon\s+de\s+emergencia|embudo|funnel|lead\s+magnet|cac|ltv|roas|tasa\s+de\s+conversion|ticket\s+promedio|escalera\s+de\s+valor|copywriting|cta)\b/.test(
       norm
     );
 
@@ -1397,6 +1398,14 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     !/\b(pago|pagos|factura|facturas|monotributo)\b/.test(norm)
   ) {
     return 'time_organization';
+  }
+
+  if (
+    /\b(marketing(?:\s+digital)?|embudo\w*|funnel|lead\s+magnet|recurso\s+gratuito|newsletter|email\s+marketing|lista\s+de\s+correos?|instagram|reels?|carrusel\w*|redes\s+sociales|marca\s+personal|posicionamiento|propuesta\s+de\s+valor|oferta\s+irresistible|copywriting|llamado\s+a\s+la\s+accion|cta|meta\s*ads|google\s*ads|pauta|publicidad|roas|cac|ltv|tasa\s+de\s+conversion|trafico|seo|landing|pagina\s+de\s+venta|como\s+vender|vender\s+mas|atraer\s+clientes|mas\s+clientes|hacer\s+crecer\s+(?:mi|mis)\s+negocio\w*|crecer\s+(?:en\s+lo\s+)?digital|crecimiento\s+(?:de\s+)?(?:mis|mi)\s+(?:negocio|economia)|estrategia\s+digital|escalera\s+de\s+valor|ticket\s+promedio)\b/.test(
+      norm
+    )
+  ) {
+    return 'digital_marketing';
   }
 
   if (
@@ -2385,6 +2394,7 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     'payment_reminders',
     'educational_concept',
     'life_coach',
+    'digital_marketing',
     'digital_memberships',
     'time_organization',
     'business_coach',
@@ -2571,13 +2581,13 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
                 .join(' y ')}** sin factura asociada todavía.`
             : '';
         return {
-          reply: `En **${s.currentStats.label}** todavía **no hay ninguna factura cargada** en Facturación.${unbilledText} En los últimos 12 meses acumulás **${formatMoney(
+          reply: `En **${s.currentStats.label}** todavía no hay facturas cargadas.${unbilledText} En los últimos 12 meses acumulás **${formatMoney(
             s.last12BilledArs,
             'ARS'
-          )}** (${capUsedPct}% del tope de Categoría A, te quedan **${formatMoney(
+          )}** (${capUsedPct}% del tope de Categoría A; quedan **${formatMoney(
             capRemainingArs,
             'ARS'
-          )}** de margen). Si ya emitiste una, me la podés dictar acá (por ejemplo: *"anotame una factura C de 90.000 pesos de Pilates para Estudio Sol"*) y te la guardo ordenada en su carpeta.`,
+          )}** de margen).`,
         };
       }
 
@@ -2602,37 +2612,28 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
       const unbilledNotice =
         evalRem.unbilledIncomeStreams.length > 0
-          ? ` Ojo: todavía tenés ingresos cargados en **${evalRem.unbilledIncomeStreams
+          ? ` Falta facturar ingresos en **${evalRem.unbilledIncomeStreams
               .map((u) => u.category)
-              .join(' y ')}** sin factura registrada.`
+              .join(' y ')}**.`
           : '';
 
       return {
-        reply: `Así tenés organizadas tus **${monthInvs.length} facturas de ${s.currentStats.label}** (total **${formatMoney(
+        reply: `Tenés **${monthInvs.length} facturas en ${s.currentStats.label}** por **${formatMoney(
           s.monthBilledArs,
           'ARS'
-        )}**): ${detailLines}.${unbilledNotice} En los últimos 12 meses llevás **${formatMoney(
+        )}**: ${detailLines}.${unbilledNotice} En 12 meses llevás **${formatMoney(
           s.last12BilledArs,
           'ARS'
-        )}** (${capUsedPct}% del tope de Categoría A, te quedan **${formatMoney(
-          capRemainingArs,
-          'ARS'
-        )}** de margen).`,
+        )}** (${capUsedPct}% de Cat. A).`,
       };
     }
 
     const lines = evalRem.items.map((item) => `• ${item.shortAlertText}`);
-    const unbilledExtra =
-      evalRem.unbilledIncomeStreams.length > 0
-        ? `\n\nAdemás, este mes cargaste ingresos en **${evalRem.unbilledIncomeStreams
-            .map((u) => u.category)
-            .join(' y ')}** que todavía no tienen factura en Facturación.`
-        : '';
 
     return {
-      reply: `Así venís con tus pagos fijos y vencimientos de **${evalRem.currentPeriodLabel}** (hoy es día ${evalRem.todayDay}):\n${lines.join(
+      reply: `Pagos y vencimientos de **${evalRem.currentPeriodLabel}** (día ${evalRem.todayDay}):\n${lines.join(
         '\n'
-      )}${unbilledExtra}\n\nSi querés cambiar los días de vencimiento o sumar otro pago, podés decírmelo acá (ej. *"recordame pagar la luz el día 25"*) o editarlo en **Configuración**.`,
+      )}`,
     };
   }
 
@@ -3756,6 +3757,11 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         reply: `El **colchón de emergencia** es plata apartada que no se toca para gastos comunes ni caprichos: sirve para dormir tranquila si un mes bajan las clases, se rompe la compu o aparece un imprevisto. La meta simple es juntar de a poco el equivalente a 2 o 3 meses de tus gastos básicos en un lugar seguro y fácil de retirar.`,
       };
     }
+    if (/\b(embudo|funnel|lead\s+magnet|cac|ltv|roas|tasa\s+de\s+conversion|ticket\s+promedio|escalera\s+de\s+valor|copywriting|cta)\b/.test(normQ)) {
+      return {
+        reply: `En criollo, el marketing digital usa nombres raros para cosas simples: un **embudo (funnel)** es el camino ordenado desde que alguien te descubre en un video o recomendación hasta que te compra; el **lead magnet** es un regalo útil (una mini guía o clase gratis) a cambio de su mail o WhatsApp para no depender del algoritmo; **CAC** es cuánto te cuesta conseguir una clienta nueva y **LTV** cuánta plata te deja en total mientras sigue con vos; y **ROAS** es cuántos pesos vuelven por cada peso que ponés en publicidad.`,
+      };
+    }
     return {
       reply: `Si algo suena enredado, lo desarmamos juntas en criollo y con ejemplos de tu día a día. Decime exactamente qué palabra o tema querés que te explique en simple.`,
     };
@@ -3801,6 +3807,78 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         [
           `Te leo con calma: no todo en la vida se mide en productividad o planillas. Contame qué te está pesando o qué tenés ganas de ordenar hoy y lo charlamos.`,
           `Qué bueno que te frenes a registrarte cómo estás. ¿Sentís que es cansancio físico, cabeza saturada o ganas de cambiar algo de tu rutina?`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 12b) MARKETING DIGITAL Y CRECIMIENTO DE NEGOCIOS DIGITALES
+  if (topic === 'digital_marketing') {
+    const digitalCats = new Set(['Membresías web', 'Productos digitales', 'Secretaria virtual']);
+    const digitalMonthArs = s.currentStats.topIncomeCategories
+      .filter((c) => digitalCats.has(c.category))
+      .reduce((sum, c) => sum + c.amountArs, 0);
+    const digitalPct =
+      s.currentStats.incomeArs > 0
+        ? Math.round((digitalMonthArs / s.currentStats.incomeArs) * 100)
+        : 0;
+
+    if (/\b(instagram|reels?|carrusel\w*|redes\s+sociales|contenido|atraer\s+clientes|mas\s+clientes)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Subí 3 piezas por semana con foco: 1 video corto resolviendo un problema puntual, 1 carrusel práctico y 1 invitación directa a tu membresía, clase online o guía digital con un llamado a la acción claro en la bio.`,
+            `Definí en la primera línea de tu bio a quién ayudás y qué logra hoy con vos, y cerrá cada publicación invitando a descargar un recurso gratis o escribirte directo para comprar.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(embudo\w*|funnel|lead\s+magnet|recurso\s+gratuito|newsletter|email\s+marketing|lista\s+de\s+correos?|landing)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Armá un embudo de 3 pasos: contenido que atrae -> un regalo útil (mini clase o checklist) a cambio del mail -> 3 mails cortos que llevan a tu oferta de entrada o membresía.`,
+            `Captar mails propios con un recurso gratuito te permite vender tus productos digitales y membresías todas las semanas sin depender del algoritmo.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(meta\s*ads|google\s*ads|pauta|publicidad|roas|cac|ltv|trafico)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Invertí en pauta (Meta o Google Ads) solo sobre una oferta que ya vendió orgánicamente, empezando con un presupuesto chico y midiendo que vuelva más plata de la que gastás (ROAS positivo).`,
+            `Compará cuánto te cuesta conseguir una clienta nueva (CAC) contra cuánto te deja en varios meses (LTV): en membresías podés reinvertir parte del primer mes sin tocar tu ganancia fija.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(copywriting|propuesta\s+de\s+valor|oferta\s+irresistible|posicionamiento|marca\s+personal|escalera\s+de\s+valor|ticket\s+promedio|vender\s+mas)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Ordená tu **escalera de valor**: un producto digital accesible para empezar, una membresía mensual constante y tus servicios 1:1 como opción premium con cupos limitados.`,
+            `Vendé primero el resultado concreto que obtiene la clienta (menos dolor, más orden o más calma) antes de detallar horas o formato.`,
+          ],
+          input.history
+        ),
+      };
+    }
+
+    const mixLine =
+      s.currentStats.incomeArs > 0
+        ? `Hoy tus ingresos digitales/remotos representan el **${digitalPct}%** de ${s.currentStats.label} (${formatMoney(digitalMonthArs, 'ARS')}). `
+        : '';
+
+    return {
+      reply: pickNatural(
+        [
+          `${mixLine}Para escalar sin agotarte: elegí una oferta digital estrella este mes, captá mails con un recurso gratis de entrada y automatizá el cobro recurrente.`,
+          `${mixLine}Subí de a poco tu tarifa 1:1 y empujá ventas repetibles en tus webs (membresías y productos digitales) con un llamado a la acción claro cada semana.`,
         ],
         input.history
       ),

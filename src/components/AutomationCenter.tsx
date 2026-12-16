@@ -81,7 +81,7 @@ const STREAM_DEFAULT_META: Record<
     kind: 'recurring_income',
     category: 'Profesora de Pilates',
     requiresInvoice: true,
-    sitePlaceholder: 'Ej: Alumnas particulares Zoom',
+    sitePlaceholder: 'Ej: Alumnas particulares online',
   },
   secretaria_async: {
     kind: 'recurring_income',

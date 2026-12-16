@@ -1,12 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, Loader2, Mic, Send, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Loader2, Mic, Send, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant.ts';
 import type {
   AssistantChatHistoryItem,
   AssistantGroundingSource,
 } from '../lib/assistantSummary.ts';
-import type { CalendarEventsOverview } from '../lib/googleCalendar.ts';
-import type { PaymentRemindersOverview } from '../lib/paymentReminders.ts';
 import { ILLUSTRATIONS } from '../types.ts';
 import { PhotoIllustrationImg } from './DoodleChrome.tsx';
 
@@ -24,8 +22,6 @@ interface FloatingAssistantProps {
   onToggleOpen: (open: boolean) => void;
   presetPrompt: { id: number; text: string } | null;
   onConsumePresetPrompt: () => void;
-  remindersOverview?: PaymentRemindersOverview;
-  calendarOverview?: CalendarEventsOverview;
   isOnline: boolean;
   getAuthToken: () => Promise<string | null>;
   onSendMessage: (
@@ -86,8 +82,6 @@ export function FloatingAssistant({
   onToggleOpen,
   presetPrompt,
   onConsumePresetPrompt,
-  remindersOverview,
-  calendarOverview,
   isOnline,
   getAuthToken,
   onSendMessage,
@@ -239,19 +233,10 @@ export function FloatingAssistant({
                 framed
                 className="w-10 h-10"
               />
-              <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+              <div className="min-w-0 flex items-center gap-1.5">
                 <h2 className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] truncate">
                   Clara
                 </h2>
-                <span
-                  className={`rounded-full border px-1.5 py-0 text-[9.5px] font-display font-bold shrink-0 ${
-                    isOnline
-                      ? 'border-[#4A2E1B]/25 bg-[#E8F2DF] text-[#3C6E29]'
-                      : 'border-[#4A2E1B]/25 bg-[#FFFDF7] text-[#7B583E]'
-                  }`}
-                >
-                  {isOnline ? 'Wi-Fi · Al día' : 'Offline'}
-                </span>
               </div>
             </div>
 
@@ -383,28 +368,6 @@ export function FloatingAssistant({
                           )}
                           <span>{isSpeakingThis ? 'Parar' : 'Escuchar'}</span>
                         </button>
-                      </div>
-                    )}
-
-                    {msg.sources && msg.sources.length > 0 && (
-                      <div className="mt-2 pt-1.5 border-t border-[#4A2E1B]/15 space-y-1">
-                        <p className="text-[10px] font-bold text-[#7B583E]">
-                          Fuentes actualizadas:
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {msg.sources.map((src) => (
-                            <a
-                              key={src.uri}
-                              href={src.uri}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FFFDF7] hover:bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-semibold text-[#3C6E29] max-w-full"
-                            >
-                              <span className="truncate max-w-[180px]">{src.title}</span>
-                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                            </a>
-                          ))}
-                        </div>
                       </div>
                     )}
                   </div>
@@ -543,17 +506,6 @@ export function FloatingAssistant({
           className="w-full h-full max-w-full max-h-full object-contain object-center mix-blend-multiply select-none pointer-events-none"
           draggable={false}
         />
-        {!open &&
-          ((remindersOverview &&
-            (remindersOverview.urgentItems.length > 0 ||
-              remindersOverview.hasMonotributoInvoiceWarning ||
-              remindersOverview.unbilledIncomeStreams.length > 0)) ||
-            Boolean(calendarOverview && calendarOverview.anticipationEvents.length > 0)) && (
-            <span
-              aria-hidden="true"
-              className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[#4A2E1B] bg-[#F58E3C]"
-            />
-          )}
       </button>
     </div>
   );

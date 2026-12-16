@@ -106,6 +106,8 @@ interface NavigationProps {
   isOnline: boolean;
   saveStatus: SaveStatus;
   syncError: string | null;
+  cloudSyncing?: boolean;
+  onSyncNow?: () => void;
   hasClaraAlerts?: boolean;
   onLock: () => void;
   onSignOut: () => void;
@@ -119,6 +121,8 @@ export function Navigation({
   isOnline,
   saveStatus,
   syncError,
+  cloudSyncing = false,
+  onSyncNow,
   hasClaraAlerts = false,
   onLock,
   onSignOut,
@@ -204,7 +208,7 @@ export function Navigation({
   const renderSyncIcon = () => {
     if (!isOnline) return <CloudOff className="w-3.5 h-3.5 text-[#B85B14] shrink-0" />;
     if (syncError) return <AlertCircle className="w-3.5 h-3.5 text-[#C5422D] shrink-0" />;
-    if (saveStatus === 'saving') {
+    if (saveStatus === 'saving' || cloudSyncing) {
       return <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B85B14] shrink-0" />;
     }
     if (saveStatus === 'saved') return <Check className="w-3.5 h-3.5 text-[#3C6E29] shrink-0" />;
@@ -215,6 +219,8 @@ export function Navigation({
     ? 'Sin conexión · Local'
     : syncError
     ? syncError
+    : cloudSyncing
+    ? 'Sincronizando...'
     : saveStatus === 'saving'
     ? 'Guardando...'
     : saveStatus === 'saved'
@@ -436,20 +442,24 @@ export function Navigation({
         </div>
 
         <div className="space-y-1.5 pt-2 border-t-2 border-[#4A2E1B]/10 shrink-0">
-          <div
-            className={`px-2.5 py-1 rounded-2xl border flex items-center gap-2 text-[11px] font-semibold ${
+          <button
+            type="button"
+            disabled={!isOnline || cloudSyncing || !onSyncNow}
+            onClick={() => onSyncNow?.()}
+            title={isOnline ? 'Tocá para sincronizar y buscar actualizaciones ahora' : 'Sin conexión'}
+            className={`w-full px-2.5 py-1 rounded-2xl border flex items-center gap-2 text-[11px] font-semibold text-left transition-colors ${
               !isOnline
                 ? 'bg-[#FCE79C]/60 border-[#4A2E1B]/30 text-[#4A2E1B]'
                 : syncError
                 ? 'bg-[#FAD3CB] border-[#4A2E1B]/40 text-[#4A2E1B]'
-                : saveStatus === 'saving'
+                : saveStatus === 'saving' || cloudSyncing
                 ? 'bg-[#FCE79C]/60 border-[#4A2E1B]/25 text-[#4A2E1B]'
-                : 'bg-[#FBF5E6] border-[#4A2E1B]/15 text-[#4A2E1B]'
+                : 'bg-[#FBF5E6] border-[#4A2E1B]/15 text-[#4A2E1B] hover:bg-[#FCE79C]/45 cursor-pointer'
             }`}
           >
             {renderSyncIcon()}
             <span className="truncate">{syncLabel}</span>
-          </div>
+          </button>
 
           <PWAInstallButton compact />
 

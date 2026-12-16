@@ -344,6 +344,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "sender", "text", "channel", "period", "viaVoice", "actionSummary", "createdAtMs", "createdAt"]
+    },
+    "AlertState": {
+      "title": "AlertState",
+      "description": "Per-task/reminder user state (done/OK, dismissed/X, or snoozed/later) synchronized across devices",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "alertKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["done", "dismissed", "snoozed"] },
+        "snoozeUntilMs": { "type": "number" },
+        "period": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "alertKey", "status", "snoozeUntilMs", "period", "updatedAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -402,6 +418,10 @@
     "/users/{userId}/claraMessages/{messageId}": {
       "schema": { "$ref": "#/entities/ClaraMessage" },
       "description": "Persistent conversation history with Clara across sessions"
+    },
+    "/users/{userId}/alertStates/{alertKey}": {
+      "schema": { "$ref": "#/entities/AlertState" },
+      "description": "Done, dismissed, and snoozed states for reminders and tasks across devices"
     }
   }
 }
