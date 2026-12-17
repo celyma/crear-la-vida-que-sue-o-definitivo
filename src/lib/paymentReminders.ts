@@ -1,5 +1,5 @@
 import type { CurrencyCode, Invoice, PaymentReminder, Transaction } from '../types.ts';
-import { formatMoney, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
+import { formatRawMoney as formatMoney, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
 
 export type PaymentReminderStatus =
   | 'paid'

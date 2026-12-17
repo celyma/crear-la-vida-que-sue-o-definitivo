@@ -410,10 +410,10 @@ export function FloatingAssistant({
               voice.primeAudioPlayback();
               void sendQuestion(input);
             }}
-            className="shrink-0 p-2 border-t-2 border-[#4A2E1B]/15 bg-[#FBF5E6] flex items-center gap-1.5"
+            className="shrink-0 p-1.5 min-[360px]:p-2 border-t-2 border-[#4A2E1B]/15 bg-[#FBF5E6] flex items-center gap-1 min-[360px]:gap-1.5"
           >
             {voice.isRecording ? (
-              <div className="flex-1 min-w-0 flex items-center justify-between gap-1.5 rounded-full border-2 border-[#4A2E1B] bg-[#FAD3CB]/60 px-2.5 py-1">
+              <div className="flex-1 min-w-0 flex items-center justify-between gap-1.5 rounded-full border-2 border-[#4A2E1B] bg-[#FAD3CB]/60 px-2 min-[360px]:px-2.5 py-1">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#C8432E] animate-pulse shrink-0" />
                   <span className="font-numeric font-bold text-xs text-[#4A2E1B] shrink-0">
@@ -469,15 +469,15 @@ export function FloatingAssistant({
                   maxLength={800}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Escribile o hablá con Clara..."
+                  placeholder="Preguntale a Clara..."
                   aria-label="Consulta a Clara"
-                  className="flex-1 min-w-0 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-xs sm:text-sm"
+                  className="flex-1 min-w-0 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 min-[360px]:px-3 py-1.5 text-xs sm:text-sm"
                 />
                 <button
                   type="submit"
                   disabled={loading || voice.isTranscribing || !input.trim()}
                   aria-label="Enviar consulta"
-                  className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1.5 inline-flex items-center gap-1 text-xs font-display font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                  className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 min-[360px]:px-3 py-1.5 inline-flex items-center gap-1 text-xs font-display font-bold cursor-pointer disabled:opacity-50 shrink-0 min-h-[36px]"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Enviar</span>

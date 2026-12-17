@@ -1,8 +1,93 @@
 // Offline PBKDF2 PIN verifier & cached metadata so the app unlocks and runs seamlessly without internet.
+import { AUTHORIZED_EMAIL_HASH, sha256NormalizedEmail } from './firebase.ts';
 
 const OFFLINE_PIN_KEY = 'cely_offline_pin_v1';
 const OFFLINE_SEC_META_KEY = 'cely_offline_sec_meta_v1';
 const OFFLINE_SETTINGS_KEY = 'cely_offline_settings_v1';
+const AUTO_LOCK_POLICY_KEY = 'cely_auto_lock_policy_v1';
+const PRIVACY_VEIL_KEY = 'cely_privacy_veil_v1';
+
+export type AutoLockPolicy = 'immediate' | '2m' | '5m' | '15m' | 'manual';
+
+export function readAutoLockPolicy(): AutoLockPolicy {
+  try {
+    const raw =
+      typeof window !== 'undefined' ? window.localStorage.getItem(AUTO_LOCK_POLICY_KEY) : null;
+    if (raw === 'immediate' || raw === '2m' || raw === '5m' || raw === '15m' || raw === 'manual') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage issues
+  }
+  return '5m';
+}
+
+export function writeAutoLockPolicy(policy: AutoLockPolicy): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(AUTO_LOCK_POLICY_KEY, policy);
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function getAutoLockTimeoutMs(policy: AutoLockPolicy): number | null {
+  switch (policy) {
+    case 'immediate':
+      return 15 * 1000;
+    case '2m':
+      return 2 * 60 * 1000;
+    case '5m':
+      return 5 * 60 * 1000;
+    case '15m':
+      return 15 * 60 * 1000;
+    case 'manual':
+      return null;
+  }
+}
+
+export function readPrivacyVeilEnabled(): boolean {
+  try {
+    if (typeof window === 'undefined') return true;
+    const raw = window.localStorage.getItem(PRIVACY_VEIL_KEY);
+    return raw !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function writePrivacyVeilEnabled(enabled: boolean): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(PRIVACY_VEIL_KEY, enabled ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function clearAllPrivateClientStorage(uid?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove = [
+      OFFLINE_SETTINGS_KEY,
+      'cely_offline_service_rates_v1',
+      'cely_offline_service_plans_v1',
+      'cely_rates_cache_v1',
+      'cely_ar_benchmarks_v1',
+      'cely_quick_sec_dismissed_v1',
+    ];
+    if (uid) {
+      keysToRemove.push(`cely_calendar_events_v1_${uid}`);
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 interface StoredOfflinePin {
   uid: string;
@@ -205,7 +290,7 @@ const BIOMETRIC_CRED_KEY = 'cely_biometric_cred_v1';
 
 interface StoredBiometricCred {
   uid: string;
-  email: string;
+  emailHash: string;
   credentialIdB64: string;
   enrolledAt: string;
 }
@@ -245,14 +330,21 @@ export async function isBiometricPlatformSupported(): Promise<boolean> {
   }
 }
 
-export function getEnrolledBiometricInfo(): { uid: string; email: string } | null {
+export function getEnrolledBiometricInfo(): { uid: string; isAuthorizedOwner: boolean } | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(BIOMETRIC_CRED_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredBiometricCred>;
-    if (!parsed?.credentialIdB64 || !parsed?.uid || !parsed?.email) return null;
-    return { uid: parsed.uid, email: parsed.email };
+    const parsed = JSON.parse(raw) as Partial<StoredBiometricCred> & { email?: string };
+    if (!parsed?.credentialIdB64 || !parsed?.uid) return null;
+    if (parsed.emailHash) {
+      return {
+        uid: parsed.uid,
+        isAuthorizedOwner: parsed.emailHash === AUTHORIZED_EMAIL_HASH,
+      };
+    }
+    // Migrate or invalidate legacy record that lacked emailHash
+    return null;
   } catch {
     return null;
   }
@@ -286,6 +378,7 @@ export async function enrollDeviceBiometric(
   }
 
   try {
+    const emailHash = await sha256NormalizedEmail(email);
     const challenge = new Uint8Array(32);
     crypto.getRandomValues(challenge);
     const userIdBytes = new TextEncoder().encode(uid.slice(0, 48));
@@ -299,8 +392,8 @@ export async function enrollDeviceBiometric(
         },
         user: {
           id: userIdBytes,
-          name: email,
-          displayName: 'Cely (Titular)',
+          name: 'Titular privada',
+          displayName: 'Titular privada',
         },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },
@@ -321,7 +414,7 @@ export async function enrollDeviceBiometric(
 
     const record: StoredBiometricCred = {
       uid,
-      email,
+      emailHash,
       credentialIdB64: bufferToBase64Url(credential.rawId),
       enrolledAt: new Date().toISOString(),
     };

@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   Cloud,
   CloudOff,
+  Eye,
+  EyeOff,
   Fingerprint,
   KeyRound,
   Loader2,
@@ -48,32 +50,45 @@ import {
 } from './lib/automationEngine.ts';
 import { askClaraWithActions } from './lib/claraAdvisor.ts';
 import { executeClaraDataActionsAndMemories } from './lib/claraActionExecutor.ts';
-import { convertAmount, getCurrentPeriod, roundMoney } from './lib/currency.ts';
 import {
+  convertAmount,
+  getCurrentPeriod,
+  readDiscreetMode,
+  roundMoney,
+  setMoneyAmountsMasked,
+} from './lib/currency.ts';
+import {
+  clearAllPrivateClientStorage,
   clearBiometricEnrollment,
   clearOfflinePinVerifier,
   enrollDeviceBiometric,
+  getAutoLockTimeoutMs,
   getEnrolledBiometricInfo,
   hasBiometricEnrolled,
   isBiometricPlatformSupported,
+  readAutoLockPolicy,
   readCachedSecurityMeta,
   readCachedServicePlans,
   readCachedServiceRates,
   readCachedSettings,
+  readPrivacyVeilEnabled,
   saveOfflinePinVerifier,
   verifyDeviceBiometric,
   verifyOfflinePin,
+  writeAutoLockPolicy,
   writeCachedSecurityMeta,
   writeCachedServicePlans,
   writeCachedServiceRates,
   writeCachedSettings,
+  writePrivacyVeilEnabled,
+  type AutoLockPolicy,
 } from './lib/offlineSecurity.ts';
 import {
-  AUTHORIZED_EMAIL,
   auth,
   clearInMemoryGoogleAccessToken,
   getInMemoryGoogleAccessToken,
   googleProvider,
+  isAuthorizedOwnerUser,
   setInMemoryGoogleAccessToken,
 } from './lib/firebase.ts';
 import {
@@ -141,11 +156,14 @@ import {
 } from './lib/firestoreService.ts';
 import {
   buildInAppAlerts,
+  clearWorkerAlertsSnapshot,
   dispatchDueNativeNotifications,
   getNativeNotificationPermission,
+  isDiscreetNotificationsEnabled,
   isNativeNotificationPreferred,
   registerBackgroundAlertSync,
   requestAndEnableNativeNotifications,
+  setDiscreetNotificationsEnabled,
   setNativeNotificationPreferred,
   showNativeSystemNotification,
   syncWorkerAlertsSnapshot,
@@ -329,6 +347,16 @@ function FinanceAppContent() {
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [biometricEnrolled, setBiometricEnrolled] = useState(false);
   const [farewellScreen, setFarewellScreen] = useState(false);
+  const [discreetMode, setDiscreetMode] = useState<boolean>(() => readDiscreetMode());
+  const [autoLockPolicy, setAutoLockPolicy] = useState<AutoLockPolicy>(() => readAutoLockPolicy());
+  const [privacyVeilEnabled, setPrivacyVeilEnabled] = useState<boolean>(() =>
+    readPrivacyVeilEnabled()
+  );
+  const [discreetNotifications, setDiscreetNotifications] = useState<boolean>(() =>
+    isDiscreetNotificationsEnabled()
+  );
+  const [manualPrivacyLock, setManualPrivacyLock] = useState(false);
+  const [privacyVeilActive, setPrivacyVeilActive] = useState(false);
 
   // Transaction Modal
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -351,6 +379,8 @@ function FinanceAppContent() {
   const wasOnlineForRatesRef = useRef(isOnline);
   const calendarFetchedThisSessionRef = useRef(false);
   const confirmedSeedAttemptedForUidRef = useRef<string | null>(null);
+  const hiddenAtMsRef = useRef<number | null>(null);
+  const lastActivityMsRef = useRef<number>(Date.now());
 
   useEffect(() => {
     if (!farewellScreen) return;
@@ -530,7 +560,8 @@ function FinanceAppContent() {
         return;
       }
 
-      if (nextUser.email !== AUTHORIZED_EMAIL || !nextUser.emailVerified) {
+      const isOwner = await isAuthorizedOwnerUser(nextUser);
+      if (!isOwner) {
         await signOut(auth);
         setUser(null);
         setAuthError('Acceso denegado. Esta aplicación es privada y exclusiva para la titular.');
@@ -660,7 +691,112 @@ function FinanceAppContent() {
 
   const pinLockAvailable = Boolean(security?.pinEnabled || serverPinMode === 'env');
   const needsPinUnlock = Boolean(user && securityLoaded && pinLockAvailable && !pinUnlocked);
-  const isUnlocked = Boolean(user && securityLoaded && !needsPinUnlock);
+  const isUnlocked = Boolean(user && securityLoaded && !needsPinUnlock && !manualPrivacyLock);
+
+  const handleToggleDiscreetMode = useCallback(() => {
+    setDiscreetMode((prev) => {
+      const next = !prev;
+      setMoneyAmountsMasked(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeAutoLockPolicy = useCallback((next: AutoLockPolicy) => {
+    writeAutoLockPolicy(next);
+    setAutoLockPolicy(next);
+    lastActivityMsRef.current = Date.now();
+  }, []);
+
+  const handleTogglePrivacyVeil = useCallback((enabled: boolean) => {
+    writePrivacyVeilEnabled(enabled);
+    setPrivacyVeilEnabled(enabled);
+    if (!enabled) {
+      setPrivacyVeilActive(false);
+    }
+  }, []);
+
+  const handleToggleDiscreetNotifications = useCallback(
+    (enabled: boolean) => {
+      setDiscreetNotificationsEnabled(enabled);
+      setDiscreetNotifications(enabled);
+    },
+    []
+  );
+
+  // Automatic privacy lock on inactivity and background screen veil when tab/app is hidden
+  useEffect(() => {
+    if (!isUnlocked || typeof window === 'undefined' || typeof document === 'undefined') {
+      setPrivacyVeilActive(false);
+      hiddenAtMsRef.current = null;
+      return;
+    }
+
+    lastActivityMsRef.current = Date.now();
+
+    const triggerAutoLock = () => {
+      setPrivacyVeilActive(false);
+      if (pinLockAvailable) {
+        setPinUnlocked(false);
+      } else {
+        setManualPrivacyLock(true);
+      }
+    };
+
+    const bumpActivity = () => {
+      lastActivityMsRef.current = Date.now();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtMsRef.current = Date.now();
+        if (privacyVeilEnabled) {
+          setPrivacyVeilActive(true);
+        }
+        return;
+      }
+
+      setPrivacyVeilActive(false);
+      const hiddenStarted = hiddenAtMsRef.current;
+      hiddenAtMsRef.current = null;
+      const timeoutMs = getAutoLockTimeoutMs(autoLockPolicy);
+      if (hiddenStarted !== null && timeoutMs !== null) {
+        const threshold = autoLockPolicy === 'immediate' ? 3000 : timeoutMs;
+        if (Date.now() - hiddenStarted >= threshold) {
+          triggerAutoLock();
+          return;
+        }
+      }
+      lastActivityMsRef.current = Date.now();
+    };
+
+    const idleInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (autoLockPolicy === 'immediate' || autoLockPolicy === 'manual') return;
+      const timeoutMs = getAutoLockTimeoutMs(autoLockPolicy);
+      if (timeoutMs !== null && Date.now() - lastActivityMsRef.current >= timeoutMs) {
+        triggerAutoLock();
+      }
+    }, 15000);
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+    ];
+    for (const evName of activityEvents) {
+      window.addEventListener(evName, bumpActivity, { passive: true });
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearInterval(idleInterval);
+      for (const evName of activityEvents) {
+        window.removeEventListener(evName, bumpActivity);
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isUnlocked, autoLockPolicy, privacyVeilEnabled, pinLockAvailable]);
 
   useEffect(() => {
     if (!authReady || !user || !isUnlocked) {
@@ -980,7 +1116,8 @@ function FinanceAppContent() {
             return;
           }
           const cred = await signInWithPopup(auth, googleProvider);
-          if (cred.user.email !== AUTHORIZED_EMAIL || !cred.user.emailVerified) {
+          const isOwner = await isAuthorizedOwnerUser(cred.user);
+          if (!isOwner) {
             await signOut(auth);
             clearInMemoryGoogleAccessToken();
             setCalendarConnectedInSession(false);
@@ -1220,10 +1357,23 @@ function FinanceAppContent() {
         remindersOverview,
         calendarOverview,
         notificationsEnabled: notificationPermission === 'granted' && enabled,
+        alertStates,
       });
     },
-    [remindersOverview, calendarOverview, notificationPermission]
+    [remindersOverview, calendarOverview, notificationPermission, alertStates]
   );
+
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const notificationsEnabled =
+      notificationPermission === 'granted' && notificationsPreferred;
+    void syncWorkerAlertsSnapshot({
+      remindersOverview,
+      calendarOverview,
+      notificationsEnabled,
+      alertStates,
+    });
+  }, [isUnlocked, discreetNotifications, remindersOverview, calendarOverview, notificationPermission, notificationsPreferred, alertStates]);
 
   const handleTestNativeNotification = useCallback(async () => {
     if (getNativeNotificationPermission() !== 'granted') {
@@ -1751,7 +1901,8 @@ function FinanceAppContent() {
     setAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user.email !== AUTHORIZED_EMAIL || !cred.user.emailVerified) {
+      const isOwner = await isAuthorizedOwnerUser(cred.user);
+      if (!isOwner) {
         clearInMemoryGoogleAccessToken();
         await signOut(auth);
         setAuthError(
@@ -1765,6 +1916,7 @@ function FinanceAppContent() {
         setCalendarConnectedInSession(true);
       }
       setPinUnlocked(true);
+      setManualPrivacyLock(false);
       setPinPreVerified(false);
     } catch (err) {
       setAuthError(
@@ -1903,6 +2055,7 @@ function FinanceAppContent() {
         const res = await verifyDeviceBiometric(user.uid);
         if (res.ok) {
           setPinUnlocked(true);
+          setManualPrivacyLock(false);
           return;
         }
         setAuthError(res.error || 'No se pudo verificar tu huella.');
@@ -1910,7 +2063,7 @@ function FinanceAppContent() {
       }
 
       const bioInfo = getEnrolledBiometricInfo();
-      if (!bioInfo || bioInfo.email !== AUTHORIZED_EMAIL) {
+      if (!bioInfo || !bioInfo.isAuthorizedOwner) {
         setAuthError(
           'Todavía no registraste tu huella en este dispositivo.'
         );
@@ -1928,8 +2081,8 @@ function FinanceAppContent() {
   };
 
   const handleEnableBiometric = async (): Promise<{ ok: boolean; error?: string }> => {
-    if (!user) return { ok: false, error: 'Iniciá sesión primero.' };
-    const res = await enrollDeviceBiometric(user.uid, user.email || AUTHORIZED_EMAIL);
+    if (!user || !user.email) return { ok: false, error: 'Iniciá sesión primero.' };
+    const res = await enrollDeviceBiometric(user.uid, user.email);
     if (res.ok) {
       setBiometricEnrolled(true);
       setBiometricSupported(true);
@@ -1943,7 +2096,12 @@ function FinanceAppContent() {
   };
 
   const handleLock = () => {
-    setPinUnlocked(false);
+    setPrivacyVeilActive(false);
+    if (pinLockAvailable) {
+      setPinUnlocked(false);
+    } else {
+      setManualPrivacyLock(true);
+    }
     setFarewellScreen(true);
   };
 
@@ -1956,11 +2114,15 @@ function FinanceAppContent() {
       if (prevUid) {
         clearCachedCalendarEvents(prevUid);
       }
+      clearAllPrivateClientStorage(prevUid);
+      void clearWorkerAlertsSnapshot();
       setCalendarConnectedInSession(false);
       setCalendarEvents([]);
       setCalendarSyncedAt(null);
       calendarFetchedThisSessionRef.current = false;
       setPinUnlocked(false);
+      setManualPrivacyLock(false);
+      setPrivacyVeilActive(false);
       setPinSessionToken(null);
       setPinPreVerified(false);
       setTransactions([]);
@@ -1972,6 +2134,7 @@ function FinanceAppContent() {
       setServicePlans([]);
       setClaraMemories([]);
       setClaraMessages([]);
+      setAlertStates([]);
       setFloatingChatOpen(false);
       setFarewellScreen(true);
     } finally {
@@ -2055,7 +2218,7 @@ function FinanceAppContent() {
   if (!user) {
     const signedOutBioInfo = getEnrolledBiometricInfo();
     const signedOutBioReady = Boolean(
-      signedOutBioInfo && signedOutBioInfo.email === AUTHORIZED_EMAIL
+      signedOutBioInfo && signedOutBioInfo.isAuthorizedOwner
     );
     return (
       <AuthGate
@@ -2084,6 +2247,23 @@ function FinanceAppContent() {
         authError={authError}
         busy={authBusy}
         pinPreVerified={pinPreVerified}
+        biometricReady={Boolean(user && biometricEnrolled)}
+        onGoogleSignIn={handleGoogleSignIn}
+        onPinLogin={handlePinLogin}
+        onVerifyPin={handleVerifyPin}
+        onBiometricUnlock={handleBiometricUnlock}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  if (manualPrivacyLock) {
+    return (
+      <AuthGate
+        mode="privacy_lock"
+        authError={authError}
+        busy={authBusy}
+        pinPreVerified={false}
         biometricReady={Boolean(user && biometricEnrolled)}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
@@ -2198,6 +2378,8 @@ function FinanceAppContent() {
           setTxModalOpen(true);
         }}
         pinEnabled={pinLockAvailable}
+        discreetMode={discreetMode}
+        onToggleDiscreetMode={handleToggleDiscreetMode}
         isOnline={isOnline}
         saveStatus={saveStatus}
         syncError={syncError}
@@ -2209,13 +2391,14 @@ function FinanceAppContent() {
       />
 
       <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-3.5 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
-        {/* 1) MOBILE NATIVE TOP APP BAR (< 768px) — replaces duplicate section titles + overlapping badges */}
-        <header className="md:hidden shrink-0 h-[44px] pb-1 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-2 pt-safe">
+        {/* 1) MOBILE NATIVE TOP APP BAR (< 768px) — adapts cleanly down to 300px-360px screens */}
+        <header className="md:hidden shrink-0 h-[44px] pb-1 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-1 min-[360px]:gap-2 pt-safe">
           {activeSection === 'inicio' ? (
-            <div className="flex items-center gap-2 min-w-0">
-              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-7 h-7 shrink-0" />
-              <span className="font-display font-bold text-[15px] text-[#4A2E1B] truncate">
-                Creando la vida que sueño
+            <div className="flex items-center gap-1.5 min-[360px]:gap-2 min-w-0">
+              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-6 h-6 min-[360px]:w-7 min-[360px]:h-7 shrink-0" />
+              <span className="font-display font-bold text-[13.5px] min-[360px]:text-[15px] text-[#4A2E1B] truncate">
+                Creando <span className="hidden min-[390px]:inline">la vida que sueño</span>
+                <span className="min-[390px]:hidden">mi vida</span>
               </span>
             </div>
           ) : (
@@ -2223,21 +2406,37 @@ function FinanceAppContent() {
               type="button"
               onClick={navigateBack}
               aria-label={`Volver a ${backButtonLabel}`}
-              className="inline-flex items-center gap-0.5 pl-1.5 pr-2.5 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-0.5 pl-1.5 pr-1.5 min-[360px]:pr-2.5 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] min-w-[36px] shrink-0 whitespace-nowrap"
             >
-              <ChevronLeft className="w-4 h-4 -ml-0.5 shrink-0" />
-              <span>{backButtonLabel}</span>
+              <ChevronLeft className="w-4 h-4 min-[360px]:-ml-0.5 shrink-0" />
+              <span className="hidden min-[360px]:inline max-w-[68px] truncate">{backButtonLabel}</span>
             </button>
           )}
 
           {activeSection !== 'inicio' && (
-            <span className="font-display font-bold text-[14px] text-[#4A2E1B] truncate px-1 text-center flex-1 min-w-0">
+            <span className="font-display font-bold text-[13.5px] min-[360px]:text-[14px] text-[#4A2E1B] truncate px-1 text-center flex-1 min-w-0">
               {activeNavMeta?.shortLabel || activeNavMeta?.label || ''}
             </span>
           )}
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 min-[360px]:gap-1.5 shrink-0">
             {renderTopSyncBadge(true)}
+
+            <button
+              type="button"
+              onClick={handleToggleDiscreetMode}
+              aria-label={discreetMode ? 'Mostrar montos' : 'Ocultar montos'}
+              title={discreetMode ? 'Mostrar montos' : 'Ocultar montos (modo discreto)'}
+              className={`${
+                activeSection === 'inicio' ? 'flex' : 'hidden min-[380px]:flex'
+              } w-9 h-9 rounded-full border-2 active:scale-95 items-center justify-center cursor-pointer shrink-0 ${
+                discreetMode
+                  ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B]'
+                  : 'border-[#4A2E1B]/30 bg-[#FFFDF7] text-[#4A2E1B]'
+              }`}
+            >
+              {discreetMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
 
             {activeSection !== 'asistente' && (
               <button
@@ -2256,17 +2455,15 @@ function FinanceAppContent() {
             )}
 
             {activeSection === 'inicio' ? (
-              pinLockAvailable && (
-                <button
-                  type="button"
-                  onClick={handleLock}
-                  aria-label="Bloquear app"
-                  title="Bloquear app"
-                  className="w-9 h-9 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
-                >
-                  <Lock className="w-4 h-4" />
-                </button>
-              )
+              <button
+                type="button"
+                onClick={handleLock}
+                aria-label="Bloquear app"
+                title="Bloquear app"
+                className="w-9 h-9 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
             ) : (
               <button
                 type="button"
@@ -2277,10 +2474,10 @@ function FinanceAppContent() {
                   setTxModalOpen(true);
                 }}
                 aria-label="Registrar movimiento rápido"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCE79C] border-2 border-[#4A2E1B] active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1 px-2 min-[360px]:px-2.5 py-1 rounded-full bg-[#FCE79C] border-2 border-[#4A2E1B] active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] min-w-[36px] shrink-0 whitespace-nowrap"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Anotar</span>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden min-[360px]:inline">Anotar</span>
               </button>
             )}
           </div>
@@ -2348,6 +2545,19 @@ function FinanceAppContent() {
               </nav>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleDiscreetMode}
+                title="Ocultar o mostrar montos en pantalla"
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                  discreetMode
+                    ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B]'
+                    : 'border-[#4A2E1B]/20 bg-[#FFFDF7] text-[#7B583E] hover:bg-[#FCE79C]/40'
+                }`}
+              >
+                {discreetMode ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                <span>{discreetMode ? 'Montos ocultos' : 'Ocultar montos'}</span>
+              </button>
               {renderTopSyncBadge(false)}
             </div>
           </header>
@@ -2370,6 +2580,7 @@ function FinanceAppContent() {
                 transactions={transactions}
                 budgets={budgets}
                 goals={goals}
+                goalContributions={goalContributions}
                 invoices={invoices}
                 remindersOverview={remindersOverview}
                 automationOverview={automationOverview}
@@ -2720,6 +2931,14 @@ function FinanceAppContent() {
                 }}
                 onEnableBiometric={handleEnableBiometric}
                 onDisableBiometric={handleDisableBiometric}
+                discreetMode={discreetMode}
+                onToggleDiscreetMode={handleToggleDiscreetMode}
+                autoLockPolicy={autoLockPolicy}
+                onChangeAutoLockPolicy={handleChangeAutoLockPolicy}
+                privacyVeilEnabled={privacyVeilEnabled}
+                onTogglePrivacyVeil={handleTogglePrivacyVeil}
+                discreetNotifications={discreetNotifications}
+                onToggleDiscreetNotifications={handleToggleDiscreetNotifications}
                 onLockNow={handleLock}
                 onSignOut={handleSignOut}
                 onDownloadProjectZip={async () => {
@@ -3102,6 +3321,23 @@ function FinanceAppContent() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {isUnlocked && privacyVeilActive && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[70] bg-[#FBF5E6] flex flex-col items-center justify-center p-6 text-center gap-3"
+        >
+          <IllustrationImg
+            src={ILLUSTRATIONS.configuracion}
+            alt=""
+            className="w-24 h-24"
+          />
+          <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] px-4 py-1 text-xs font-display font-bold text-[#4A2E1B]">
+            <Lock className="w-3.5 h-3.5 text-[#3C6E29]" />
+            <span>Espacio privado protegido</span>
           </div>
         </div>
       )}

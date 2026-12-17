@@ -5,7 +5,7 @@ import { IllustrationImg, SparkleAccent } from './DoodleChrome.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 interface AuthGateProps {
-  mode: 'signin' | 'pin';
+  mode: 'signin' | 'pin' | 'privacy_lock';
   authError: string | null;
   busy: boolean;
   pinPreVerified: boolean;
@@ -128,6 +128,8 @@ export function AuthGate({
           <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug pt-0.5">
             {mode === 'signin'
               ? 'Elegí cómo ingresar a tu espacio privado:'
+              : mode === 'privacy_lock'
+              ? 'Pantalla bloqueada para proteger tu privacidad.'
               : 'Sesión verificada. Desbloqueá con tu huella, PIN o Gmail:'}
           </p>
         </div>
@@ -259,6 +261,43 @@ export function AuthGate({
               <ShieldCheck className="w-5 h-5 shrink-0" />
               <span>{busy ? 'Verificando acceso...' : 'Entrar con Gmail'}</span>
             </button>
+          </div>
+        ) : mode === 'privacy_lock' ? (
+          <div className="space-y-3">
+            {biometricReady && onBiometricUnlock && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onBiometricUnlock()}
+                className="doodle-pill-btn w-full bg-[#E8F2DF] hover:bg-[#D8EAC8] px-4 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
+              >
+                <Fingerprint className="w-5 h-5 text-[#3C6E29] shrink-0" />
+                <span>{busy ? 'Verificando huella...' : 'Desbloquear con Huella / Face ID'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onGoogleSignIn()}
+              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
+            >
+              <ShieldCheck className="w-5 h-5 shrink-0" />
+              <span>{busy ? 'Verificando acceso...' : 'Desbloquear con Gmail'}</span>
+            </button>
+            <p className="text-[11px] text-[#7B583E] leading-snug">
+              Tip: podés configurar un PIN secreto en Ajustes → Seguridad privada para desbloquear más rápido.
+            </p>
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onSignOut()}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#7B583E] hover:text-[#4A2E1B] cursor-pointer min-h-[36px]"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Cerrar sesión</span>
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-3.5">

@@ -53,6 +53,21 @@ async function idbSet(key, value) {
   }
 }
 
+async function idbDelete(key) {
+  try {
+    const db = await openAlertsDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(ALERTS_STORE_NAME, 'readwrite');
+      tx.objectStore(ALERTS_STORE_NAME).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IDB errors in restricted contexts
+  }
+}
+
 function getTodayIsoLocal() {
   const d = new Date();
   const y = d.getFullYear();
@@ -171,19 +186,25 @@ async function runPeriodicDueNotifications() {
   const log = (await idbGet(NOTIFIED_LOG_KEY)) || {};
   let changed = false;
 
+  const discreet = Boolean(snapshot.discreetNotifications);
   for (const alert of alerts.slice(0, 4)) {
     const dedupeKey = alert.tag || alert.id;
     if (log[dedupeKey] === today) continue;
     log[dedupeKey] = today;
     changed = true;
-    await self.registration.showNotification(alert.title, {
-      body: alert.body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      tag: alert.tag,
-      renotify: false,
-      data: { url: alert.url },
-    });
+    await self.registration.showNotification(
+      discreet ? 'Aviso privado de Clara' : alert.title,
+      {
+        body: discreet
+          ? 'Tenés un vencimiento o recordatorio para revisar dentro de tu espacio privado.'
+          : alert.body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag: alert.tag,
+        renotify: false,
+        data: { url: alert.url },
+      }
+    );
   }
 
   if (changed) {
@@ -227,7 +248,9 @@ self.addEventListener('periodicsync', (event) => {
 self.addEventListener('message', (event) => {
   const payload = event.data;
   if (!payload || typeof payload !== 'object') return;
-  if (payload.type === 'CHECK_DUE_NOTIFICATIONS_NOW') {
+  if (payload.type === 'CLEAR_PRIVATE_ALERTS') {
+    event.waitUntil(Promise.all([idbDelete(ALERTS_KEY), idbDelete(NOTIFIED_LOG_KEY)]));
+  } else if (payload.type === 'CHECK_DUE_NOTIFICATIONS_NOW') {
     event.waitUntil(runPeriodicDueNotifications());
   } else if (payload.type === 'SHOW_NATIVE_NOTIFICATION' && payload.title) {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {

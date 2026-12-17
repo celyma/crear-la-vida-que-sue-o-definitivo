@@ -4,6 +4,8 @@ import {
   Check,
   Cloud,
   CloudOff,
+  Eye,
+  EyeOff,
   LayoutGrid,
   Loader2,
   Lock,
@@ -103,6 +105,8 @@ interface NavigationProps {
   onSelect: (section: SectionId) => void;
   onQuickAddTransaction: (type: TransactionType) => void;
   pinEnabled: boolean;
+  discreetMode?: boolean;
+  onToggleDiscreetMode?: () => void;
   isOnline: boolean;
   saveStatus: SaveStatus;
   syncError: string | null;
@@ -118,6 +122,8 @@ export function Navigation({
   onSelect,
   onQuickAddTransaction,
   pinEnabled,
+  discreetMode = false,
+  onToggleDiscreetMode,
   isOnline,
   saveStatus,
   syncError,
@@ -236,7 +242,7 @@ export function Navigation({
         type="button"
         onClick={() => handleSelectSection(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 min-[360px]:px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
+        className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 min-[360px]:px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 overflow-hidden ${
           active
             ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
             : isAssistant
@@ -246,9 +252,9 @@ export function Navigation({
       >
         <div className="relative">
           {item.isPhotoIcon ? (
-            <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
+            <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-5 h-5 min-[360px]:w-6 min-[360px]:h-6" />
           ) : (
-            <IllustrationImg src={item.iconSrc} alt="" className="w-6 h-6" />
+            <IllustrationImg src={item.iconSrc} alt="" className="w-5 h-5 min-[360px]:w-6 min-[360px]:h-6" />
           )}
           {isAssistant && hasClaraAlerts && (
             <span
@@ -258,7 +264,7 @@ export function Navigation({
           )}
         </div>
         <span
-          className={`text-[9.5px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+          className={`text-[9px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
             active || isAssistant ? 'font-bold text-[#4A2E1B]' : 'font-semibold text-[#7B583E]'
           }`}
         >
@@ -353,17 +359,32 @@ export function Navigation({
           >
             {renderSyncIcon()}
           </div>
-          {pinEnabled && (
+          {onToggleDiscreetMode && (
             <button
               type="button"
-              onClick={onLock}
-              title="Bloquear con PIN"
-              aria-label="Bloquear con PIN"
-              className="w-10 h-9 rounded-full border border-[#4A2E1B]/20 hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+              onClick={onToggleDiscreetMode}
+              title={discreetMode ? 'Mostrar montos' : 'Ocultar montos (modo discreto)'}
+              aria-label={discreetMode ? 'Mostrar montos' : 'Ocultar montos'}
+              className={`w-10 h-9 rounded-full border border-[#4A2E1B]/20 flex items-center justify-center cursor-pointer ${
+                discreetMode ? 'bg-[#FCE79C] text-[#4A2E1B]' : 'hover:bg-[#FCE79C]'
+              }`}
             >
-              <Lock className="w-4 h-4 text-[#4A2E1B]" />
+              {discreetMode ? (
+                <EyeOff className="w-4 h-4 text-[#4A2E1B]" />
+              ) : (
+                <Eye className="w-4 h-4 text-[#7B583E]" />
+              )}
             </button>
           )}
+          <button
+            type="button"
+            onClick={onLock}
+            title={pinEnabled ? 'Bloquear con PIN' : 'Bloquear pantalla'}
+            aria-label="Bloquear pantalla"
+            className="w-10 h-9 rounded-full border border-[#4A2E1B]/20 hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+          >
+            <Lock className="w-4 h-4 text-[#4A2E1B]" />
+          </button>
           <button
             type="button"
             onClick={onSignOut}
@@ -461,20 +482,38 @@ export function Navigation({
             <span className="truncate">{syncLabel}</span>
           </button>
 
+          {onToggleDiscreetMode && (
+            <button
+              type="button"
+              onClick={onToggleDiscreetMode}
+              title="Ocultar o mostrar montos en pantalla"
+              className={`w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                discreetMode
+                  ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                  : 'bg-[#FFFDF7] border-[#4A2E1B]/15 text-[#7B583E] hover:text-[#4A2E1B] hover:bg-[#FBF5E6]'
+              }`}
+            >
+              {discreetMode ? (
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{discreetMode ? 'Montos ocultos' : 'Ocultar montos'}</span>
+            </button>
+          )}
+
           <PWAInstallButton compact />
 
-          <div className={`grid gap-1 ${pinEnabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {pinEnabled && (
-              <button
-                type="button"
-                onClick={onLock}
-                title="Bloquear con PIN"
-                className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-full text-[11px] font-bold text-[#7B583E] hover:text-[#4A2E1B] hover:bg-[#FBF5E6] border border-[#4A2E1B]/15 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>Bloquear</span>
-              </button>
-            )}
+          <div className="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={onLock}
+              title={pinEnabled ? 'Bloquear con PIN' : 'Bloquear pantalla'}
+              className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-full text-[11px] font-bold text-[#7B583E] hover:text-[#4A2E1B] hover:bg-[#FBF5E6] border border-[#4A2E1B]/15 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>Bloquear</span>
+            </button>
             <button
               type="button"
               onClick={onSignOut}
@@ -498,16 +537,16 @@ export function Navigation({
       )}
 
       {quickAddOpen && (
-        <div className="md:hidden fixed bottom-[76px] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3 py-2 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] shadow-[0_6px_20px_rgba(74,46,27,0.22)]">
+        <div className="md:hidden fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1rem)] flex items-center gap-1.5 min-[360px]:gap-2.5 px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] shadow-[0_6px_20px_rgba(74,46,27,0.22)]">
           <button
             type="button"
             onClick={() => {
               setQuickAddOpen(false);
               onQuickAddTransaction('income');
             }}
-            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3.5 py-2 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[42px]"
+            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 min-[360px]:px-3.5 py-1.5 min-[360px]:py-2 flex items-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[40px] min-[360px]:min-h-[42px]"
           >
-            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
+            <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
             <span>+ Ingreso</span>
           </button>
           <button
@@ -516,9 +555,9 @@ export function Navigation({
               setQuickAddOpen(false);
               onQuickAddTransaction('expense');
             }}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-2 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[42px]"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 min-[360px]:px-3.5 py-1.5 min-[360px]:py-2 flex items-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[40px] min-[360px]:min-h-[42px]"
           >
-            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
+            <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
             <span>+ Gasto</span>
           </button>
         </div>
@@ -529,10 +568,10 @@ export function Navigation({
         aria-label="Navegación móvil"
         className="md:hidden order-2 shrink-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t-2 border-[#4A2E1B] pb-safe shadow-[0_-4px_16px_rgba(74,46,27,0.08)]"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[56px] px-1.5 gap-0.5">
+        <div className="max-w-xl mx-auto grid grid-cols-5 items-center h-[52px] min-[360px]:h-[56px] px-0.5 min-[360px]:px-1.5 gap-0 min-[360px]:gap-0.5">
           {mobileLeftTabs.map(renderMobileTab)}
 
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -541,11 +580,15 @@ export function Navigation({
               }}
               aria-expanded={quickAddOpen}
               aria-label="Registrar ingreso o gasto"
-              className={`-mt-4 w-13 h-13 rounded-full border-2 border-[#4A2E1B] flex items-center justify-center shadow-[0_3px_0_#E5C86D] active:scale-95 transition-transform cursor-pointer ${
+              className={`-mt-2.5 min-[360px]:-mt-4 w-11 h-11 min-[360px]:w-13 min-[360px]:h-13 rounded-full border-2 border-[#4A2E1B] flex items-center justify-center shadow-[0_3px_0_#E5C86D] active:scale-95 transition-transform cursor-pointer shrink-0 ${
                 quickAddOpen ? 'bg-[#F58E3C] text-[#FFFDF7]' : 'bg-[#F6D55C] text-[#4A2E1B]'
               }`}
             >
-              {quickAddOpen ? <X className="w-6 h-6 stroke-[2.6]" /> : <Plus className="w-6 h-6 stroke-[2.8]" />}
+              {quickAddOpen ? (
+                <X className="w-5 h-5 min-[360px]:w-6 min-[360px]:h-6 stroke-[2.6]" />
+              ) : (
+                <Plus className="w-5 h-5 min-[360px]:w-6 min-[360px]:h-6 stroke-[2.8]" />
+              )}
             </button>
           </div>
 
@@ -559,7 +602,7 @@ export function Navigation({
             }}
             aria-expanded={moreDrawerOpen}
             aria-label="Más secciones y opciones"
-            className={`relative flex flex-col items-center justify-center py-0.5 px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 ${
+            className={`relative flex flex-col items-center justify-center py-0.5 px-0.5 min-[360px]:px-1 rounded-xl transition-all duration-150 active:scale-95 cursor-pointer min-h-[44px] min-w-0 overflow-hidden ${
               moreDrawerOpen || isOverflowSectionActive
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B]'
                 : 'bg-transparent border-2 border-transparent'
@@ -575,7 +618,7 @@ export function Navigation({
               )}
             </div>
             <span
-              className={`text-[9.5px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
+              className={`text-[9px] min-[360px]:text-[10px] leading-tight mt-0.5 truncate max-w-full ${
                 moreDrawerOpen || isOverflowSectionActive
                   ? 'font-bold text-[#4A2E1B]'
                   : 'font-semibold text-[#7B583E]'
@@ -598,17 +641,17 @@ export function Navigation({
             if (e.target === e.currentTarget) setMoreDrawerOpen(false);
           }}
         >
-          <div className="w-full rounded-t-[26px] border-t-2 border-x-2 border-[#4A2E1B] bg-[#FFFDF7] px-3.5 pt-2.5 pb-safe max-h-[85dvh] overflow-y-auto overscroll-contain space-y-3 shadow-[0_-8px_28px_rgba(74,46,27,0.2)]">
+          <div className="w-full rounded-t-[24px] min-[360px]:rounded-t-[26px] border-t-2 border-x-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 min-[360px]:px-3.5 pt-2 min-[360px]:pt-2.5 pb-safe max-h-[88dvh] overflow-y-auto overscroll-contain space-y-2.5 min-[360px]:space-y-3 shadow-[0_-8px_28px_rgba(74,46,27,0.2)]">
             <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto" aria-hidden="true" />
 
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="font-display font-bold text-base text-[#4A2E1B]">
+                <h2 className="font-display font-bold text-sm min-[360px]:text-base text-[#4A2E1B] truncate">
                   Todas las secciones
                 </h2>
-                <p className="text-[11px] text-[#7B583E] inline-flex items-center gap-1">
+                <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] inline-flex items-center gap-1 truncate max-w-full">
                   {renderSyncIcon()}
-                  <span>{syncLabel}</span>
+                  <span className="truncate">{syncLabel}</span>
                 </p>
               </div>
               <button
@@ -621,16 +664,16 @@ export function Navigation({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5 min-[360px]:gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setMoreDrawerOpen(false);
                   onQuickAddTransaction('income');
                 }}
-                className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[44px]"
+                className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 flex items-center justify-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[42px] min-[360px]:min-h-[44px]"
               >
-                <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
+                <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
                 <span>+ Ingreso</span>
               </button>
               <button
@@ -639,25 +682,25 @@ export function Navigation({
                   setMoreDrawerOpen(false);
                   onQuickAddTransaction('expense');
                 }}
-                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[44px]"
+                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 flex items-center justify-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[42px] min-[360px]:min-h-[44px]"
               >
-                <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
+                <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
                 <span>+ Gasto</span>
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5 min-[360px]:space-y-3">
               {(
                 [
                   {
                     title: 'Día a día',
                     items: mainItems,
-                    gridClass: 'grid-cols-2 min-[420px]:grid-cols-4',
+                    gridClass: 'grid-cols-2 min-[340px]:grid-cols-3 min-[480px]:grid-cols-5',
                   },
                   {
                     title: 'Planificación y metas',
                     items: planningItems,
-                    gridClass: 'grid-cols-2 min-[420px]:grid-cols-4',
+                    gridClass: 'grid-cols-2 min-[340px]:grid-cols-4',
                   },
                   {
                     title: 'Cuenta y tarifas',
@@ -666,37 +709,44 @@ export function Navigation({
                   },
                 ] as const
               ).map((group) => (
-                <div key={group.title} className="space-y-1.5">
-                  <p className="px-1 text-[11px] font-display font-bold text-[#7B583E]">
+                <div key={group.title} className="space-y-1">
+                  <p className="px-1 text-[10.5px] min-[360px]:text-[11px] font-display font-bold text-[#7B583E]">
                     {group.title}
                   </p>
-                  <div className={`grid ${group.gridClass} gap-2`}>
+                  <div className={`grid ${group.gridClass} gap-1.5 min-[360px]:gap-2`}>
                     {group.items.map((item) => {
                       const active = activeSection === item.id;
                       const isCompactSingle = group.items.length === 1;
+                      const showAlertDot = item.id === 'avisos' && hasClaraAlerts;
                       return (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => handleSelectSection(item.id)}
-                          className={`rounded-2xl border-2 p-2 transition-transform active:scale-95 cursor-pointer ${
+                          className={`relative rounded-2xl border-2 p-1.5 min-[360px]:p-2 transition-transform active:scale-95 cursor-pointer min-w-0 ${
                             isCompactSingle
-                              ? 'flex items-center justify-between gap-2 px-3 min-h-[54px]'
-                              : 'flex flex-col items-center justify-center gap-1 text-center min-h-[72px]'
+                              ? 'flex items-center justify-between gap-2 px-2.5 min-[360px]:px-3 min-h-[50px] min-[360px]:min-h-[54px]'
+                              : 'flex flex-col items-center justify-center gap-1 text-center min-h-[58px] min-[360px]:min-h-[68px]'
                           } ${
                             active
                               ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D]'
                               : 'bg-[#FBF5E6] border-[#4A2E1B]/20 hover:border-[#4A2E1B]'
                           }`}
                         >
-                          <div className={`flex items-center ${isCompactSingle ? 'gap-2.5 min-w-0' : 'flex-col gap-1 max-w-full'}`}>
+                          <div className={`relative flex items-center ${isCompactSingle ? 'gap-2 min-w-0' : 'flex-col gap-1 max-w-full'}`}>
                             {item.isPhotoIcon ? (
-                              <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-9 h-9" />
+                              <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-7 h-7 min-[360px]:w-9 min-[360px]:h-9" />
                             ) : (
-                              <IllustrationImg src={item.iconSrc} alt="" className="w-9 h-9" />
+                              <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7 min-[360px]:w-9 min-[360px]:h-9" />
                             )}
-                            <span className="font-display font-bold text-[11px] sm:text-xs text-[#4A2E1B] leading-tight truncate max-w-full">
-                              {isCompactSingle ? 'Ajustes, tarifas y seguridad' : item.shortLabel}
+                            {showAlertDot && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute -top-0.5 right-0 w-2.5 h-2.5 rounded-full bg-[#F58E3C] border border-[#4A2E1B]"
+                              />
+                            )}
+                            <span className="font-display font-bold text-[10.5px] min-[360px]:text-[11px] sm:text-xs text-[#4A2E1B] leading-tight truncate max-w-full">
+                              {isCompactSingle ? 'Ajustes, tarifas y privacidad' : item.shortLabel}
                             </span>
                           </div>
                           {isCompactSingle && (
@@ -710,29 +760,43 @@ export function Navigation({
               ))}
             </div>
 
-            <div className="pt-1 pb-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#4A2E1B]/10">
+            <div className="pt-1.5 pb-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#4A2E1B]/10">
               <PWAInstallButton compact />
-              <div className="flex items-center gap-2 ml-auto">
-                {pinEnabled && (
+              <div className="flex flex-wrap items-center gap-1 min-[360px]:gap-1.5 ml-auto">
+                {onToggleDiscreetMode && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setMoreDrawerOpen(false);
-                      onLock();
-                    }}
-                    className="doodle-pill-btn bg-[#FFFDF7] px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[40px]"
+                    onClick={onToggleDiscreetMode}
+                    className={`doodle-pill-btn px-2.5 min-[360px]:px-3 py-1.5 text-[11px] min-[360px]:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[38px] min-[360px]:min-h-[40px] whitespace-nowrap ${
+                      discreetMode ? 'bg-[#FCE79C]' : 'bg-[#FFFDF7]'
+                    }`}
                   >
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>Bloquear</span>
+                    {discreetMode ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                    <span>{discreetMode ? 'Mostrar' : 'Discreto'}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => {
                     setMoreDrawerOpen(false);
+                    onLock();
+                  }}
+                  className="doodle-pill-btn bg-[#FFFDF7] px-2.5 min-[360px]:px-3 py-1.5 text-[11px] min-[360px]:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[38px] min-[360px]:min-h-[40px] whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Bloquear</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreDrawerOpen(false);
                     onSignOut();
                   }}
-                  className="doodle-pill-btn bg-[#FAD3CB]/70 px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[40px]"
+                  className="doodle-pill-btn bg-[#FAD3CB]/70 px-2.5 min-[360px]:px-3 py-1.5 text-[11px] min-[360px]:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[38px] min-[360px]:min-h-[40px] whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>Salir</span>

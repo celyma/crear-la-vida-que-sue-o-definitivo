@@ -4,6 +4,7 @@ import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import {
   convertAmount,
   formatMoney,
+  getCurrentPeriod,
   getMonthLabelEs,
   roundMoney,
   sumMoney,
@@ -17,6 +18,7 @@ import {
   type CurrencyCode,
   type ExchangeRatesData,
   type Goal,
+  type GoalContribution,
   type Invoice,
   type SectionId,
   type Transaction,
@@ -33,6 +35,7 @@ interface InicioSectionProps {
   transactions: Transaction[];
   budgets: Budget[];
   goals: Goal[];
+  goalContributions?: GoalContribution[];
   invoices?: Invoice[];
   remindersOverview?: PaymentRemindersOverview;
   automationOverview?: AutomationOverview;
@@ -60,6 +63,7 @@ export function InicioSection({
   transactions,
   budgets,
   goals,
+  goalContributions = [],
   invoices = [],
   remindersOverview,
   automationOverview,
@@ -71,6 +75,9 @@ export function InicioSection({
 }: InicioSectionProps) {
   const [selectedCurrencyIdx, setSelectedCurrencyIdx] = useState(0);
 
+  const currentPeriod = getCurrentPeriod();
+  const isCurrentPeriod = selectedPeriod === currentPeriod;
+
   const monthTransactions = useMemo(
     () => transactions.filter((t) => t.date.startsWith(selectedPeriod)),
     [transactions, selectedPeriod]
@@ -79,6 +86,11 @@ export function InicioSection({
   const monthBudgets = useMemo(
     () => budgets.filter((b) => b.period === selectedPeriod),
     [budgets, selectedPeriod]
+  );
+
+  const monthContributions = useMemo(
+    () => goalContributions.filter((c) => c.date.startsWith(selectedPeriod)),
+    [goalContributions, selectedPeriod]
   );
 
   const monthInvoices = useMemo(
@@ -90,6 +102,7 @@ export function InicioSection({
     const activeCodes = new Set<CurrencyCode>();
     monthTransactions.forEach((t) => activeCodes.add(t.currency));
     monthBudgets.forEach((b) => activeCodes.add(b.currency));
+    monthContributions.forEach((c) => activeCodes.add(c.currency));
     if (activeCodes.size === 0) {
       activeCodes.add(settings.defaultCurrency);
     }
@@ -98,9 +111,46 @@ export function InicioSection({
       const txs = monthTransactions.filter((t) => t.currency === c.code);
       const income = sumMoney(txs.filter((t) => t.type === 'income').map((t) => t.amount));
       const expense = sumMoney(txs.filter((t) => t.type === 'expense').map((t) => t.amount));
-      const balance = roundMoney(income - expense);
-      const savingsCapacity = Math.max(0, balance);
-      const savingsPct = income > 0 ? Math.max(0, Math.round((savingsCapacity / income) * 100)) : 0;
+      const savedInGoals = sumMoney(
+        monthContributions.filter((g) => g.currency === c.code).map((g) => g.amount)
+      );
+
+      // Dinero disponible hoy: lo que entró menos lo que gastaste y lo que ya apartaste en metas
+      const availableNow = roundMoney(income - expense - savedInGoals);
+
+      // Vencimientos o gastos fijos pendientes del mes actual en esta moneda
+      const pendingReminderItems = isCurrentPeriod
+        ? (remindersOverview?.pendingItems || []).filter((item) => item.currency === c.code)
+        : [];
+      const reminderNames = new Set(
+        pendingReminderItems.map((i) => i.name.trim().toLowerCase())
+      );
+      const pendingAutoExpenses = isCurrentPeriod
+        ? (automationOverview?.pendingExecutableRules || []).filter(
+            (ev) =>
+              ev.rule.kind === 'recurring_expense' &&
+              ev.rule.currency === c.code &&
+              !reminderNames.has(ev.rule.name.trim().toLowerCase())
+          )
+        : [];
+
+      const pendingBillsEstimated = sumMoney([
+        ...pendingReminderItems
+          .filter((i) => i.estimatedAmount > 0)
+          .map((i) => i.estimatedAmount),
+        ...pendingAutoExpenses
+          .filter((ev) => ev.rule.amount > 0)
+          .map((ev) => ev.rule.amount),
+      ]);
+      const pendingUnestimatedCount =
+        pendingReminderItems.filter((i) => i.estimatedAmount <= 0).length +
+        pendingAutoExpenses.filter((ev) => ev.rule.amount <= 0).length;
+
+      // Disponible para ahorrar a fin de mes: lo disponible hoy menos los pagos pendientes estimados
+      const endOfMonthSaveable = Math.max(0, roundMoney(availableNow - pendingBillsEstimated));
+      const spentPct = income > 0 ? Math.min(100, Math.round((expense / income) * 100)) : 0;
+      const savingsPct =
+        income > 0 ? Math.max(0, Math.round((endOfMonthSaveable / income) * 100)) : 0;
 
       const generalBudget = monthBudgets.find(
         (b) => b.currency === c.code && b.scope === 'general'
@@ -121,15 +171,27 @@ export function InicioSection({
         currency: c.code,
         income,
         expense,
-        balance,
-        savingsCapacity,
+        savedInGoals,
+        availableNow,
+        pendingBillsEstimated,
+        pendingUnestimatedCount,
+        endOfMonthSaveable,
+        spentPct,
         savingsPct,
         budgetLimit,
         budgetPct,
         hasBudget: budgetLimit > 0,
       };
     });
-  }, [monthTransactions, monthBudgets, settings.defaultCurrency]);
+  }, [
+    monthTransactions,
+    monthBudgets,
+    monthContributions,
+    settings.defaultCurrency,
+    isCurrentPeriod,
+    remindersOverview,
+    automationOverview,
+  ]);
 
   const safeIdx = selectedCurrencyIdx < currencySummaries.length ? selectedCurrencyIdx : 0;
   const primarySummary =
@@ -138,19 +200,14 @@ export function InicioSection({
 
   const convertedTotals = useMemo(() => {
     if (!settings.showConvertedTotals || !ratesData || currencySummaries.length <= 1) return null;
-    let totalIncome = 0;
-    let totalExpense = 0;
+    let totalAvailable = 0;
     for (const s of currencySummaries) {
-      const inc = convertAmount(s.income, s.currency, settings.defaultCurrency, ratesData);
-      const exp = convertAmount(s.expense, s.currency, settings.defaultCurrency, ratesData);
-      if (inc === null || exp === null) return null;
-      totalIncome += inc;
-      totalExpense += exp;
+      const av = convertAmount(s.availableNow, s.currency, settings.defaultCurrency, ratesData);
+      if (av === null) return null;
+      totalAvailable += av;
     }
     return {
-      income: roundMoney(totalIncome),
-      expense: roundMoney(totalExpense),
-      balance: roundMoney(totalIncome - totalExpense),
+      availableNow: roundMoney(totalAvailable),
     };
   }, [settings.showConvertedTotals, settings.defaultCurrency, ratesData, currencySummaries]);
 
@@ -173,8 +230,8 @@ export function InicioSection({
         shortTitle: 'Avisos',
         subtitle:
           alertsCount > 0
-            ? `${alertsCount} aviso${alertsCount === 1 ? '' : 's'} de pagos, agenda y reglas`
-            : 'Pagos, agenda y automatizaciones',
+            ? `${alertsCount} aviso${alertsCount === 1 ? '' : 's'} pendiente${alertsCount === 1 ? '' : 's'}`
+            : 'Pagos y vencimientos',
         iconSrc: ILLUSTRATIONS.contadoraAvatar,
         isPhotoIcon: true,
         bgClass: alertsCount > 0 ? 'bg-[#FAD3CB]/60 hover:bg-[#FAD3CB]' : 'bg-[#FFF3CF] hover:bg-[#FCE79C]',
@@ -182,19 +239,19 @@ export function InicioSection({
       {
         id: 'metas',
         title: 'Sueños y metas',
-        shortTitle: 'Mis Sueños',
+        shortTitle: 'Metas',
         subtitle:
           activeGoalsCount > 0
-            ? `${activeGoalsCount} frasquitos activos`
-            : 'Viajar, jubilarme y MP',
+            ? `${activeGoalsCount} frasquito${activeGoalsCount === 1 ? '' : 's'} de ahorro`
+            : 'Tus metas de ahorro',
         iconSrc: ILLUSTRATIONS.metas,
         bgClass: 'bg-[#FFF3CF] hover:bg-[#FCE79C]',
       },
       {
         id: 'asistente',
         title: 'Clara · Asistente',
-        shortTitle: 'Clara · Guía',
-        subtitle: 'Valores al día y ayuda',
+        shortTitle: 'Clara',
+        subtitle: 'Preguntale lo que necesites',
         iconSrc: ILLUSTRATIONS.contadoraAvatar,
         isPhotoIcon: true,
         bgClass: 'bg-[#FCE79C]/85 hover:bg-[#FCE79C]',
@@ -202,7 +259,7 @@ export function InicioSection({
       {
         id: 'movimientos',
         title: 'Movimientos',
-        shortTitle: 'Movimientos',
+        shortTitle: 'Movim.',
         subtitle:
           monthTransactions.length > 0
             ? `${monthTransactions.length} cargados este mes`
@@ -213,11 +270,11 @@ export function InicioSection({
       {
         id: 'facturacion',
         title: 'Facturación',
-        shortTitle: 'Facturación',
+        shortTitle: 'Facturas',
         subtitle:
           monthInvoices.length > 0
-            ? `${monthInvoices.length} facturas en el mes`
-            : 'Carpetas por año y mes',
+            ? `${monthInvoices.length} factura${monthInvoices.length === 1 ? '' : 's'} en el mes`
+            : 'Tus facturas',
         iconSrc: ILLUSTRATIONS.facturacion,
         isPhotoIcon: true,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
@@ -225,18 +282,18 @@ export function InicioSection({
       {
         id: 'presupuesto',
         title: 'Presupuesto',
-        shortTitle: 'Presupuesto',
+        shortTitle: 'Presup.',
         subtitle: primarySummary?.hasBudget
           ? `${Math.round(primarySummary.budgetPct)}% usado este mes`
-          : 'Tope mensual',
+          : 'Tope mensual de gastos',
         iconSrc: ILLUSTRATIONS.presupuesto,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
       },
       {
         id: 'crecimiento',
         title: 'Crecimiento',
-        shortTitle: 'Crecimiento',
-        subtitle: 'Evolución mensual',
+        shortTitle: 'Crecim.',
+        subtitle: 'Cómo venís creciendo',
         iconSrc: ILLUSTRATIONS.crecimiento,
         isPhotoIcon: true,
         bgClass: 'bg-[#E8F2DF]/55 hover:bg-[#E8F2DF]',
@@ -245,15 +302,15 @@ export function InicioSection({
         id: 'historial',
         title: 'Historial',
         shortTitle: 'Historial',
-        subtitle: 'Mes a mes',
+        subtitle: 'Meses anteriores',
         iconSrc: ILLUSTRATIONS.historial,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
       },
       {
         id: 'configuracion',
-        title: 'Configuración',
-        shortTitle: 'Configurar',
-        subtitle: `${settings.defaultCurrency} · PIN · Huella`,
+        title: 'Ajustes y tarifas',
+        shortTitle: 'Ajustes',
+        subtitle: `${settings.defaultCurrency} · Privacidad · Tarifas`,
         iconSrc: ILLUSTRATIONS.configuracion,
         bgClass: 'bg-[#FFF3CF]/70 hover:bg-[#FCE79C]',
       },
@@ -268,16 +325,38 @@ export function InicioSection({
     ]
   );
 
+  const savingsHelperText = focusedSummary
+    ? focusedSummary.pendingBillsEstimated > 0
+      ? `Luego de -${formatMoney(focusedSummary.pendingBillsEstimated, focusedSummary.currency)} por pagar`
+      : focusedSummary.savedInGoals > 0
+      ? `+${formatMoney(focusedSummary.savedInGoals, focusedSummary.currency)} ya apartado a metas`
+      : focusedSummary.pendingUnestimatedCount > 0
+      ? `Faltan ${focusedSummary.pendingUnestimatedCount} pago${focusedSummary.pendingUnestimatedCount === 1 ? '' : 's'} por anotar`
+      : focusedSummary.availableNow > 0
+      ? `${focusedSummary.savingsPct}% de lo que entró este mes`
+      : 'Sin saldo positivo aún'
+    : '';
+
+  const spentHelperText = focusedSummary
+    ? focusedSummary.hasBudget
+      ? `${Math.round(focusedSummary.budgetPct)}% de tu presupuesto`
+      : focusedSummary.income > 0
+      ? `${focusedSummary.spentPct}% de lo que entró`
+      : focusedSummary.expense > 0
+      ? 'Registrado este mes'
+      : 'Sin gastos cargados'
+    : '';
+
   return (
     <div className="h-full min-h-0 flex flex-col gap-2 sm:gap-3 overflow-y-auto overscroll-contain sm:overflow-hidden pb-1 sm:pb-0">
       {/* Compact Header + Quick Actions (md+) + Period */}
-      <div className="shrink-0 flex items-center justify-between gap-2">
+      <div className="shrink-0 flex items-center justify-between gap-1.5 min-[360px]:gap-2">
         <div className="min-w-0 flex items-center gap-2">
           <h1 className="hidden md:block font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Creando la vida que sueño
           </h1>
-          <span className="md:hidden font-display text-sm font-bold text-[#7B583E] truncate">
-            Hola, {settings.displayName || 'Cely'} · Tu mes
+          <span className="md:hidden font-display text-xs min-[360px]:text-sm font-bold text-[#7B583E] truncate">
+            Hola, {settings.displayName || 'Cely'}
           </span>
         </div>
 
@@ -302,7 +381,7 @@ export function InicioSection({
             aria-label="Mes y año"
             value={selectedPeriod}
             onChange={(e) => onChangePeriod(e.target.value)}
-            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 sm:py-1.5 font-display font-semibold text-[11.5px] sm:text-xs text-[#4A2E1B] cursor-pointer min-h-[36px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 sm:py-1.5 font-display font-semibold text-[11px] min-[360px]:text-xs text-[#4A2E1B] cursor-pointer min-h-[36px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-[#F58E3C] max-w-[148px] min-[360px]:max-w-none"
           >
             {availablePeriods.map((p) => (
               <option key={p} value={p}>
@@ -313,28 +392,53 @@ export function InicioSection({
         </div>
       </div>
 
-      {/* Hero Monthly Financial Snapshot */}
+      {/* Hero Snapshot: 3 Crystal-Clear Numbers (Disponible hoy · Cuánto gasté · Para ahorrar a fin de mes) */}
       {focusedSummary && (
         <section
           aria-labelledby="resumen-mensual-heading"
-          className="shrink-0 doodle-card px-3 py-2.5 sm:px-4 sm:py-3 space-y-2"
+          className="shrink-0 doodle-card px-2.5 py-2.5 min-[360px]:px-3.5 sm:px-4 sm:py-3 space-y-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2
-              id="resumen-mensual-heading"
-              className="font-display text-xs sm:text-sm font-bold text-[#7B583E] truncate"
-            >
-              Disponible en {getMonthLabelEs(selectedPeriod)}
-            </h2>
+          {/* 1) Dinero disponible ahora */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <h2
+                id="resumen-mensual-heading"
+                className="font-display text-[11px] min-[360px]:text-xs sm:text-sm font-bold text-[#7B583E]"
+              >
+                Dinero disponible hoy · {getMonthLabelEs(selectedPeriod)}
+              </h2>
+              <p
+                className={`font-numeric font-bold text-xl min-[360px]:text-2xl sm:text-3xl tracking-tight truncate ${
+                  focusedSummary.availableNow >= 0 ? 'text-[#4A2E1B]' : 'text-[#C5422D]'
+                }`}
+              >
+                {formatMoney(focusedSummary.availableNow, focusedSummary.currency)}
+              </p>
+              <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
+                Entraron{' '}
+                <strong className="font-numeric text-[#3C6E29]">
+                  +{formatMoney(focusedSummary.income, focusedSummary.currency)}
+                </strong>
+                {focusedSummary.savedInGoals > 0 ? (
+                  <>
+                    {' '}
+                    · Apartado en metas{' '}
+                    <strong className="font-numeric text-[#4A2E1B]">
+                      {formatMoney(focusedSummary.savedInGoals, focusedSummary.currency)}
+                    </strong>
+                  </>
+                ) : null}
+              </p>
+            </div>
 
             {currencySummaries.length > 1 && (
-              <div className="flex items-center gap-1 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] shrink-0">
+              <div className="flex items-center gap-0.5 p-0.5 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] shrink-0">
                 {currencySummaries.map((c, idx) => (
                   <button
                     key={c.currency}
                     type="button"
                     onClick={() => setSelectedCurrencyIdx(idx)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-display font-bold cursor-pointer ${
+                    className={`px-1.5 min-[360px]:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-display font-bold cursor-pointer ${
                       safeIdx === idx ? 'bg-[#FCE79C] text-[#4A2E1B]' : 'text-[#7B583E]'
                     }`}
                   >
@@ -345,85 +449,46 @@ export function InicioSection({
             )}
           </div>
 
-          <div className="flex items-baseline justify-between gap-2">
-            <p
-              className={`font-numeric font-bold text-xl min-[380px]:text-2xl sm:text-3xl tracking-tight truncate ${
-                focusedSummary.balance >= 0 ? 'text-[#4A2E1B]' : 'text-[#C5422D]'
-              }`}
-            >
-              {formatMoney(focusedSummary.balance, focusedSummary.currency)}
-            </p>
-            <span className="text-[11px] sm:text-xs font-display font-bold text-[#7B583E] shrink-0">
-              {focusedSummary.income > 0 ? `${focusedSummary.savingsPct}% ahorro` : 'Sin ingresos aún'}
-            </span>
-          </div>
-
           <SlimProgressBar
-            percent={focusedSummary.income > 0 ? focusedSummary.savingsPct : 0}
-            fillClass={focusedSummary.balance >= 0 ? 'bg-[#F6D55C]' : 'bg-[#FAD3CB]'}
+            percent={focusedSummary.income > 0 ? focusedSummary.spentPct : 0}
+            fillClass={focusedSummary.availableNow >= 0 ? 'bg-[#F58E3C]' : 'bg-[#C5422D]'}
           />
 
-          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#4A2E1B]/10">
-            <div className="min-w-0 flex items-center justify-between sm:justify-start sm:gap-2">
-              <span className="text-[10.5px] sm:text-xs font-semibold text-[#7B583E]">
-                Ingresos
-              </span>
-              <span className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29] truncate">
-                +{formatMoney(focusedSummary.income, focusedSummary.currency)}
-              </span>
+          {/* 2) Cuánto gasté  &  3) Disponible para ahorrar a fin de mes */}
+          <div className="grid grid-cols-2 gap-1.5 min-[360px]:gap-2 pt-0.5">
+            <div className="rounded-xl border border-[#4A2E1B]/15 bg-[#FBF5E6] px-2 min-[360px]:px-2.5 py-1.5 min-w-0">
+              <p className="text-[10.5px] min-[360px]:text-[11px] font-display font-bold text-[#7B583E] truncate">
+                Cuánto gasté
+              </p>
+              <p className="font-numeric font-bold text-xs min-[360px]:text-sm sm:text-base text-[#C5422D] truncate mt-0.5">
+                {formatMoney(focusedSummary.expense, focusedSummary.currency)}
+              </p>
+              <p className="text-[9.5px] min-[360px]:text-[10px] text-[#7B583E] truncate">
+                {spentHelperText}
+              </p>
             </div>
-            <div className="min-w-0 flex items-center justify-between sm:justify-end sm:gap-2">
-              <span className="text-[10.5px] sm:text-xs font-semibold text-[#7B583E]">
-                Gastos
-              </span>
-              <span className="font-numeric font-bold text-xs sm:text-sm text-[#C5422D] truncate">
-                -{formatMoney(focusedSummary.expense, focusedSummary.currency)}
-              </span>
+
+            <div className="rounded-xl border border-[#4A2E1B]/15 bg-[#E8F2DF]/65 px-2 min-[360px]:px-2.5 py-1.5 min-w-0">
+              <p className="text-[10.5px] min-[360px]:text-[11px] font-display font-bold text-[#3C6E29] truncate">
+                <span className="hidden min-[380px]:inline">Para ahorrar a fin de mes</span>
+                <span className="min-[380px]:hidden">Para ahorrar</span>
+              </p>
+              <p className="font-numeric font-bold text-xs min-[360px]:text-sm sm:text-base text-[#3C6E29] truncate mt-0.5">
+                {formatMoney(focusedSummary.endOfMonthSaveable, focusedSummary.currency)}
+              </p>
+              <p className="text-[9.5px] min-[360px]:text-[10px] text-[#4A2E1B]/80 truncate">
+                {savingsHelperText}
+              </p>
             </div>
           </div>
 
-          {convertedTotals && ratesData && (
-            <p className="hidden sm:block text-[11px] text-[#7B583E] pt-1 border-t border-[#4A2E1B]/10 truncate">
-              Consolidado est. en {settings.defaultCurrency}:{' '}
+          {convertedTotals && (
+            <p className="text-[10.5px] text-[#7B583E] pt-0.5 border-t border-[#4A2E1B]/10 truncate">
+              Disponible total estimado en {settings.defaultCurrency}:{' '}
               <strong className="font-numeric text-[#4A2E1B]">
-                {formatMoney(convertedTotals.balance, settings.defaultCurrency)}
-              </strong>{' '}
-              · {ratesData.source}
+                {formatMoney(convertedTotals.availableNow, settings.defaultCurrency)}
+              </strong>
             </p>
-          )}
-          {ratesData && (
-            <div className="pt-1 border-t border-[#4A2E1B]/10 flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px] text-[#7B583E]">
-              <p className="truncate font-numeric">
-                Oficial <strong className="text-[#4A2E1B]">$ {ratesData.rates.ARS.toLocaleString('es-AR')}</strong>
-                {ratesData.mepVenta ? (
-                  <>
-                    {' '}
-                    · MEP <strong className="text-[#4A2E1B]">$ {ratesData.mepVenta.toLocaleString('es-AR')}</strong>
-                  </>
-                ) : null}
-                {ratesData.blueVenta ? (
-                  <>
-                    {' '}
-                    · Blue <strong className="text-[#4A2E1B]">$ {ratesData.blueVenta.toLocaleString('es-AR')}</strong>
-                  </>
-                ) : null}
-                {' '}
-                · EUR{' '}
-                <strong className="text-[#4A2E1B]">
-                  ${' '}
-                  {(ratesData.eurVenta || ratesData.rates.ARS / ratesData.rates.EUR).toLocaleString('es-AR', {
-                    maximumFractionDigits: 2,
-                  })}
-                </strong>
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigate('configuracion')}
-                className="shrink-0 font-display font-bold text-[#B85B14] hover:underline cursor-pointer"
-              >
-                Ver datos
-              </button>
-            </div>
           )}
         </section>
       )}
@@ -433,16 +498,16 @@ export function InicioSection({
         aria-label="Secciones de la app"
         className="sm:flex-1 sm:min-h-0 flex flex-col sm:overflow-hidden"
       >
-        <div className="sm:flex-1 sm:min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3 content-start sm:content-stretch sm:overflow-y-auto overscroll-contain pr-0.5 pb-1">
+        <div className="sm:flex-1 sm:min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 min-[360px]:gap-2 sm:gap-3 content-start sm:content-stretch sm:overflow-y-auto overscroll-contain pr-0.5 pb-1">
           {sectionTiles.map((tile) => (
             <button
               key={tile.id}
               type="button"
               onClick={() => onNavigate(tile.id)}
-              className={`doodle-card text-center sm:text-left transition-all duration-150 active:scale-[0.97] cursor-pointer px-2 py-2 sm:p-3.5 flex flex-col items-center sm:items-stretch justify-between gap-1.5 sm:gap-2 min-h-[96px] min-[380px]:min-h-[110px] sm:min-h-[124px] ${tile.bgClass}`}
+              className={`doodle-card text-center sm:text-left transition-all duration-150 active:scale-[0.97] cursor-pointer px-1.5 min-[360px]:px-2 py-2 sm:p-3.5 flex flex-col items-center sm:items-stretch justify-between gap-1 min-[360px]:gap-1.5 sm:gap-2 min-h-[88px] min-[360px]:min-h-[100px] sm:min-h-[120px] ${tile.bgClass}`}
             >
-              <div className="w-full flex items-center justify-center sm:justify-between gap-1.5 shrink-0">
-                <p className="font-display font-bold text-[12px] min-[380px]:text-[12.5px] sm:text-base text-[#4A2E1B] truncate leading-tight">
+              <div className="w-full flex items-center justify-center sm:justify-between gap-1 shrink-0">
+                <p className="font-display font-bold text-[11.5px] min-[360px]:text-[12.5px] sm:text-base text-[#4A2E1B] truncate leading-tight">
                   <span className="sm:hidden">{tile.shortTitle}</span>
                   <span className="hidden sm:inline">{tile.title}</span>
                 </p>
@@ -452,19 +517,19 @@ export function InicioSection({
                 />
               </div>
 
-              <div className="flex-1 min-h-[50px] sm:min-h-[54px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
+              <div className="flex-1 min-h-[44px] min-[360px]:min-h-[50px] sm:min-h-[54px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
                 {tile.isPhotoIcon ? (
                   <PhotoIllustrationImg
                     src={tile.iconSrc}
                     alt={tile.shortTitle}
                     framed
-                    className="w-12 h-12 sm:w-14 sm:h-14"
+                    className="w-10 h-10 min-[360px]:w-12 min-[360px]:h-12 sm:w-14 sm:h-14"
                   />
                 ) : (
                   <IllustrationImg
                     src={tile.iconSrc}
                     alt={tile.shortTitle}
-                    className="w-12 h-12 sm:w-14 sm:h-14"
+                    className="w-10 h-10 min-[360px]:w-12 min-[360px]:h-12 sm:w-14 sm:h-14"
                   />
                 )}
                 <p className="hidden sm:block text-xs text-[#7B583E] leading-snug line-clamp-2">
@@ -478,3 +543,4 @@ export function InicioSection({
     </div>
   );
 }
+

@@ -10,6 +10,8 @@ import {
   CloudOff,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Fingerprint,
   KeyRound,
   Lock,
@@ -19,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Timer,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
@@ -34,6 +37,7 @@ import type {
 } from '../../lib/firestoreService.ts';
 import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
 import type { NativeNotificationPermissionState } from '../../lib/nativeNotifications.ts';
+import type { AutoLockPolicy } from '../../lib/offlineSecurity.ts';
 import { DEFAULT_PAYMENT_REMINDERS } from '../../lib/paymentReminders.ts';
 import {
   CURRENCIES,
@@ -109,6 +113,14 @@ interface ConfiguracionSectionProps {
   onDisablePin: () => Promise<void>;
   onEnableBiometric?: () => Promise<{ ok: boolean; error?: string }>;
   onDisableBiometric?: () => void;
+  discreetMode?: boolean;
+  onToggleDiscreetMode?: () => void;
+  autoLockPolicy?: AutoLockPolicy;
+  onChangeAutoLockPolicy?: (policy: AutoLockPolicy) => void;
+  privacyVeilEnabled?: boolean;
+  onTogglePrivacyVeil?: (enabled: boolean) => void;
+  discreetNotifications?: boolean;
+  onToggleDiscreetNotifications?: (enabled: boolean) => void;
   onLockNow: () => void;
   onSignOut: () => Promise<void>;
   onDownloadProjectZip?: () => Promise<void>;
@@ -172,6 +184,14 @@ export function ConfiguracionSection({
   onDisablePin,
   onEnableBiometric,
   onDisableBiometric,
+  discreetMode = false,
+  onToggleDiscreetMode,
+  autoLockPolicy = '5m',
+  onChangeAutoLockPolicy,
+  privacyVeilEnabled = true,
+  onTogglePrivacyVeil,
+  discreetNotifications = false,
+  onToggleDiscreetNotifications,
   onLockNow,
   onSignOut,
   onDownloadProjectZip,
@@ -571,21 +591,21 @@ export function ConfiguracionSection({
         </div>
       </div>
 
-      {/* Mobile/Tablet Native Segmented Switcher */}
-      <div className="lg:hidden shrink-0 grid grid-cols-6 gap-1 p-1 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
+      {/* Mobile/Tablet Native Segmented Switcher (3x2 on very small phones, 6-col pill on >=640px) */}
+      <div className="lg:hidden shrink-0 grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-2xl sm:rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7]">
         {([
           { id: 'prefs', label: 'Moneda' },
           { id: 'auto', label: 'Automat.' },
           { id: 'pagos', label: 'Agenda' },
           { id: 'tarifas', label: 'Tarifas' },
           { id: 'rates', label: 'Cotiz.' },
-          { id: 'security', label: 'Segur.' },
+          { id: 'security', label: 'Seguridad' },
         ] as const).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setMobileTab(tab.id)}
-            className={`min-h-[38px] py-1 px-0.5 rounded-full text-[10px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate whitespace-nowrap ${
+            className={`min-h-[38px] py-1 px-1.5 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate whitespace-nowrap ${
               mobileTab === tab.id
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'
@@ -1805,16 +1825,14 @@ export function ConfiguracionSection({
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <PWAInstallButton compact />
-                {security?.pinEnabled && (
-                  <button
-                    type="button"
-                    onClick={onLockNow}
-                    className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                    Bloquear
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onLockNow}
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  Bloquear
+                </button>
                 <button
                   type="button"
                   onClick={() => void onSignOut()}
@@ -1823,6 +1841,89 @@ export function ConfiguracionSection({
                   <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   Salir
                 </button>
+              </div>
+            </div>
+
+            {/* Privacidad en pantalla y bloqueo automático */}
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] px-2.5 py-2 space-y-2 text-[11px] sm:text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {discreetMode ? (
+                    <EyeOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#B85B14] shrink-0" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#3C6E29] shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-display font-bold text-[#4A2E1B]">Modo discreto en pantalla</p>
+                    <p className="text-[10px] text-[#7B583E]">
+                      Oculta todos los montos con ••••• mientras usás la app en público
+                    </p>
+                  </div>
+                </div>
+                {onToggleDiscreetMode && (
+                  <button
+                    type="button"
+                    onClick={onToggleDiscreetMode}
+                    aria-pressed={discreetMode}
+                    className={`doodle-pill-btn px-3 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 ${
+                      discreetMode
+                        ? 'bg-[#FCE79C] text-[#4A2E1B]'
+                        : 'bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#4A2E1B]'
+                    }`}
+                  >
+                    {discreetMode ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                    <span>{discreetMode ? 'Mostrar montos' : 'Ocultar montos'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#4A2E1B]/10">
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="cfg-autolock"
+                    className="flex items-center gap-1 text-[10.5px] font-bold text-[#7B583E]"
+                  >
+                    <Timer className="w-3 h-3" />
+                    <span>Auto-bloqueo por inactividad</span>
+                  </label>
+                  <select
+                    id="cfg-autolock"
+                    value={autoLockPolicy}
+                    onChange={(e) => onChangeAutoLockPolicy?.(e.target.value as AutoLockPolicy)}
+                    className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2 py-1 text-[11px] sm:text-xs font-semibold text-[#4A2E1B]"
+                  >
+                    <option value="immediate">Inmediato (15 seg o al salir)</option>
+                    <option value="2m">A los 2 minutos</option>
+                    <option value="5m">A los 5 minutos</option>
+                    <option value="15m">A los 15 minutos</option>
+                    <option value="manual">Solo bloqueo manual</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col justify-center gap-1.5">
+                  {onTogglePrivacyVeil && (
+                    <label className="flex items-center gap-2 cursor-pointer text-[11px] text-[#4A2E1B]">
+                      <input
+                        type="checkbox"
+                        checked={privacyVeilEnabled}
+                        onChange={(e) => onTogglePrivacyVeil(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-[#F58E3C] shrink-0"
+                      />
+                      <span>Cortina privada al cambiar de app o pestaña</span>
+                    </label>
+                  )}
+                  {onToggleDiscreetNotifications && (
+                    <label className="flex items-center gap-2 cursor-pointer text-[11px] text-[#4A2E1B]">
+                      <input
+                        type="checkbox"
+                        checked={discreetNotifications}
+                        onChange={(e) => onToggleDiscreetNotifications(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-[#F58E3C] shrink-0"
+                      />
+                      <span>Notificaciones discretas en pantalla bloqueada</span>
+                    </label>
+                  )}
+                </div>
               </div>
             </div>
 

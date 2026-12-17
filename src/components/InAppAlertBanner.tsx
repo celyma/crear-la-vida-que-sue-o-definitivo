@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, BellRing, Check, ChevronRight, Clock, X } from 'lucide-react';
+import { maskMoneyText } from '../lib/currency.ts';
 import type { InAppAlertItem, NativeNotificationPermissionState } from '../lib/nativeNotifications.ts';
 import type { SectionId } from '../types.ts';
 
@@ -43,7 +44,7 @@ export function InAppAlertBanner({
     <aside
       role="status"
       aria-live="polite"
-      className={`fixed top-13 md:top-3.5 right-2.5 left-2.5 md:left-auto md:w-[405px] z-40 rounded-2xl border-2 p-3 shadow-[0_6px_22px_rgba(74,46,27,0.22)] ${bgClass}`}
+      className={`fixed top-[calc(3.25rem+env(safe-area-inset-top))] md:top-3.5 right-2 left-2 min-[360px]:right-2.5 min-[360px]:left-2.5 md:left-auto md:w-[405px] z-40 rounded-2xl border-2 p-2.5 min-[360px]:p-3 shadow-[0_6px_22px_rgba(74,46,27,0.22)] max-h-[calc(100dvh-8.5rem)] overflow-y-auto overscroll-contain ${bgClass}`}
     >
       <div className="flex items-start gap-2.5">
         <span className="w-8 h-8 rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] flex items-center justify-center shrink-0 mt-0.5">
@@ -58,14 +59,16 @@ export function InAppAlertBanner({
           <div className="flex items-start justify-between gap-1.5">
             <div className="min-w-0">
               <p className="font-display font-bold text-xs sm:text-[13px] text-[#4A2E1B] leading-tight">
-                {top.title}
+                {maskMoneyText(top.title)}
                 {extraCount > 0 && (
                   <span className="ml-1.5 text-[10px] font-bold text-[#7B583E]">
                     (+{extraCount} más)
                   </span>
                 )}
               </p>
-              <p className="text-[11px] text-[#4A2E1B]/90 leading-snug mt-0.5">{top.body}</p>
+              <p className="text-[11px] text-[#4A2E1B]/90 leading-snug mt-0.5">
+                {maskMoneyText(top.body)}
+              </p>
             </div>
 
             <button

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
+import { maskMoneyText } from '../../lib/currency.ts';
 import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
 import {
   isAlertSuppressed,
@@ -459,7 +460,9 @@ export function AvisosSection({
                   key={item.id}
                   className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7]/95 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                  <p className="text-xs text-[#4A2E1B] leading-snug min-w-0">{item.shortAlertText}</p>
+                  <p className="text-xs text-[#4A2E1B] leading-snug min-w-0">
+                    {maskMoneyText(item.shortAlertText)}
+                  </p>
                   <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
                     <button
                       type="button"
@@ -493,7 +496,7 @@ export function AvisosSection({
           <p className="text-xs text-[#4A2E1B]/90">
             {resolvedReminders.length > 0
               ? `No tenés recordatorios activos pendientes en ${remindersOverview.currentPeriodLabel}.`
-              : remindersOverview.briefingText}
+              : maskMoneyText(remindersOverview.briefingText)}
           </p>
         )}
       </section>
@@ -633,7 +636,7 @@ export function AvisosSection({
               <p className="text-xs text-[#4A2E1B]/90 leading-snug">
                 {automationOverview.enabledCount === 0
                   ? 'Activá reglas para tus gastos fijos, Pilates (estudio/online), Secretaria virtual, membresías y ventas web.'
-                  : automationOverview.briefingText}
+                  : maskMoneyText(automationOverview.briefingText)}
               </p>
             </div>
           </div>

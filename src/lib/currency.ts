@@ -1,5 +1,46 @@
 import { CURRENCIES, type CurrencyCode, type ExchangeRatesData } from '../types.ts';
 
+const DISCREET_MODE_KEY = 'cely_discreet_mode_v1';
+
+export function readDiscreetMode(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' && window.localStorage.getItem(DISCREET_MODE_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+let moneyAmountsMasked = readDiscreetMode();
+
+export function isMoneyAmountsMasked(): boolean {
+  return moneyAmountsMasked;
+}
+
+export function setMoneyAmountsMasked(masked: boolean): void {
+  moneyAmountsMasked = masked;
+  try {
+    if (typeof window !== 'undefined') {
+      if (masked) {
+        window.localStorage.setItem(DISCREET_MODE_KEY, '1');
+      } else {
+        window.localStorage.removeItem(DISCREET_MODE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function maskMoneyText(text: string): string {
+  if (!moneyAmountsMasked || !text) return text;
+  return text.replace(
+    /(?:US\$|U\$S|€|\$)\s*\d[\d.,]*(?:\s*(?:ARS|USD|EUR))?/gi,
+    '•••••'
+  );
+}
+
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -10,7 +51,7 @@ export function sumMoney(values: number[]): number {
   return totalCents / 100;
 }
 
-export function formatMoney(amount: number, currency: CurrencyCode): string {
+export function formatRawMoney(amount: number, currency: CurrencyCode): string {
   const meta = CURRENCIES.find((c) => c.code === currency);
   const symbol = meta?.symbol ?? '$';
   const rounded = roundMoney(amount);
@@ -19,6 +60,15 @@ export function formatMoney(amount: number, currency: CurrencyCode): string {
     maximumFractionDigits: 2,
   }).format(rounded);
   return `${symbol} ${formatted} ${currency}`;
+}
+
+export function formatMoney(amount: number, currency: CurrencyCode): string {
+  if (moneyAmountsMasked) {
+    const meta = CURRENCIES.find((c) => c.code === currency);
+    const symbol = meta?.symbol ?? '$';
+    return `${symbol} ••••• ${currency}`;
+  }
+  return formatRawMoney(amount, currency);
 }
 
 export function convertAmount(

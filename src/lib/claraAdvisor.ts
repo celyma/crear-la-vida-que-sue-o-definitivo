@@ -30,7 +30,7 @@ import { getLast12Periods } from './assistantSummary.ts';
 import { evaluateAutomations, getStreamLabel } from './automationEngine.ts';
 import {
   convertAmount,
-  formatMoney,
+  formatRawMoney as formatMoney,
   getMonthLabelEs,
   roundMoney,
   sumMoney,

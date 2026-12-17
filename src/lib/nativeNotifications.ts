@@ -8,6 +8,7 @@ const ALERTS_STORE_NAME = 'state';
 const ALERTS_KEY = 'snapshot';
 const NOTIFIED_LOG_KEY = 'notifiedLog';
 const NOTIF_PREF_KEY = 'cely_native_notif_enabled_v1';
+const DISCREET_NOTIFS_KEY = 'cely_discreet_notifs_v1';
 
 export type NativeNotificationPermissionState =
   | 'granted'
@@ -29,6 +30,7 @@ export interface InAppAlertItem {
 export interface AlertsSnapshotForWorker {
   updatedAt: string;
   notificationsEnabled: boolean;
+  discreetNotifications?: boolean;
   paidPeriod: string;
   paidReminderIds: string[];
   invoicesPeriod: string;
@@ -119,6 +121,30 @@ export function setNativeNotificationPreferred(enabled: boolean): void {
   }
 }
 
+export function isDiscreetNotificationsEnabled(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' && window.localStorage.getItem(DISCREET_NOTIFS_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function setDiscreetNotificationsEnabled(enabled: boolean): void {
+  try {
+    if (typeof window !== 'undefined') {
+      if (enabled) {
+        window.localStorage.setItem(DISCREET_NOTIFS_KEY, '1');
+      } else {
+        window.localStorage.removeItem(DISCREET_NOTIFS_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
 function openAlertsDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -159,6 +185,21 @@ async function idbSet(key: string, value: unknown): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(ALERTS_STORE_NAME, 'readwrite');
       tx.objectStore(ALERTS_STORE_NAME).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IDB issues
+  }
+}
+
+async function idbDelete(key: string): Promise<void> {
+  try {
+    const db = await openAlertsDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(ALERTS_STORE_NAME, 'readwrite');
+      tx.objectStore(ALERTS_STORE_NAME).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -275,6 +316,7 @@ export async function syncWorkerAlertsSnapshot(params: {
   const snapshot: AlertsSnapshotForWorker = {
     updatedAt: new Date().toISOString(),
     notificationsEnabled,
+    discreetNotifications: isDiscreetNotificationsEnabled(),
     paidPeriod: remindersOverview.currentPeriod,
     paidReminderIds,
     invoicesPeriod: remindersOverview.currentPeriod,
@@ -298,6 +340,18 @@ export async function syncWorkerAlertsSnapshot(params: {
   };
 
   await idbSet(ALERTS_KEY, snapshot);
+}
+
+export async function clearWorkerAlertsSnapshot(): Promise<void> {
+  await Promise.all([idbDelete(ALERTS_KEY), idbDelete(NOTIFIED_LOG_KEY)]);
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      reg.active?.postMessage({ type: 'CLEAR_PRIVATE_ALERTS' });
+    } catch {
+      // Ignore if SW not ready
+    }
+  }
 }
 
 export async function registerBackgroundAlertSync(): Promise<boolean> {
@@ -378,12 +432,15 @@ export async function dispatchDueNativeNotifications(alerts: InAppAlertItem[]): 
   const log = (await idbGet<Record<string, string>>(NOTIFIED_LOG_KEY)) || {};
   let changed = false;
 
+  const discreet = isDiscreetNotificationsEnabled();
   for (const alert of deliverable.slice(0, 3)) {
     const dedupeKey = alert.tag || alert.id;
     if (log[dedupeKey] === today) continue;
     const sent = await showNativeSystemNotification({
-      title: alert.title,
-      body: alert.body,
+      title: discreet ? 'Aviso privado de Clara' : alert.title,
+      body: discreet
+        ? 'Tenés un vencimiento o recordatorio para revisar dentro de tu espacio privado.'
+        : alert.body,
       tag: alert.tag,
       url: `/#${alert.targetSection}`,
     });

@@ -10,8 +10,7 @@ const APP_MANIFEST = {
   id: '/',
   name: 'Creando la vida que sueño',
   short_name: 'VidaSueño',
-  description:
-    'Finanzas personales privadas, ahorro y metas sincronizadas con la nube.',
+  description: 'Espacio privado de acceso exclusivo.',
   theme_color: '#FBF5E6',
   background_color: '#FBF5E6',
   display: 'standalone' as const,

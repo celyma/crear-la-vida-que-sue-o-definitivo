@@ -49,7 +49,7 @@ import type {
 } from '../types.ts';
 import { deleteInvoiceFileBlob, saveInvoiceFileBlob } from './invoiceFileStore.ts';
 import { roundMoney } from './currency.ts';
-import { AUTHORIZED_EMAIL, db, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, handleFirestoreError, isAuthorizedOwnerUser, OperationType } from './firebase.ts';
 
 function assertSafeId(prefix: string): string {
   const rand = crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -81,10 +81,12 @@ async function safeGetDoc(ref: ReturnType<typeof doc>) {
 }
 
 export async function ensureOwnerBootstrap(user: User): Promise<void> {
-  if (!user.uid || user.email !== AUTHORIZED_EMAIL || !user.emailVerified) {
+  const authorized = await isAuthorizedOwnerUser(user);
+  if (!user.uid || !authorized || !user.email) {
     throw new Error('Acceso privado no autorizado.');
   }
 
+  const normalizedEmail = user.email.trim().toLowerCase();
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   try {
@@ -92,7 +94,7 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
     if (!userSnap.exists()) {
       const writePromise = setDoc(userRef, {
         ownerId: user.uid,
-        email: AUTHORIZED_EMAIL,
+        email: normalizedEmail,
         displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
