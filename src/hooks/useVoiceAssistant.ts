@@ -138,6 +138,7 @@ export function useVoiceAssistant({
   const audioPrimedRef = useRef(false);
   const audioCacheRef = useRef<Map<string, string>>(new Map());
   const speechSeqRef = useRef(0);
+  const pendingAutoPlayRef = useRef<{ id: string; url: string; seq: number } | null>(null);
   const autoSpeakRef = useRef(autoSpeak);
   autoSpeakRef.current = autoSpeak;
   const onTranscriptReadyRef = useRef(onTranscriptReady);
@@ -212,6 +213,7 @@ export function useVoiceAssistant({
 
   const stopSpeaking = useCallback(() => {
     speechSeqRef.current += 1;
+    pendingAutoPlayRef.current = null;
     if (sharedAudioElRef.current) {
       try {
         sharedAudioElRef.current.onended = null;
@@ -263,6 +265,35 @@ export function useVoiceAssistant({
       window.removeEventListener(AUTO_SPEAK_EVENT, onSync);
     };
   }, [stopSpeaking]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const retryPendingAudio = () => {
+      const pending = pendingAutoPlayRef.current;
+      if (!pending || !autoSpeakRef.current || pending.seq !== speechSeqRef.current) return;
+      pendingAutoPlayRef.current = null;
+      const el = sharedAudioElRef.current;
+      if (!el) return;
+      el.muted = false;
+      el.src = pending.url;
+      el.currentTime = 0;
+      setSpeakingId(pending.id);
+      void el.play().then(
+        () => {
+          audioPrimedRef.current = true;
+        },
+        () => {
+          setSpeakingId((cur) => (cur === pending.id ? null : cur));
+        }
+      );
+    };
+    window.addEventListener('pointerdown', retryPendingAudio, { passive: true });
+    window.addEventListener('keydown', retryPendingAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', retryPendingAudio);
+      window.removeEventListener('keydown', retryPendingAudio);
+    };
+  }, []);
 
   useEffect(() => {
     const cache = audioCacheRef.current;
@@ -553,7 +584,8 @@ export function useVoiceAssistant({
         esVoices.find((v) => v.lang.toLowerCase().startsWith('es-ar')) ||
         esVoices[0];
       if (preferredVoice) utter.voice = preferredVoice;
-      utter.rate = 1.0;
+      utter.rate = 1.04;
+      utter.pitch = 1.08;
       utter.onend = () => setSpeakingId((cur) => (cur === id ? null : cur));
       utter.onerror = () => setSpeakingId((cur) => (cur === id ? null : cur));
       setSpeakingId(id);
@@ -605,7 +637,7 @@ export function useVoiceAssistant({
       const clean = stripMarkdownForSpeech(text);
       if (!clean) return;
 
-      const cacheKey = `${id}::${clean.slice(0, 80)}::${clean.length}`;
+      const cacheKey = `clara-zephyr-v1::${id}::${clean.slice(0, 80)}::${clean.length}`;
       const cachedUrl = audioCacheRef.current.get(cacheKey);
       if (cachedUrl) {
         const outcome = await playWavUrl(id, cachedUrl, seq);
@@ -629,7 +661,7 @@ export function useVoiceAssistant({
                     Authorization: `Bearer ${token}`,
                   },
                   body: JSON.stringify({ text: clean }),
-                  signal: AbortSignal.timeout(12000),
+                  signal: AbortSignal.timeout(18000),
                 });
                 if (seq !== speechSeqRef.current) return;
                 if (res.ok) {
@@ -668,6 +700,9 @@ export function useVoiceAssistant({
 
               const outcome = await playWavUrl(id, url, seq);
               // Never downgrade to robotic browser speechSynthesis when we already have Clara's natural voice
+              if (outcome === 'blocked' && autoSpeakRef.current && seq === speechSeqRef.current) {
+                pendingAutoPlayRef.current = { id, url, seq };
+              }
               if (outcome === 'played' || outcome === 'blocked') {
                 return;
               }
@@ -685,7 +720,9 @@ export function useVoiceAssistant({
       }
 
       if (seq !== speechSeqRef.current) return;
-      if (serverAudioFailedOrUnavailable) {
+      // Never switch Clara's voice to a different browser voice while online;
+      // only use the local device fallback when genuinely offline.
+      if (!isOnline && serverAudioFailedOrUnavailable) {
         speakWithBrowserFallback(id, clean);
       }
     },

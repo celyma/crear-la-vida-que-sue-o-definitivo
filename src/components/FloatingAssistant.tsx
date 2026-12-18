@@ -95,6 +95,7 @@ export function FloatingAssistant({
   const messagesRef = useRef<FloatingMessage[]>([]);
   messagesRef.current = messages;
   const speakIfAutoRef = useRef<(id: string, text: string) => void>(() => {});
+  const primeAudioRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     try {
@@ -112,6 +113,7 @@ export function FloatingAssistant({
     async (rawQuestion: string, viaVoice = false) => {
       const clean = rawQuestion.trim();
       if (!clean || loading) return;
+      primeAudioRef.current();
 
       const userMsg: FloatingMessage = {
         id: `u-${Date.now()}-${Math.random()}`,
@@ -166,6 +168,7 @@ export function FloatingAssistant({
     onVoiceError: setError,
   });
   speakIfAutoRef.current = voice.speakIfAutoEnabled;
+  primeAudioRef.current = voice.primeAudioPlayback;
 
   useEffect(() => {
     if (open) {

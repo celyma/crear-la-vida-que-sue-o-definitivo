@@ -798,13 +798,16 @@ export function AsistenteSection({
       );
       setAiReply(result.reply);
       setAiAppliedChanges(result.appliedChanges || []);
-      voice.speakIfAutoEnabled('asistente-reply', result.reply);
       if (questionText) {
+        const nextIdx = aiHistory.slice(-4).length + 1;
+        voice.speakIfAutoEnabled(`asistente-msg-${nextIdx}`, result.reply);
         setAiHistory((prev) => [
           ...prev.slice(-4),
           { sender: 'user', text: questionText },
           { sender: 'assistant', text: result.reply },
         ]);
+      } else {
+        voice.speakIfAutoEnabled('asistente-reply', result.reply);
       }
       if (typeof presetOrEvent !== 'string') {
         setAiQuestion('');

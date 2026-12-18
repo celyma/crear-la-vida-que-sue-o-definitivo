@@ -1948,7 +1948,12 @@ export async function generateMonthlyAssistantAdvice(
         .slice(0, 60)
     : [];
 
-  const extracted = await extractClaraMemoriesAndActions(ai, {
+  const likelyNeedsPreExtraction =
+    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|borr|elimin|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|ejecut|pas[aá]|record[aá]|olvid[aá]|tengo\s+\d+\s+a[ñn]os|cumpl|naci|me\s+llam|trabajo\s+en|estudio\s+|mi\s+web|mi\s+sitio|cliente\s+fijo|aportes?\s+en\s+mi\s+anses|frasco|frasquito\s+ahora|tiene\s+\$?\d)\b/i.test(
+      cleanQuestion
+    );
+
+  const extractorPromise = extractClaraMemoriesAndActions(ai, {
     question: cleanQuestion,
     todayIso,
     selectedPeriod,
@@ -1964,6 +1969,10 @@ export async function generateMonthlyAssistantAdvice(
     reminders: payload.paymentRemindersSummary?.items || [],
     rulesList: payload.automationSummary?.rulesList || [],
   });
+
+  const extracted = likelyNeedsPreExtraction
+    ? await extractorPromise
+    : { memoriesToUpsert: [] as ClaraMemoryDraft[], actions: [] as ClaraDataAction[] };
 
   const systemInstruction = [
     'Te llamás Clara. Sos la confidente integral de la usuaria dentro de su app en Argentina, reuniendo ocho especialidades reales en una sola conversación humana:',
@@ -2237,7 +2246,23 @@ export async function generateMonthlyAssistantAdvice(
         cleanQuestion
       ));
 
-  const needsLiveSearch = !isPureSmallTalkOrLifeOnly && extracted.actions.length === 0;
+  const hasFreshBenchmarks = Boolean(
+    serverBenchmarks &&
+      serverBenchmarks.fetchedAt &&
+      !Number.isNaN(Date.parse(serverBenchmarks.fetchedAt)) &&
+      Date.now() - Date.parse(serverBenchmarks.fetchedAt) < 6 * 60 * 60 * 1000
+  );
+  const asksWebGroundedInfo =
+    /\b(ley|decreto|bolet[ií]n|oficial|moratoria|puam|jubil|anses|noticia|internet|busc[aá]|buscar|vigente|reforma|comisi[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago\s+comisi)\b/i.test(
+      cleanQuestion
+    ) ||
+    (!hasFreshBenchmarks &&
+      /\b(monotributo|arca|afip|recategor|inflaci[oó]n|indec|ipc|d[oó]lar|mep|blue|euro|cotizaci[oó]n|comercio|paritaria|canasta\s+b[aá]sica|cbt|cba)\b/i.test(
+        cleanQuestion
+      ));
+
+  const needsLiveSearch =
+    !isPureSmallTalkOrLifeOnly && extracted.actions.length === 0 && asksWebGroundedInfo;
   const now = Date.now();
   const attempts: { model: string; useSearch: boolean; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [];
 
@@ -2246,22 +2271,22 @@ export async function generateMonthlyAssistantAdvice(
       model: 'gemini-4-hydrogen',
       useSearch: true,
       thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 14000,
+      timeoutMs: 10000,
     });
   }
   if (now > hydrogenCooldownUntil) {
     attempts.push({
       model: 'gemini-4-hydrogen',
       useSearch: false,
-      thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 12000,
+      thinkingLevel: ThinkingLevel.MINIMAL,
+      timeoutMs: 8500,
     });
   }
   attempts.push({
     model: 'gemini-3.5-flash-lite',
     useSearch: false,
     thinkingLevel: ThinkingLevel.MINIMAL,
-    timeoutMs: 15000,
+    timeoutMs: 9000,
   });
 
   let lastErr: unknown = null;
@@ -2303,12 +2328,22 @@ export async function generateMonthlyAssistantAdvice(
         }
       }
 
+      const finalExtracted = likelyNeedsPreExtraction
+        ? extracted
+        : await Promise.race([
+            extractorPromise,
+            new Promise<{ memoriesToUpsert: ClaraMemoryDraft[]; actions: ClaraDataAction[] }>((resolve) =>
+              setTimeout(() => resolve({ memoriesToUpsert: [], actions: [] }), 250)
+            ),
+          ]);
+
       return {
         ok: true,
         reply: text,
         sources: sources.length > 0 ? sources : undefined,
-        memoriesToUpsert: extracted.memoriesToUpsert.length > 0 ? extracted.memoriesToUpsert : undefined,
-        actions: extracted.actions.length > 0 ? extracted.actions : undefined,
+        memoriesToUpsert:
+          finalExtracted.memoriesToUpsert.length > 0 ? finalExtracted.memoriesToUpsert : undefined,
+        actions: finalExtracted.actions.length > 0 ? finalExtracted.actions : undefined,
       };
     } catch (err) {
       lastErr = err;
@@ -2456,9 +2491,13 @@ export async function transcribeAssistantAudio(input: {
   };
 }
 
+const CLARA_TTS_VOICE = 'Zephyr' as const;
+const CLARA_TTS_STYLE =
+  'Always use the exact same voice: a fresh, youthful, bright, warm, fluid Rioplatense Argentine Spanish young woman speaking naturally with a consistent friendly tone, light pace, and clear pronunciation like a close friend. Never switch tone, age, or speaker.';
+
 export async function synthesizeClaraSpeech(
   rawText: string
-): Promise<{ ok: true; audioBase64: string; mimeType: 'audio/wav' } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; audioBase64: string; mimeType: 'audio/wav'; voice: string } | { ok: false; status: number; error: string }> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return {
@@ -2500,46 +2539,58 @@ export async function synthesizeClaraSpeech(
   }
 
   const ttsAi = getV1BetaAiClient(apiKey);
+  let lastErr: unknown = null;
 
-  try {
-    const response = await withTimeout(
-      ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: cleanText,
-                speechMetadata: {
-                  style:
-                    'Warm, fluid, natural, expressive Rioplatense Argentine Spanish female personal advisor and coach speaking smoothly and effortlessly like a close friend',
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await withTimeout(
+        ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: CLARA_TTS_STYLE,
+                  },
                 },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: CLARA_TTS_VOICE },
               },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Kore' },
             },
           },
-        },
-      }),
-      22000,
-      'gemini-3.8-flash-lite-tts'
-    );
+        }),
+        14000,
+        'gemini-3.8-flash-lite-tts'
+      );
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!base64Audio) {
-      return { ok: false, status: 502, error: 'No se pudo generar el audio de la respuesta.' };
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (base64Audio) {
+        return {
+          ok: true,
+          audioBase64: base64Audio,
+          mimeType: 'audio/wav',
+          voice: CLARA_TTS_VOICE,
+        };
+      }
+    } catch (err) {
+      lastErr = err;
+      const status = getErrStatus(err);
+      console.warn(`Clara TTS attempt ${attempt + 1} failed:`, status || (err instanceof Error ? err.message : err));
+      if (status && status >= 400 && status < 500 && status !== 429) {
+        break;
+      }
     }
-
-    return { ok: true, audioBase64: base64Audio, mimeType: 'audio/wav' };
-  } catch (err) {
-    console.error('Clara TTS failed:', err);
-    return { ok: false, status: 502, error: 'No se pudo reproducir la voz de Clara en este momento.' };
   }
+
+  console.error('Clara TTS failed:', lastErr);
+  return { ok: false, status: 502, error: 'No se pudo reproducir la voz de Clara en este momento.' };
 }
