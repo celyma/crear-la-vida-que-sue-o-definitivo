@@ -26,7 +26,10 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall.ts';
-import { computeAccumulatedInflationSince } from '../../lib/claraAdvisor.ts';
+import {
+  computeAccumulatedInflationSince,
+  getRaiseCadenceRecommendation,
+} from '../../lib/claraAdvisor.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
 import type {
@@ -865,6 +868,38 @@ export function ConfiguracionSection({
 
                   return (
                     <>
+                      {(() => {
+                        const cadence = getRaiseCadenceRecommendation(
+                          benchmarksData?.inflation?.monthlyPct ?? 2.2,
+                          benchmarksData?.inflation?.interannualPct
+                        );
+                        return (
+                          <div className="rounded-2xl border border-[#4A2E1B]/20 bg-[#E8F2DF]/70 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                            <p className="text-[10.5px] text-[#4A2E1B] leading-snug">
+                              <strong>Frecuencia sugerida en pesos:</strong> ajustar{' '}
+                              <strong>{cadence.everyMonthsLabel}</strong> ({cadence.cadenceLabel})
+                              según IPC INDEC actual (
+                              {(benchmarksData?.inflation?.monthlyPct ?? 2.2).toLocaleString('es-AR')}
+                              % mensual). {cadence.fxNote}
+                            </p>
+                            {onAskClara && !(ipcInfo && ipcInfo.monthsElapsed > 0 && ipcInfo.pctAccumulated > 0) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAskClara(
+                                    'Revisá mi valor hora de Pilates presencial, Pilates online y cada uno de mis planes asincrónicos de secretaria virtual: decime si están bien o si tengo que aumentar y cada cuánto me conviene aumentar según la inflación de Argentina.'
+                                  )
+                                }
+                                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-0.5 text-[10.5px] font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                <span>Consultar a Clara</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {ipcInfo && ipcInfo.monthsElapsed > 0 && ipcInfo.pctAccumulated > 0 && (
                         <div className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FFF3CF] px-2.5 py-2 space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -904,7 +939,7 @@ export function ConfiguracionSection({
                                   type="button"
                                   onClick={() =>
                                     onAskClara(
-                                      'Revisá mis tarifas actuales y mis planes de secretaria virtual según la inflación acumulada y los valores de mercado hoy.'
+                                      'Revisá mi valor hora de Pilates presencial, Pilates online y cada uno de mis planes asincrónicos de secretaria virtual: decime si están bien o si tengo que aumentar y cada cuánto me conviene aumentar según la inflación de Argentina.'
                                     )
                                   }
                                   className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-0.5 text-[10.5px] font-display font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -1788,6 +1823,25 @@ export function ConfiguracionSection({
                         $ {benchmarksData.costOfLiving.cbtAdultArs.toLocaleString('es-AR')}
                       </strong>
                     </p>
+                    {benchmarksData.retirement && (
+                      <p>
+                        Jubilación mínima ANSES ({benchmarksData.retirement.periodLabel}):{' '}
+                        <strong className="font-numeric">
+                          $ {benchmarksData.retirement.totalMinPensionArs.toLocaleString('es-AR')}
+                        </strong>{' '}
+                        (con bono) · Mujeres {benchmarksData.retirement.femaleAge} años /{' '}
+                        {benchmarksData.retirement.requiredYears} de aportes · PUAM{' '}
+                        <strong className="font-numeric">
+                          $ {(
+                            benchmarksData.retirement.puamArs ??
+                            Math.round(
+                              benchmarksData.retirement.minPensionArs * 0.8 +
+                                benchmarksData.retirement.bonusArs
+                            )
+                          ).toLocaleString('es-AR')}
+                        </strong>
+                      </p>
+                    )}
                     {benchmarksData.liveSourcesUsed?.length > 0 && (
                       <p className="text-[10px] text-[#7B583E] truncate">
                         Fuentes vivas: {benchmarksData.liveSourcesUsed.join(' · ')}

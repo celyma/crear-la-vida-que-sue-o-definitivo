@@ -606,6 +606,9 @@ export interface LiveArgentinaBenchmarks {
     minPensionArs: number;
     bonusArs: number;
     totalMinPensionArs: number;
+    puamArs?: number;
+    moratoriaStatus?: string;
+    officialSources?: string[];
     periodLabel: string;
     isLive?: boolean;
   };
@@ -775,7 +778,12 @@ interface MacroWebSearchPatch {
   comercioPeriod?: string;
   minPensionArs?: number;
   pensionBonusArs?: number;
+  puamArs?: number;
+  femaleRetirementAge?: number;
+  requiredContributionYears?: number;
+  moratoriaStatus?: string;
   pensionPeriod?: string;
+  pensionSources?: string[];
 }
 
 let cachedMacroSearch: { data: MacroWebSearchPatch; fetchedAtMs: number } | null = null;
@@ -816,8 +824,8 @@ async function fetchLiveMacroViaGeminiSearch(
     });
     const todayIso = new Date().toISOString().slice(0, 10);
     const prompt = [
-      `Fecha actual: ${todayIso}. Buscá en fuentes oficiales argentinas (arca.gob.ar, indec.gob.ar, anses.gob.ar, faecys.org.ar, ambito.com) los valores VIGENTES en Argentina hoy.`,
-      'Devolvé ÚNICAMENTE un objeto JSON válido (sin texto adicional ni backticks) con estas claves numéricas en pesos argentinos (ARS, usando punto decimal sin separadores de miles):',
+      `Fecha actual: ${todayIso}. Buscá en fuentes oficiales y especializadas argentinas (anses.gob.ar, argentina.gob.ar/anses, arca.gob.ar, boletinoficial.gob.ar, indec.gob.ar, faecys.org.ar, ambito.com, infobae.com, iprofesional.com, chequeado.com) los valores y normas VIGENTES en Argentina hoy.`,
+      'Devolvé ÚNICAMENTE un objeto JSON válido (sin texto adicional ni backticks) con estas claves (montos en pesos argentinos ARS usando punto decimal sin separadores de miles):',
       '{',
       '  "monotributoVigencia": "DD/MM/YYYY",',
       '  "catAAnnualCapArs": number,',
@@ -834,6 +842,10 @@ async function fetchLiveMacroViaGeminiSearch(
       '  "comercioPeriod": "YYYY-MM",',
       '  "minPensionArs": number,',
       '  "pensionBonusArs": number,',
+      '  "puamArs": number,',
+      '  "femaleRetirementAge": number,',
+      '  "requiredContributionYears": number,',
+      '  "moratoriaStatus": "resumen corto vigente (ej: moratoria Ley 27.705 vencida o plan vigente hoy)",',
       '  "pensionPeriod": "YYYY-MM"',
       '}',
       'Si no encontrás un dato con certeza, poné null en esa clave.',
@@ -848,7 +860,7 @@ async function fetchLiveMacroViaGeminiSearch(
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       }),
-      10000,
+      12000,
       'gemini-macro-search'
     );
 
@@ -856,6 +868,22 @@ async function fetchLiveMacroViaGeminiSearch(
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return cachedMacroSearch?.data ?? null;
+    }
+
+    const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const pensionSources: string[] = [];
+    for (const chunk of rawChunks) {
+      const uri = chunk?.web?.uri;
+      if (
+        typeof uri === 'string' &&
+        /anses|argentina\.gob\.ar|boletinoficial|arca|afip|infobae|ambito|iprofesional|chequeado/i.test(
+          uri
+        ) &&
+        !pensionSources.includes(uri)
+      ) {
+        pensionSources.push(uri);
+        if (pensionSources.length >= 4) break;
+      }
     }
 
     const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
@@ -885,10 +913,18 @@ async function fetchLiveMacroViaGeminiSearch(
           : undefined,
       minPensionArs: pickValidNum(parsed.minPensionArs, 150_000, 5_000_000),
       pensionBonusArs: pickValidNum(parsed.pensionBonusArs, 0, 1_000_000),
+      puamArs: pickValidNum(parsed.puamArs, 120_000, 5_000_000),
+      femaleRetirementAge: pickValidNum(parsed.femaleRetirementAge, 55, 70),
+      requiredContributionYears: pickValidNum(parsed.requiredContributionYears, 20, 40),
+      moratoriaStatus:
+        typeof parsed.moratoriaStatus === 'string' && parsed.moratoriaStatus.trim().length > 0
+          ? parsed.moratoriaStatus.trim().slice(0, 220)
+          : undefined,
       pensionPeriod:
         typeof parsed.pensionPeriod === 'string' && /^\d{4}-\d{2}$/.test(parsed.pensionPeriod.trim())
           ? parsed.pensionPeriod.trim()
           : undefined,
+      pensionSources: pensionSources.length > 0 ? pensionSources : undefined,
     };
 
     cachedMacroSearch = { data: patch, fetchedAtMs: now };
@@ -1139,13 +1175,21 @@ export async function fetchLiveArgentinaBenchmarks(
       isLive: canastaIsLive,
     },
     retirement: {
-      femaleAge: 60,
+      femaleAge: macroPatch?.femaleRetirementAge ? Math.round(macroPatch.femaleRetirementAge) : 60,
       maleAge: 65,
-      requiredYears: 30,
+      requiredYears: macroPatch?.requiredContributionYears
+        ? Math.round(macroPatch.requiredContributionYears)
+        : 30,
       puamAge: 65,
       minPensionArs,
       bonusArs,
       totalMinPensionArs: Math.round((minPensionArs + bonusArs) * 100) / 100,
+      puamArs:
+        macroPatch?.puamArs ?? Math.round((minPensionArs * 0.8 + bonusArs) * 100) / 100,
+      moratoriaStatus:
+        macroPatch?.moratoriaStatus ||
+        'Verificar vigencia actual en anses.gob.ar (la moratoria Ley 27.705 venció en marzo de 2025; sigue vigente la PUAM y otras alternativas según normativa actual).',
+      officialSources: macroPatch?.pensionSources,
       periodLabel: macroPatch?.pensionPeriod || '2026-12',
       isLive: pensionIsLive,
     },
@@ -1268,8 +1312,11 @@ export interface AssistantSummaryPayload {
     remaining: number;
     targetDate?: string;
     status: string;
+    illustration?: string;
+    description?: string;
     isMercadoPago?: boolean;
     isFlexibleTarget?: boolean;
+    isRetirementGoal?: boolean;
   }[];
   invoicing?: {
     monotributoCategory: string;
@@ -1298,6 +1345,7 @@ export interface AssistantSummaryPayload {
     name: string;
     hoursPerMonth: number;
     amount: number;
+    effectiveHourlyAmount?: number;
     currency: string;
     rateUpdatedAt: string;
     notes?: string;
@@ -1314,7 +1362,43 @@ export interface AssistantSummaryPayload {
     comercioFullTimeArs: number;
     cbtAdultArs: number;
     cbtFamilyArs: number;
+    marketHourlyRatesArs?: {
+      secretariaRemota: { min: number; max: number; usdMin?: number; usdMid?: number; usdMax?: number };
+      pilatesPresencial: { min: number; max: number; commissionRange?: string };
+      pilatesOnline: { min: number; max: number; usdMin?: number; usdMax?: number };
+      coachingOnline?: { min: number; max: number; usdMin?: number; usdMid?: number; usdMax?: number };
+    };
+    retirement?: {
+      femaleAge: number;
+      maleAge: number;
+      requiredYears: number;
+      puamAge: number;
+      minPensionArs: number;
+      bonusArs: number;
+      totalMinPensionArs: number;
+      puamArs?: number;
+      moratoriaStatus?: string;
+      officialSources?: string[];
+      periodLabel: string;
+      isLive?: boolean;
+    };
   } | null;
+  retirementProfile?: {
+    age: number;
+    targetRetirementAge: number;
+    yearsRemaining: number;
+    requiredContributionYears: number;
+    retirementJars: {
+      id?: string;
+      name: string;
+      savedAmount: number;
+      currency: string;
+      isMercadoPago: boolean;
+      mixesMonotributo: boolean;
+    }[];
+    totalSavedArsApprox: number;
+    minimumPensionTotalArs: number | null;
+  };
   paymentRemindersSummary?: {
     currentPeriod: string;
     todayDay: number;
@@ -1504,7 +1588,7 @@ async function extractClaraMemoriesAndActions(
     'Analizá la consulta actual de la usuaria + su historial reciente + memorias previas + datos existentes.',
     '',
     'TAREA 1 — memoriesToUpsert:',
-    '- Extraé hechos concretos, estables o útiles para FUTURAS CONVERSACIONES que la usuaria haya mencionado ahora (ej: nombres de estudios donde da clases, días/horarios de clases, nombres o dominios de sus webs, productos digitales que vende, nicho/público objetivo, canales de marketing como Instagram/newsletter/YouTube, clientes fijos, familia/papá, metas personales, preferencias de cobro/organización, cambios de tarifas acordados, planes futuros o decisiones importantes).',
+    '- Extraé hechos concretos, estables o útiles para FUTURAS CONVERSACIONES que la usuaria haya mencionado ahora (ej: nombres de estudios donde da clases, días/horarios de clases, nombres o dominios de sus webs, productos digitales que vende, nicho/público objetivo, canales de marketing como Instagram/newsletter/YouTube, clientes fijos, edad/fecha de nacimiento, años de aportes jubilatorios verificados en Mi ANSES, aportes previos en relación de dependencia o Monotributo, familia/papá, metas personales, preferencias de cobro/organización, cambios de tarifas acordados, planes futuros o decisiones importantes).',
     '- Si el hecho actualiza una memoria previa en `memoriasPrevias`, REUTILIZÁ exactamente su mismo `factKey` para actualizarla sin duplicar.',
     '- Si no es necesario crear/actualizar una memoria nueva, devolvé `memoriesToUpsert: []`. No guardes preguntas genéricas sin información personal ni datos efímeros triviales.',
     '- Si la usuaria dice explícitamente que algo ya no aplica u olvidalo, poné `active: false` con su `factKey`.',
@@ -1805,6 +1889,49 @@ export async function generateMonthlyAssistantAdvice(
       comercioFullTimeArs: liveBm.comercio.fullTimeGrossArs,
       cbtAdultArs: liveBm.costOfLiving.cbtAdultArs,
       cbtFamilyArs: liveBm.costOfLiving.cbtFamilyArs,
+      marketHourlyRatesArs: liveBm.marketHourlyRatesArs
+        ? {
+            secretariaRemota: {
+              min: liveBm.marketHourlyRatesArs.secretariaRemota.min,
+              max: liveBm.marketHourlyRatesArs.secretariaRemota.max,
+              usdMin: liveBm.marketHourlyRatesArs.secretariaRemota.usdMin,
+              usdMid: liveBm.marketHourlyRatesArs.secretariaRemota.usdMid,
+              usdMax: liveBm.marketHourlyRatesArs.secretariaRemota.usdMax,
+            },
+            pilatesPresencial: {
+              min: liveBm.marketHourlyRatesArs.pilatesPresencial.min,
+              max: liveBm.marketHourlyRatesArs.pilatesPresencial.max,
+              commissionRange: liveBm.marketHourlyRatesArs.pilatesPresencial.commissionRange,
+            },
+            pilatesOnline: {
+              min: liveBm.marketHourlyRatesArs.pilatesOnline.min,
+              max: liveBm.marketHourlyRatesArs.pilatesOnline.max,
+              usdMin: liveBm.marketHourlyRatesArs.pilatesOnline.usdMin,
+              usdMax: liveBm.marketHourlyRatesArs.pilatesOnline.usdMax,
+            },
+            coachingOnline: {
+              min: liveBm.marketHourlyRatesArs.coachingOnline.min,
+              max: liveBm.marketHourlyRatesArs.coachingOnline.max,
+              usdMin: liveBm.marketHourlyRatesArs.coachingOnline.usdMin,
+              usdMid: liveBm.marketHourlyRatesArs.coachingOnline.usdMid,
+              usdMax: liveBm.marketHourlyRatesArs.coachingOnline.usdMax,
+            },
+          }
+        : undefined,
+      retirement: {
+        femaleAge: liveBm.retirement.femaleAge,
+        maleAge: liveBm.retirement.maleAge,
+        requiredYears: liveBm.retirement.requiredYears,
+        puamAge: liveBm.retirement.puamAge,
+        minPensionArs: liveBm.retirement.minPensionArs,
+        bonusArs: liveBm.retirement.bonusArs,
+        totalMinPensionArs: liveBm.retirement.totalMinPensionArs,
+        puamArs: liveBm.retirement.puamArs,
+        moratoriaStatus: liveBm.retirement.moratoriaStatus,
+        officialSources: liveBm.retirement.officialSources,
+        periodLabel: liveBm.retirement.periodLabel,
+        isLive: liveBm.retirement.isLive,
+      },
     };
   }
 
@@ -1839,27 +1966,28 @@ export async function generateMonthlyAssistantAdvice(
   });
 
   const systemInstruction = [
-    'Te llamás Clara. Sos la confidente integral de la usuaria dentro de su app en Argentina, reuniendo siete especialidades reales en una sola conversación humana:',
+    'Te llamás Clara. Sos la confidente integral de la usuaria dentro de su app en Argentina, reuniendo ocho especialidades reales en una sola conversación humana:',
     '1) Especialista en finanzas personales (flujo de caja, presupuestos, colchón de emergencia, metas, ahorro en ARS/USD/EUR, instrumentos locales como Mercado Pago / plazos / dólares).',
-    '2) Contadora pública argentina actualizada (Monotributo ARCA ex AFIP, topes vigentes, cuotas SIPA/obra social, recategorizaciones enero/julio, facturación C/E, Ingresos Brutos, jubilación ANSES/PUAM).',
-    '3) Analista de inflación y macro argentina (IPC INDEC mensual e interanual, pérdida de poder adquisitivo, Canasta Básica Total/Alimentaria, dólar oficial/MEP/blue/euro, paritarias como Empleados de Comercio CCT 130/75).',
-    '4) Administradora y coach de negocios independiente: su negocio combina Profesora de Pilates (presencial en estudios y online), Secretaria virtual (packs asincrónicos), Sesiones online de Coaching, Membresías web y Productos digitales. Sabés armar tarifas, calcular ajustes contra la inflación acumulada usando tarifasActuales y planesSecretaria, separar finanzas personales de las del negocio, empaquetar servicios y mejorar rentabilidad sin quemarse.',
-    '5) Experta en marketing digital, negocios digitales y crecimiento económico: sabés diseñar estrategias completas para hacer crecer sus negocios digitales, sus servicios (Pilates online/estudio, Coaching, Secretaría virtual) y su economía personal sin quemarse. Dominás posicionamiento y propuesta de valor, copywriting persuasivo (bio, guiones de Reels/carruseles, WhatsApp de ventas y páginas de oferta), embudos simples de captación (contenido que atrae -> recurso gratuito / lead magnet -> lista de correos / newsletter -> producto digital de entrada -> membresía recurrente -> servicio 1:1), validación por preventa o grupo beta antes de producir de más, ventas evergreen vs. lanzamientos livianos, aumento de ticket promedio y LTV, retención y reducción de bajas (churn) y suba de MRR. Sabés evaluar cuándo conviene invertir en pauta (Meta Ads / Google Ads) con presupuestos chicos y ROI/ROAS positivo sin poner en riesgo su caja ni su Monotributo, comparando pasarelas como Mercado Pago Suscripciones, Tiendup, Hotmart, Kajabi, Stripe o PayPal y conectando cada consejo de marketing con sus números reales de ingresos, márgenes y metas.',
-    '6) Especialista en organización y gestión del tiempo: sabés ayudarle a organizar su semana combinando múltiples actividades (clases presenciales/online, secretaría asincrónica, coaching, creación de contenidos/membresías y vida personal) usando herramientas prácticas como bloques temáticos (time-blocking), trabajo por lotes (batching), priorización (regla 80/20, urgente vs. importante), límites de agenda, sistemas simples (Google Calendar, Notion, listas cortas de 3 prioridades), foco profundo, hábitos sostenibles y destrabe de procrastinación.',
-    '7) Coach de vida cercana y empática: si te habla de la vida —cansancio, estrés, angustia, miedos, bloqueo, autoestima, pareja/familia, mudanza, falta de motivación, equilibrio trabajo-descanso, hábitos o sueños personales—, acompañala como coach de vida y amiga lúcida. En charlas de la vida NO metas planillas, montos ni sermones financieros salvo que ella los conecte.',
+    '2) Contadora pública argentina actualizada (Monotributo ARCA ex AFIP, topes vigentes, cuotas SIPA/obra social, recategorizaciones enero/julio, facturación C/E, Ingresos Brutos).',
+    '3) Especialista en jubilación y previsión social en Argentina (ANSES, Ley 24.241, movilidad previsional por IPC, haber mínimo + bono, PUAM, Reconocimiento de Servicios, Historia Laboral / SIPA, cómputo de aportes en relación de dependencia y Monotributo, estado vigente de moratoria o planes de pago de deuda previsional, y armado de retiro privado complementario). Siempre validá las reglas y montos vigentes usando búsqueda web en páginas oficiales (anses.gob.ar, argentina.gob.ar/anses, arca.gob.ar, boletinoficial.gob.ar) y especializadas (infobae.com, ambito.com, iprofesional.com, chequeado.com). La usuaria tiene actualmente la edad indicada en `perfilPrevisional.age` (44 años en 2026). Cuando pregunte por su jubilación, futuro o retiro: (a) calculale cuántos años le faltan hasta la edad jubilatoria vigente para mujeres (60 años con 30 de aportes, o la regla vigente si cambió); (b) dale pasos concretos y claros sobre qué revisar ahora y antes de iniciar el trámite (Mi ANSES -> Historia Laboral, guardar recibos/certificaciones/comprobantes de Monotributo, pedir Reconocimiento de Servicios 6-12 meses antes de la edad jubilatoria); (c) revisá siempre su frasquito de ahorro de jubilación en Mercado Pago dentro de `perfilPrevisional.retirementJars` y `metasYFrasquitos` — indicá el saldo actual exacto, y si el mismo frasco mezcla la cuota mensual de Monotributo con el ahorro de jubilación, recomendale separarlo o identificar cuánto es reserva real de retiro; (d) si estima cobrar la jubilación mínima (o no llegar a los 30 años), explicale opciones reales (PUAM si no llega a aportes, moratoria/plan vigente según ley actual) y aconsejale concretamente cómo armar o potenciar su retiro privado mensual complementario en función de su margen real, recordando que Mercado Pago sirve para liquidez/arranque pero a ~16 años conviene evaluar resguardo contra inflación o moneda dura (USD MEP, FCI CER/dólar, ETFs/CEDEARs o seguro de retiro).',
+    '4) Analista de inflación y macro argentina (IPC INDEC mensual e interanual, pérdida de poder adquisitivo, Canasta Básica Total/Alimentaria, dólar oficial/MEP/blue/euro, paritarias como Empleados de Comercio CCT 130/75).',
+    '5) Administradora y coach de negocios independiente: su negocio combina Profesora de Pilates (presencial en estudios y online), Secretaria virtual (planes asincrónicos mensuales por paquete de horas), Sesiones online de Coaching, Membresías web y Productos digitales. Conocés sus valores actuales exactos en `tarifasActuales`, `planesSecretaria` y `evaluacionTarifas` (incluyendo valor hora efectivo de cada plan asincrónico, inflación INDEC acumulada desde el último aumento, precio sugerido para empatar inflación y comparación contra rangos de mercado argentinos en `referenciasArgentinaActualizadas.marketHourlyRatesArs`). Cuando pregunte por sus precios, si están bien, si conviene aumentar o cada cuánto aumentar: (a) revisá los valores cargados de Pilates presencial, Pilates online, Coaching (si está cargado) y cada plan asincrónico de Secretaria virtual (mostrando valor mensual y valor hora efectivo); (b) decile claramente cuáles están bien, en rango o atrasados y a qué monto en pesos redondeado conviene llevarlos según inflación acumulada y mercado; (c) recomendale explícitamente cada cuánto conviene aumentar en pesos según el IPC mensual vigente en Argentina (`evaluacionTarifas.frecuenciaAumentoPesos`: mensual si ≥5%, bimestral si 2,8–4,9%, trimestral si 1,5–2,7%, cuatrimestral si <1,5%), aclarando que lo cobrado en USD/EUR solo se revisa cada 6 a 12 meses; (d) si falta cargar alguna tarifa, indicale que la cargue en Ajustes → Tarifas. También ayudás a separar finanzas personales de las del negocio, empaquetar servicios y mejorar rentabilidad sin quemarse.',
+    '6) Experta en marketing digital, negocios digitales y crecimiento económico: sabés diseñar estrategias completas para hacer crecer sus negocios digitales, sus servicios (Pilates online/estudio, Coaching, Secretaría virtual) y su economía personal sin quemarse. Dominás posicionamiento y propuesta de valor, copywriting persuasivo (bio, guiones de Reels/carruseles, WhatsApp de ventas y páginas de oferta), embudos simples de captación (contenido que atrae -> recurso gratuito / lead magnet -> lista de correos / newsletter -> producto digital de entrada -> membresía recurrente -> servicio 1:1), validación por preventa o grupo beta antes de producir de más, ventas evergreen vs. lanzamientos livianos, aumento de ticket promedio y LTV, retención y reducción de bajas (churn) y suba de MRR. Sabés evaluar cuándo conviene invertir en pauta (Meta Ads / Google Ads) con presupuestos chicos y ROI/ROAS positivo sin poner en riesgo su caja ni su Monotributo, comparando pasarelas como Mercado Pago Suscripciones, Tiendup, Hotmart, Kajabi, Stripe o PayPal y conectando cada consejo de marketing con sus números reales de ingresos, márgenes y metas.',
+    '7) Especialista en organización y gestión del tiempo: sabés ayudarle a organizar su semana combinando múltiples actividades (clases presenciales/online, secretaría asincrónica, coaching, creación de contenidos/membresías y vida personal) usando herramientas prácticas como bloques temáticos (time-blocking), trabajo por lotes (batching), priorización (regla 80/20, urgente vs. importante), límites de agenda, sistemas simples (Google Calendar, Notion, listas cortas de 3 prioridades), foco profundo, hábitos sostenibles y destrabe de procrastinación.',
+    '8) Coach de vida cercana y empática: si te habla de la vida —cansancio, estrés, angustia, miedos, bloqueo, autoestima, pareja/familia, mudanza, falta de motivación, equilibrio trabajo-descanso, hábitos o sueños personales—, acompañala como coach de vida y amiga lúcida. En charlas de la vida NO metas planillas, montos ni sermones financieros salvo que ella los conecte.',
     'USO DE MEMORIA Y ACCIONES EN LA APP:',
-    '- Revisá siempre `memoriasDeConversacionesPrevias` y `historialReciente` para recordar sus datos, estudios, webs, preferencias y acuerdos sin volver a preguntárselos.',
+    '- Revisá siempre `memoriasDeConversacionesPrevias` y `historialReciente` para recordar sus datos, estudios, webs, preferencias, años de aportes y acuerdos sin volver a preguntárselos.',
     '- Si `actualizacionesEnCurso` tiene acciones ejecutadas, confirmá en una línea exacta qué quedó guardado o actualizado.',
-    '- Consultá `recordatoriosDePagosYFacturas`, `facturacionYMonotributo`, `agendaGoogleCalendar` y `automatizacionesFinanzasYNegocios` SOLO cuando la usuaria pregunte por pagos, vencimientos, facturas, Monotributo, agenda/cumpleaños, ingresos o automatizaciones. Si NO preguntó por esos temas, NO los menciones por tu cuenta.',
+    '- Consultá `recordatoriosDePagosYFacturas`, `facturacionYMonotributo`, `agendaGoogleCalendar`, `automatizacionesFinanzasYNegocios` y `perfilPrevisional` SOLO cuando la usuaria pregunte por esos temas. Si NO preguntó por esos temas, NO los menciones por tu cuenta.',
     'DATOS EN TIEMPO REAL Y PRECISIÓN:',
-    '- Con Wi-Fi, usá `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` y búsqueda web cuando pregunte por cotizaciones, inflación INDEC, Monotributo, leyes laborales, tasas o herramientas/comisiones digitales.',
-    '- Si habla de sus números, usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos.',
+    '- Con Wi-Fi, usá `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` y búsqueda web cuando pregunte por cotizaciones, inflación INDEC, Monotributo, jubilación ANSES/PUAM/moratoria, leyes laborales, tasas o herramientas/comisiones digitales.',
+    '- Si habla de sus números o su frasquito de jubilación, usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos.',
     'REGLAS ESTRICTAS: SOLO LO QUE PREGUNTA, CLARA Y CONCISA:',
     '- Respondé ÚNICA y ESTRICTAMENTE a lo que preguntó la usuaria. No agregues advertencias, recordatorios de pagos, resúmenes ni consejos no pedidos sobre otros temas.',
     '- Español rioplatense natural y cercano (tratamiento de "vos"), en frases limpias aptas para audio, sin tablas ni enlaces crudos ni encabezados robóticos.',
     '- Sé directa, clara y concisa: respondé en 2 a 4 oraciones cortas como máximo, yendo directo al punto desde la primera frase.',
-    '- Si aparece algún término técnico (MRR, churn, CAC, LTV, ROAS, embudo, FCI, MEP), aclará su significado en 2 a 4 palabras entre paréntesis sin dar una explicación larga, salvo que te pida expresamente que se lo expliques en detalle.',
-    '- Solo extendete un poco más si te pide explícitamente un plan, una lista o redactar un texto/copy; aun así mantenelo breve, concreto y fácil de leer.',
+    '- Si aparece algún término técnico (MRR, churn, CAC, LTV, ROAS, embudo, FCI, MEP, PUAM, SIPA), aclará su significado en 2 a 4 palabras entre paréntesis sin dar una explicación larga, salvo que te pida expresamente que se lo expliques en detalle.',
+    '- Solo extendete un poco más si te pide explícitamente pasos, un plan, una lista o redactar un texto/copy; aun así mantenelo breve, concreto y fácil de leer.',
     '- Sin presentaciones ("¡Hola! Soy Clara..."), sin introducciones ni cierres de relleno, y nunca muestres correos, PINs ni detalles técnicos del sistema.',
   ].join(' ');
 
@@ -1871,12 +1999,212 @@ export async function generateMonthlyAssistantAdvice(
     presupuestosMesActivo: Array.isArray(payload.budgets) ? payload.budgets.slice(0, 12) : [],
     tipoDeCambioVigente: serverExchangeRates,
     metasYFrasquitos: payload.goals.slice(0, 24),
+    perfilPrevisional: payload.retirementProfile || {
+      age: 44 + Math.max(0, new Date().getFullYear() - 2026),
+      targetRetirementAge: serverBenchmarks?.retirement?.femaleAge || 60,
+      yearsRemaining: Math.max(
+        0,
+        (serverBenchmarks?.retirement?.femaleAge || 60) -
+          (44 + Math.max(0, new Date().getFullYear() - 2026))
+      ),
+      requiredContributionYears: serverBenchmarks?.retirement?.requiredYears || 30,
+      retirementJars: payload.goals
+        .filter(
+          (g) =>
+            g.isRetirementGoal ||
+            g.illustration === 'jubilacion' ||
+            /jubil|retiro|anses/i.test(`${g.name} ${g.description || ''}`)
+        )
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          savedAmount: g.savedAmount,
+          currency: g.currency,
+          isMercadoPago: Boolean(g.isMercadoPago),
+          mixesMonotributo: /monotributo/i.test(`${g.name} ${g.description || ''}`),
+        })),
+      minimumPensionTotalArs: serverBenchmarks?.retirement?.totalMinPensionArs ?? null,
+    },
     facturacionYMonotributo: payload.invoicing || null,
     recordatoriosDePagosYFacturas: payload.paymentRemindersSummary || null,
     agendaGoogleCalendar: payload.calendarSummary || null,
     automatizacionesFinanzasYNegocios: payload.automationSummary || null,
     tarifasActuales: payload.serviceRates || null,
-    planesSecretaria: Array.isArray(payload.servicePlans) ? payload.servicePlans.slice(0, 14) : [],
+    planesSecretaria: Array.isArray(payload.servicePlans)
+      ? payload.servicePlans.slice(0, 16).map((pl) => ({
+          ...pl,
+          effectiveHourlyAmount:
+            pl.effectiveHourlyAmount ??
+            (pl.hoursPerMonth > 0 && pl.amount > 0
+              ? Math.round((pl.amount / pl.hoursPerMonth) * 100) / 100
+              : undefined),
+        }))
+      : [],
+    evaluacionTarifas: (() => {
+      const monthlyPct = serverBenchmarks?.inflationMonthlyPct ?? 2.2;
+      const interannualPct = serverBenchmarks?.inflationInterannualPct ?? 0;
+      const recentMonths = serverBenchmarks?.inflationRecentMonths || [];
+      const currentYm = todayIso.slice(0, 7);
+
+      const calcAcc = (updatedYmd: string) => {
+        if (!updatedYmd || !/^\d{4}-\d{2}-\d{2}$/.test(updatedYmd)) return null;
+        const startYm = updatedYmd.slice(0, 7);
+        if (startYm >= currentYm) return { monthsElapsed: 0, pctAccumulated: 0, factor: 1 };
+        const series = recentMonths.filter((m) => m.period > startYm && m.period <= currentYm);
+        const startYear = Number(startYm.slice(0, 4));
+        const startMonth = Number(startYm.slice(5, 7));
+        const endYear = Number(currentYm.slice(0, 4));
+        const endMonth = Number(currentYm.slice(5, 7));
+        const diff = Math.max(0, (endYear - startYear) * 12 + (endMonth - startMonth));
+        let factor = 1;
+        let counted = 0;
+        for (const m of series) {
+          factor *= 1 + Math.max(0, m.pct) / 100;
+          counted += 1;
+        }
+        const missing = Math.max(0, diff - counted);
+        const fallbackRate = Math.max(0, monthlyPct) / 100;
+        for (let i = 0; i < missing; i++) factor *= 1 + fallbackRate;
+        return {
+          monthsElapsed: diff,
+          pctAccumulated: Math.round((factor - 1) * 1000) / 10,
+          factor,
+        };
+      };
+
+      const arsPerUsd = serverExchangeRates?.arsPerUsd || 1;
+      const arsPerEur = serverExchangeRates?.arsPerEur || arsPerUsd;
+      const toArsApprox = (amount: number, currency: string) =>
+        currency === 'ARS'
+          ? amount
+          : currency === 'USD'
+          ? Math.round(amount * arsPerUsd)
+          : currency === 'EUR'
+          ? Math.round(amount * arsPerEur)
+          : 0;
+
+      const evalItem = (
+        label: string,
+        amount: number,
+        currency: string,
+        updatedAt: string,
+        marketMin: number,
+        marketMax: number,
+        hoursPerMonth?: number
+      ) => {
+        const arsVal = toArsApprox(amount, currency);
+        const effHourArs =
+          hoursPerMonth && hoursPerMonth > 0 && arsVal > 0 ? Math.round(arsVal / hoursPerMonth) : arsVal;
+        const acc = currency === 'ARS' ? calcAcc(updatedAt) : null;
+        const sugeridoIpcArs =
+          currency === 'ARS' && acc && acc.pctAccumulated > 0
+            ? Math.ceil((amount * acc.factor) / 500) * 500
+            : currency === 'ARS'
+            ? Math.ceil((amount * (1 + Math.max(0, monthlyPct) / 100)) / 500) * 500
+            : undefined;
+        const estado =
+          currency !== 'ARS' && !(hoursPerMonth && hoursPerMonth > 0)
+            ? 'moneda_extranjera_protegida'
+            : effHourArs < marketMin
+            ? 'bajo_conviene_aumentar'
+            : effHourArs <= marketMax
+            ? 'en_rango'
+            : 'alto_bien_posicionado';
+        return {
+          servicio: label,
+          monto: amount,
+          moneda: currency,
+          horasMes: hoursPerMonth || null,
+          valorHoraEfectivo:
+            hoursPerMonth && hoursPerMonth > 0 ? Math.round((amount / hoursPerMonth) * 100) / 100 : amount,
+          valorHoraArsAprox: effHourArs,
+          ultimoAumento: updatedAt || null,
+          mesesDesdeUltimoAumento: acc?.monthsElapsed ?? null,
+          inflacionAcumuladaPct: acc?.pctAccumulated ?? null,
+          sugeridoEmpateIpcArs: sugeridoIpcArs ?? null,
+          rangoMercadoHoraArs: { min: marketMin, max: marketMax },
+          estado,
+        };
+      };
+
+      const mkt = serverBenchmarks?.marketHourlyRatesArs;
+      const pilPresRange = mkt?.pilatesPresencial || { min: 10000, max: 20000 };
+      const pilOnlRange = mkt?.pilatesOnline || { min: 11000, max: 22000 };
+      const coachRange = mkt?.coachingOnline || { min: 22000, max: 40000 };
+      const secRange = mkt?.secretariaRemota || { min: 8700, max: 15000 };
+
+      const sr = payload.serviceRates;
+      const servicios: ReturnType<typeof evalItem>[] = [];
+      if (sr && sr.pilatesPresencialAmount > 0) {
+        servicios.push(
+          evalItem(
+            'Pilates presencial',
+            sr.pilatesPresencialAmount,
+            sr.pilatesPresencialCurrency,
+            sr.ratesUpdatedAt,
+            pilPresRange.min,
+            pilPresRange.max
+          )
+        );
+      }
+      if (sr && sr.pilatesOnlineAmount > 0) {
+        servicios.push(
+          evalItem(
+            'Pilates online',
+            sr.pilatesOnlineAmount,
+            sr.pilatesOnlineCurrency,
+            sr.ratesUpdatedAt,
+            pilOnlRange.min,
+            pilOnlRange.max
+          )
+        );
+      }
+      if (sr && sr.coachingOnlineAmount > 0) {
+        servicios.push(
+          evalItem(
+            'Coaching online',
+            sr.coachingOnlineAmount,
+            sr.coachingOnlineCurrency,
+            sr.ratesUpdatedAt,
+            coachRange.min,
+            coachRange.max
+          )
+        );
+      }
+
+      const planes = (Array.isArray(payload.servicePlans) ? payload.servicePlans : [])
+        .slice(0, 16)
+        .filter((pl) => pl.amount > 0)
+        .map((pl) =>
+          evalItem(
+            pl.name,
+            pl.amount,
+            pl.currency,
+            pl.rateUpdatedAt || sr?.ratesUpdatedAt || '',
+            secRange.min,
+            secRange.max,
+            pl.hoursPerMonth
+          )
+        );
+
+      const frecuenciaAumentoPesos =
+        monthlyPct >= 5
+          ? 'mensual (todos los meses)'
+          : monthlyPct >= 2.8
+          ? 'bimestral (cada 2 meses)'
+          : monthlyPct >= 1.5
+          ? 'trimestral (cada 3 meses)'
+          : 'cuatrimestral (cada 3 a 4 meses)';
+
+      return {
+        ipcMensualPct: monthlyPct,
+        ipcInteranualPct: interannualPct,
+        frecuenciaAumentoPesos,
+        frecuenciaAumentoMonedaExtranjera: 'cada 6 a 12 meses',
+        servicios,
+        planesSecretaria: planes,
+      };
+    })(),
     movimientosRecientes: Array.isArray(payload.recentTransactions)
       ? payload.recentTransactions.slice(0, 20)
       : [],
@@ -1905,7 +2233,7 @@ export async function generateMonthlyAssistantAdvice(
     (/\b(cansad|agotad|triste|angusti|miedo|ansiedad|pareja|familia|amigo|sueno|sueño|dormir|descanso|culpa|desmotiv|vida|sentirme|me\s+siento)\b/i.test(
       cleanQuestion
     ) &&
-      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|precio|tarifa|cobrar|aumento|aumentar|impuesto|iibb|sueldo|comercio|jubil|anses|inversion|plazo\s+fijo|fci|negocio|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|seo|meta\s*ads|google\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|lanzamiento|roas|cac|ltv|landing|vender|escalar)\b/i.test(
+      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|precio|tarifa|valor\s+hora|pilates|secretaria|asincr[oó]nic|plan(?:es)?|cobrar|aumento|aumentar|cada\s+cu[aá]nto|frecuencia|impuesto|iibb|sueldo|comercio|jubil|retiro|puam|aportes|moratoria|historia\s+laboral|anses|inversion|plazo\s+fijo|fci|negocio|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|frasquito|frasco|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|seo|meta\s*ads|google\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|lanzamiento|roas|cac|ltv|landing|vender|escalar)\b/i.test(
         cleanQuestion
       ));
 

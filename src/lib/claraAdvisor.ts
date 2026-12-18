@@ -26,7 +26,11 @@ import {
   type UserServiceRates,
 } from '../types.ts';
 import type { AssistantChatHistoryItem } from './assistantSummary.ts';
-import { getLast12Periods } from './assistantSummary.ts';
+import {
+  getLast12Periods,
+  getOwnerCurrentAge,
+  isRetirementGoalEntry,
+} from './assistantSummary.ts';
 import { evaluateAutomations, getStreamLabel } from './automationEngine.ts';
 import {
   convertAmount,
@@ -1312,6 +1316,9 @@ const FALLBACK_BENCHMARKS: ArgentinaBenchmarksData = {
     minPensionArs: 453_796.7,
     bonusArs: 70_000,
     totalMinPensionArs: 523_796.7,
+    puamArs: 433_037.36,
+    moratoriaStatus:
+      'Verificar vigencia en anses.gob.ar (la moratoria Ley 27.705 venció en marzo de 2025; sigue vigente la PUAM a los 65 años y otras vías según normativa actual).',
     periodLabel: '2026-12',
   },
   marketHourlyRatesArs: {
@@ -1441,14 +1448,14 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     return 'comercio_comparison';
   }
   if (
-    /\b(jubil\w*|anses|puam|aportes\s+jubilatorios|edad\s+jubilatoria|haber\s+minimo|superar\s+la\s+minima|mas\s+que\s+la\s+minima|tramite\w*\s+jubil\w*)\b/.test(
+    /\b(jubil\w*|retiro|anses|mi\s+anses|puam|aportes\s+jubilatorios|anos\s+de\s+aportes|historia\s+laboral|reconocimiento\s+de\s+servicios|edad\s+jubilatoria|haber\s+minimo|superar\s+la\s+minima|mas\s+que\s+la\s+minima|cobro\s+la\s+minima|tengo\s+la\s+minima|tramite\w*\s+jubil\w*|moratoria|deuda\s+previsional|44\s+anos|cuando\s+me\s+jubilo|frasc\w*\s+(?:de\s+)?(?:jubil\w*|retiro)|frasquit\w*\s+(?:de\s+)?(?:jubil\w*|retiro))\b/.test(
       norm
     )
   ) {
     return 'retirement';
   }
   if (
-    /\b(pilates|secretaria|coaching|sesion\w*|remota|remoto|asincronic\w*|plan(?:es)?|presencial|online|estudio\w*|valor\s+hora|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|clase\w*|aument\w*|aumento|subir\s+los\s+precios|subo|lo\s+que\s+cobro|mis\s+valores|mis\s+precios|poco\s+o\s+mucho|presupuesto\s+por|precio\s+por|clientes?\s+de\s+afuera|exterior)\b/.test(
+    /\b(pilates|secretaria|coaching|sesion\w*|remota|remoto|asincronic\w*|plan(?:es)?|presencial|online|estudio\w*|valor\s+hora|valor\s+mensual|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|clase\w*|aument\w*|aumento|cada\s+cuanto|cada\s+cuantos\s+meses|frecuencia\s+de\s+aumento|cuando\s+aumento|subir\s+los\s+precios|subo|lo\s+que\s+cobro|mis\s+valores|mis\s+precios|esta\s+bien\s+lo\s+que\s+cobro|tengo\s+que\s+aumentar|poco\s+o\s+mucho|presupuesto\s+por|precio\s+por|clientes?\s+de\s+afuera|exterior)\b/.test(
       norm
     )
   ) {
@@ -1651,6 +1658,58 @@ export function computeAccumulatedInflationSince(
     monthsElapsed: totalMonthsDiff,
     pctAccumulated: Math.round((factor - 1) * 1000) / 10,
     factor,
+  };
+}
+
+export interface RaiseCadenceRecommendation {
+  cadenceLabel: string;
+  everyMonthsLabel: string;
+  shortNote: string;
+  fxNote: string;
+}
+
+export function getRaiseCadenceRecommendation(
+  monthlyPct: number,
+  interannualPct?: number
+): RaiseCadenceRecommendation {
+  const m = Number.isFinite(monthlyPct) ? Math.max(0, monthlyPct) : 2.2;
+  const mFmt = m.toLocaleString('es-AR');
+  const yFmt =
+    typeof interannualPct === 'number' && Number.isFinite(interannualPct) && interannualPct > 0
+      ? ` (${interannualPct.toLocaleString('es-AR')}% anual)`
+      : '';
+
+  const fxNote = 'Si cobrás en USD o EUR, revisá valores cada 6 a 12 meses.';
+
+  if (m >= 5) {
+    return {
+      cadenceLabel: 'mensual',
+      everyMonthsLabel: 'todos los meses',
+      shortNote: `Con inflación de ${mFmt}% mensual${yFmt}, conviene ajustar tarifas en pesos todos los meses para no perder más del 10% en 60 días.`,
+      fxNote,
+    };
+  }
+  if (m >= 2.8) {
+    return {
+      cadenceLabel: 'bimestral',
+      everyMonthsLabel: 'cada 2 meses',
+      shortNote: `Con inflación de ${mFmt}% mensual${yFmt}, conviene aumentar tarifas en pesos cada 2 meses (bimestral) según el IPC acumulado.`,
+      fxNote,
+    };
+  }
+  if (m >= 1.5) {
+    return {
+      cadenceLabel: 'trimestral',
+      everyMonthsLabel: 'cada 3 meses',
+      shortNote: `Con inflación de ${mFmt}% mensual${yFmt}, conviene ajustar tarifas en pesos cada 3 meses (trimestral) acompañando el IPC acumulado de INDEC.`,
+      fxNote,
+    };
+  }
+  return {
+    cadenceLabel: 'cuatrimestral',
+    everyMonthsLabel: 'cada 3 a 4 meses',
+    shortNote: `Con inflación de ${mFmt}% mensual${yFmt}, podés ajustar tarifas en pesos cada 3 a 4 meses, revisando si el IPC vuelve a acelerarse.`,
+    fxNote,
   };
 }
 
@@ -2774,26 +2833,58 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 4) JUBILACIÓN + CUESTIONAMIENTOS
+  // 4) JUBILACIÓN + EDAD 44 + CHEQUEO DE FRASQUITO MERCADO PAGO
   if (topic === 'retirement') {
     const r = bm.retirement;
-    const asksNoYears = /\b(no\s+tengo\s+los\s+30|sin\s+aportes|faltan\s+aportes|puam|moratoria|no\s+llego\s+a\s+los\s+30)\b/.test(
+    const currentAge = getOwnerCurrentAge();
+    const yearsLeft = Math.max(0, r.femaleAge - currentAge);
+    const puamArs = r.puamArs ?? roundMoney(r.minPensionArs * 0.8 + r.bonusArs);
+    const retirementJars = input.goals.filter((g) => isRetirementGoalEntry(g));
+    const jarTotalArs = sumMoney(
+      retirementJars.map((g) => {
+        if (g.currency === 'ARS') return g.savedAmount;
+        if (!ratesData) return 0;
+        return convertAmount(g.savedAmount, g.currency, 'ARS', ratesData) ?? 0;
+      })
+    );
+    const jarSummary = (() => {
+      if (retirementJars.length === 0) {
+        return `Todavía no veo un frasquito marcado para **Jubilación** en tus metas: te conviene crear uno en **Metas** (ej. "Retiro jubilación") separado del pago mensual de Monotributo.`;
+      }
+      const primary = retirementJars[0];
+      const meta = parseGoalMeta(primary.description);
+      const mpLabel = meta.isMercadoPago ? ' de Mercado Pago' : '';
+      const mixesMono = /monotributo/i.test(`${primary.name} ${primary.description || ''}`);
+      const baseText = `En tu frasquito${mpLabel} **${primary.name}** tenés ${formatArsWithFx(
+        primary.currency === 'ARS' ? primary.savedAmount : jarTotalArs,
+        ratesData
+      )}.`;
+      if (mixesMono) {
+        return `${baseText} Como ese frasco mezcla **Monotributo** y jubilación, separá cuánto es la cuota del mes para ver tu ahorro real de retiro.`;
+      }
+      return baseText;
+    })();
+
+    const asksNoYears = /\b(no\s+tengo\s+los\s+30|sin\s+aportes|faltan\s+aportes|puam|moratoria|deuda\s+previsional|no\s+llego\s+a\s+los\s+30)\b/.test(
       normQ
     );
     if (asksNoYears) {
-      const puamArs = roundMoney(r.minPensionArs * 0.8 + r.bonusArs);
       return {
-        reply: `Si no llegás a los **${r.requiredYears} años de aportes**, a los **${r.puamAge} años** podés pedir la **PUAM**, que hoy equivale al 80% del haber mínimo más bono, unos ${formatArsWithFx(
+        reply: `A tus **${currentAge} años** todavía tenés **${yearsLeft} años** para ordenar tus aportes. Si no llegás a los **${r.requiredYears} años**, a los **${r.puamAge}** existe la **PUAM** (hoy unos ${formatArsWithFx(
           puamArs,
           ratesData
-        )}. Por eso conviene chequear tus años en **Mi ANSES** y armar tu fondo propio desde antes.`,
+        )}, 80% de la mínima más bono); la moratoria Ley 27.705 venció en marzo de 2025, así que conviene chequear **Mi ANSES → Historia Laboral** y la normativa vigente en anses.gob.ar. ${jarSummary}`,
       };
     }
 
-    const asksAge = /\b(edad|cuando|anos|requisitos|aportes)\b/.test(normQ);
+    const asksAge = /\b(edad|cuando|anos|requisitos|aportes|44)\b/.test(normQ);
     const asksMin = /\b(minima|haber|cuanto\s+cobra)\b/.test(normQ);
-    const asksTramites = /\b(tramite\w*|anses|mas\s+que\s+la\s+minima|superar)\b/.test(normQ);
-    const asksFondo = /\b(fondo|anticipar\w*|ahorr\w*|separar|cuanto\s+guardar|meta)\b/.test(normQ);
+    const asksTramites = /\b(tramite\w*|paso\w*|que\s+hacer|anses|mas\s+que\s+la\s+minima|superar|historia\s+laboral)\b/.test(
+      normQ
+    );
+    const asksFondo = /\b(fondo|frasc\w*|frasquit\w*|mercado\s+pago|retiro|anticipar\w*|ahorr\w*|separar|cuanto\s+guardar|meta)\b/.test(
+      normQ
+    );
     const specificFlags = [asksAge, asksMin, asksTramites, asksFondo].filter(Boolean).length;
 
     const monthlySuggest =
@@ -2805,10 +2896,10 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     if (asksWhy && lastTopic === 'retirement') {
       return {
-        reply: `Porque en relación de dependencia o Monotributo muchas veces quedan períodos sin cargar en el sistema; si hacés el **Reconocimiento de Servicios** 6 meses antes en ANSES evitás demoras, y tu fondo propio compensa que la mínima (${formatMoney(
+        reply: `Porque en relación de dependencia o Monotributo suelen faltar períodos cargados en ANSES; revisar **Historia Laboral** ahora a tus **${currentAge} años** y pedir el **Reconocimiento de Servicios** 6 a 12 meses antes de los **${r.femaleAge}** evita demoras, y tu fondo propio compensa si la mínima (${formatMoney(
           r.totalMinPensionArs,
           'ARS'
-        )}) suele quedar justa frente al costo de vida.`,
+        )}) te queda justa.`,
       };
     }
 
@@ -2816,25 +2907,25 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
     if (asksAge || specificFlags === 0) {
       pieces.push(
-        `En Argentina te jubilás a los **${r.femaleAge} años** las mujeres y **${r.maleAge}** los hombres con **${r.requiredYears} años de aportes**.`
+        `Hoy tenés **${currentAge} años**: en Argentina las mujeres se jubilan a los **${r.femaleAge}** con **${r.requiredYears} años de aportes**, así que te faltan **${yearsLeft} años** (siempre verificando cambios en anses.gob.ar).`
       );
     }
-    if (asksMin || (specificFlags === 0 && !asksAge)) {
+    if (asksMin || specificFlags === 0) {
       pieces.push(
-        `La jubilación mínima con bono hoy está en ${formatArsWithFx(r.totalMinPensionArs, ratesData)}.`
+        `La jubilación mínima con bono está en ${formatArsWithFx(r.totalMinPensionArs, ratesData)}.`
       );
     }
     if (asksTramites || specificFlags === 0) {
       pieces.push(
-        `Para cobrar más que la mínima, revisá tus aportes en **Mi ANSES → Historia Laboral** y pedí el **Reconocimiento de Servicios** 6 meses antes.`
+        `Pasos clave: 1) entrá a **Mi ANSES → Historia Laboral** y contá tus años aportados (relación de dependencia + Monotributo); 2) guardá recibos y comprobantes de pago; 3) entre 6 y 12 meses antes de los **${r.femaleAge}** pedí el **Reconocimiento de Servicios**.`
       );
     }
-    if (asksFondo) {
+    if (asksFondo || specificFlags === 0) {
       pieces.push(
-        `Para tu fondo propio, podés ir separando ${formatArsWithFx(
+        `${jarSummary} Para complementar una jubilación mínima, te recomiendo sumar al menos ${formatArsWithFx(
           monthlySuggest,
           ratesData
-        )} por mes en tu meta **Jubilación**.`
+        )} por mes a tu retiro (Mercado Pago sirve para liquidez, pero a **${yearsLeft} años** conviene proteger parte en dólares o instrumentos que le ganen a la inflación).`
       );
     }
 
@@ -2933,11 +3024,19 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return n.length >= 3 && normQ.includes(n);
     });
 
+    const asksCadence = /\b(cada\s+cuanto|cada\s+cuantos\s+meses|frecuencia|cuando\s+aumento|cuando\s+aumentar|cuando\s+subir|cada\s+que\s+tiempo)\b/.test(
+      normQ
+    );
     const asksEvaluationOrRaise =
+      asksCadence ||
       Boolean(matchedPlan) ||
       /\b(aument\w*|aumento|subir|subo|ajusto|ajustar|actualiz\w*|reajust\w*|quede|quedo|poco o mucho|es poco|es mucho|esta bien|lo que cobro|mis valores|mis tarifas|mis precios|mis planes|segun inflacion|con la inflacion|por la inflacion)\b/.test(
         normQ
       );
+    const cadence = getRaiseCadenceRecommendation(
+      bm.inflation.monthlyPct,
+      bm.inflation.interannualPct
+    );
 
     const formatEvaluationLine = (opts: {
       label: string;
@@ -3081,7 +3180,7 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         );
       }
       if (addSecPlans) {
-        for (const pl of myPlans.slice(0, 4)) {
+        for (const pl of myPlans.slice(0, 12)) {
           lines.push(
             formatEvaluationLine({
               label: pl.name,
@@ -3096,12 +3195,15 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         }
       }
 
-      if (lines.length === 1) {
-        return { reply: lines[0] };
-      }
-      if (lines.length > 1) {
+      const cadenceLine = `**Cada cuánto aumentar**: ${cadence.shortNote} ${cadence.fxNote}`;
+      if (lines.length >= 1) {
         return {
-          reply: `${lines.join('\n')}`,
+          reply: `${lines.join('\n')}\n${cadenceLine}`,
+        };
+      }
+      if (asksCadence) {
+        return {
+          reply: `${cadenceLine} Si cargás tus valores actuales en **Ajustes → Tarifas**, también te digo cuáles conviene subir ahora.`,
         };
       }
 

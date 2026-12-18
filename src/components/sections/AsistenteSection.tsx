@@ -839,7 +839,7 @@ export function AsistenteSection({
             <p className="text-[11px] text-[#7B583E] truncate">
               {isMonthEnd
                 ? 'Cierre de fin de mes · Te guío paso a paso en tu economía'
-                : 'Finanzas, Monotributo, negocios digitales y marketing en 4 pasos simples'}
+                : 'Finanzas, Monotributo, jubilación y negocios digitales en 4 pasos'}
             </p>
           </div>
         </div>

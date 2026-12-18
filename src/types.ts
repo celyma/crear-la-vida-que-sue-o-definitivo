@@ -361,6 +361,9 @@ export interface ArgentinaBenchmarksData {
     minPensionArs: number;
     bonusArs: number;
     totalMinPensionArs: number;
+    puamArs?: number;
+    moratoriaStatus?: string;
+    officialSources?: string[];
     periodLabel: string;
     isLive?: boolean;
   };

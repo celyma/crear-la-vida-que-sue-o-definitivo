@@ -75,6 +75,10 @@ export function makeAutomationRuleAlertKey(ruleId: string, period: string): stri
   return `autorule_${cleanAlertPart(ruleId)}_${cleanAlertPart(period)}`.slice(0, 120);
 }
 
+export function makeRetirementAlertKey(year: string | number): string {
+  return `retiro_check_${cleanAlertPart(String(year))}`.slice(0, 120);
+}
+
 export function isAlertSuppressed(
   alertKey: string,
   alertStates: AlertState[],
@@ -209,15 +213,25 @@ async function idbDelete(key: string): Promise<void> {
   }
 }
 
+export interface RetirementAlertContext {
+  currentAge: number;
+  femaleAge: number;
+  requiredYears: number;
+  hasRetirementJar: boolean;
+  retirementJarName?: string;
+  retirementSavedArs: number;
+}
+
 export function buildInAppAlerts(params: {
   remindersOverview: PaymentRemindersOverview;
   calendarOverview: CalendarEventsOverview;
   automationOverview: AutomationOverview;
+  retirementContext?: RetirementAlertContext;
   alertStates?: AlertState[];
   nowMs?: number;
 }): InAppAlertItem[] {
   const alerts: InAppAlertItem[] = [];
-  const { remindersOverview, calendarOverview, automationOverview } = params;
+  const { remindersOverview, calendarOverview, automationOverview, retirementContext } = params;
   const alertStates = params.alertStates || [];
   const nowMs = params.nowMs ?? Date.now();
   const period = remindersOverview.currentPeriod;
@@ -286,6 +300,63 @@ export function buildInAppAlerts(params: {
         tag: `cely-auto-${period}`,
         period,
       });
+    }
+  }
+
+  if (retirementContext) {
+    const currentYear = period.slice(0, 4);
+    const alertKey = makeRetirementAlertKey(currentYear);
+    if (!isAlertSuppressed(alertKey, alertStates, nowMs)) {
+      const yearsLeft = Math.max(0, retirementContext.femaleAge - retirementContext.currentAge);
+      const jarNote = retirementContext.hasRetirementJar
+        ? `Revisá tu frasquito ${retirementContext.retirementJarName ? `«${retirementContext.retirementJarName}» ` : ''}y tus aportes en Mi ANSES.`
+        : `Creá un frasquito de retiro separado en Metas y revisá tus aportes en Mi ANSES.`;
+
+      if (retirementContext.currentAge >= retirementContext.femaleAge) {
+        alerts.push({
+          id: alertKey,
+          severity: 'urgent',
+          title: `Jubilación: ya tenés ${retirementContext.currentAge} años`,
+          body: `Ya alcanzaste la edad jubilatoria de referencia (${retirementContext.femaleAge} años). Pedile a Clara el paso a paso actualizado para iniciar el trámite en ANSES.`,
+          targetSection: 'asistente',
+          actionLabel: 'Ver pasos',
+          tag: `cely-retiro-${currentYear}`,
+          period,
+        });
+      } else if (yearsLeft <= 1) {
+        alerts.push({
+          id: alertKey,
+          severity: 'warning',
+          title: `Pre-jubilación: falta ${yearsLeft === 0 ? 'menos de 1 año' : '1 año'}`,
+          body: `Es momento de controlar tu Historia Laboral en Mi ANSES y pedir el Reconocimiento de Servicios. ${jarNote}`,
+          targetSection: 'asistente',
+          actionLabel: 'Hablar con Clara',
+          tag: `cely-retiro-${currentYear}`,
+          period,
+        });
+      } else if (yearsLeft <= 5) {
+        alerts.push({
+          id: alertKey,
+          severity: 'info',
+          title: `Plan jubilatorio: faltan ${yearsLeft} años`,
+          body: `Chequeá tus años hacia los ${retirementContext.requiredYears} de aportes y fortalecé tu ahorro de retiro. ${jarNote}`,
+          targetSection: 'asistente',
+          actionLabel: 'Ver con Clara',
+          tag: `cely-retiro-${currentYear}`,
+          period,
+        });
+      } else {
+        alerts.push({
+          id: alertKey,
+          severity: 'info',
+          title: `Chequeo anual jubilación (${retirementContext.currentAge} años · faltan ${yearsLeft})`,
+          body: `${jarNote} Clara puede asesorarte según normas ANSES vigentes.`,
+          targetSection: 'asistente',
+          actionLabel: 'Preguntar a Clara',
+          tag: `cely-retiro-${currentYear}`,
+          period,
+        });
+      }
     }
   }
 

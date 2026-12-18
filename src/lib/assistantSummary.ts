@@ -111,8 +111,11 @@ export interface ClientAssistantRequestPayload {
     remaining: number;
     targetDate?: string;
     status: string;
+    illustration?: string;
+    description?: string;
     isMercadoPago?: boolean;
     isFlexibleTarget?: boolean;
+    isRetirementGoal?: boolean;
   }[];
   invoicing?: {
     monotributoCategory: string;
@@ -141,6 +144,7 @@ export interface ClientAssistantRequestPayload {
     name: string;
     hoursPerMonth: number;
     amount: number;
+    effectiveHourlyAmount?: number;
     currency: string;
     rateUpdatedAt: string;
     notes?: string;
@@ -157,7 +161,43 @@ export interface ClientAssistantRequestPayload {
     comercioFullTimeArs: number;
     cbtAdultArs: number;
     cbtFamilyArs: number;
+    marketHourlyRatesArs?: {
+      secretariaRemota: { min: number; max: number; usdMin?: number; usdMid?: number; usdMax?: number };
+      pilatesPresencial: { min: number; max: number; commissionRange?: string };
+      pilatesOnline: { min: number; max: number; usdMin?: number; usdMax?: number };
+      coachingOnline?: { min: number; max: number; usdMin?: number; usdMid?: number; usdMax?: number };
+    };
+    retirement?: {
+      femaleAge: number;
+      maleAge: number;
+      requiredYears: number;
+      puamAge: number;
+      minPensionArs: number;
+      bonusArs: number;
+      totalMinPensionArs: number;
+      puamArs?: number;
+      moratoriaStatus?: string;
+      officialSources?: string[];
+      periodLabel: string;
+      isLive?: boolean;
+    };
   } | null;
+  retirementProfile?: {
+    age: number;
+    targetRetirementAge: number;
+    yearsRemaining: number;
+    requiredContributionYears: number;
+    retirementJars: {
+      id?: string;
+      name: string;
+      savedAmount: number;
+      currency: string;
+      isMercadoPago: boolean;
+      mixesMonotributo: boolean;
+    }[];
+    totalSavedArsApprox: number;
+    minimumPensionTotalArs: number | null;
+  };
   paymentRemindersSummary?: {
     currentPeriod: string;
     todayDay: number;
@@ -247,6 +287,22 @@ export interface ClientAssistantRequestPayload {
     monotributoProjectionWarning: boolean;
     briefingText: string;
   };
+}
+
+export const OWNER_BASELINE_AGE = 44;
+export const OWNER_BASELINE_YEAR = 2026;
+
+export function getOwnerCurrentAge(now: Date = new Date()): number {
+  return OWNER_BASELINE_AGE + Math.max(0, now.getFullYear() - OWNER_BASELINE_YEAR);
+}
+
+export function isRetirementGoalEntry(goal: Pick<Goal, 'name' | 'description' | 'illustration'>): boolean {
+  if (goal.illustration === 'jubilacion') return true;
+  const text = `${goal.name || ''} ${goal.description || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(jubil\w*|retiro|anses|puam|prevision\w*)\b/.test(text);
 }
 
 export function getLast12Periods(anchorPeriod: string): string[] {
@@ -401,6 +457,7 @@ export function buildAssistantSummaryPayload(params: {
 
   const mappedGoals = goals.map((g) => {
     const meta = parseGoalMeta(g.description);
+    const isRetirementGoal = isRetirementGoalEntry(g);
     return {
       id: g.id,
       name: g.name,
@@ -410,10 +467,34 @@ export function buildAssistantSummaryPayload(params: {
       remaining: meta.isFlexibleTarget ? 0 : Math.max(0, roundMoney(g.targetAmount - g.savedAmount)),
       targetDate: g.targetDate || undefined,
       status: g.status,
+      illustration: g.illustration,
+      description: meta.cleanDescription.slice(0, 120) || undefined,
       isMercadoPago: meta.isMercadoPago,
       isFlexibleTarget: meta.isFlexibleTarget,
+      isRetirementGoal,
     };
   });
+
+  const ownerAge = getOwnerCurrentAge();
+  const targetRetirementAge = benchmarks?.retirement?.femaleAge || 60;
+  const requiredContributionYears = benchmarks?.retirement?.requiredYears || 30;
+  const retirementJars = mappedGoals
+    .filter((g) => g.isRetirementGoal)
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      savedAmount: g.savedAmount,
+      currency: g.currency,
+      isMercadoPago: Boolean(g.isMercadoPago),
+      mixesMonotributo: /monotributo/i.test(`${g.name} ${g.description || ''}`),
+    }));
+  const totalSavedArsApprox = sumMoney(
+    retirementJars.map((jar) => {
+      if (jar.currency === 'ARS') return jar.savedAmount;
+      if (!ratesData) return 0;
+      return convertAmount(jar.savedAmount, jar.currency as CurrencyCode, 'ARS', ratesData) ?? 0;
+    })
+  );
 
   const last12Set = new Set(getLast12Periods(selectedPeriod));
   const monthInvoices = invoices.filter((inv) => inv.period === selectedPeriod);
@@ -492,6 +573,8 @@ export function buildAssistantSummaryPayload(params: {
     name: pl.name,
     hoursPerMonth: pl.hoursPerMonth,
     amount: pl.amount,
+    effectiveHourlyAmount:
+      pl.hoursPerMonth > 0 && pl.amount > 0 ? roundMoney(pl.amount / pl.hoursPerMonth) : undefined,
     currency: pl.currency,
     rateUpdatedAt: pl.rateUpdatedAt,
     notes: pl.notes || undefined,
@@ -510,6 +593,55 @@ export function buildAssistantSummaryPayload(params: {
         comercioFullTimeArs: benchmarks.comercio.fullTimeGrossArs,
         cbtAdultArs: benchmarks.costOfLiving.cbtAdultArs,
         cbtFamilyArs: benchmarks.costOfLiving.cbtFamilyArs,
+        marketHourlyRatesArs: benchmarks.marketHourlyRatesArs
+          ? {
+              secretariaRemota: {
+                min: benchmarks.marketHourlyRatesArs.secretariaRemota.min,
+                max: benchmarks.marketHourlyRatesArs.secretariaRemota.max,
+                usdMin: benchmarks.marketHourlyRatesArs.secretariaRemota.usdMin,
+                usdMid: benchmarks.marketHourlyRatesArs.secretariaRemota.usdMid,
+                usdMax: benchmarks.marketHourlyRatesArs.secretariaRemota.usdMax,
+              },
+              pilatesPresencial: {
+                min: benchmarks.marketHourlyRatesArs.pilatesPresencial.min,
+                max: benchmarks.marketHourlyRatesArs.pilatesPresencial.max,
+                commissionRange: benchmarks.marketHourlyRatesArs.pilatesPresencial.commissionRange,
+              },
+              pilatesOnline: {
+                min: benchmarks.marketHourlyRatesArs.pilatesOnline.min,
+                max: benchmarks.marketHourlyRatesArs.pilatesOnline.max,
+                usdMin: benchmarks.marketHourlyRatesArs.pilatesOnline.usdMin,
+                usdMax: benchmarks.marketHourlyRatesArs.pilatesOnline.usdMax,
+              },
+              coachingOnline: benchmarks.marketHourlyRatesArs.coachingOnline
+                ? {
+                    min: benchmarks.marketHourlyRatesArs.coachingOnline.min,
+                    max: benchmarks.marketHourlyRatesArs.coachingOnline.max,
+                    usdMin: benchmarks.marketHourlyRatesArs.coachingOnline.usdMin,
+                    usdMid: benchmarks.marketHourlyRatesArs.coachingOnline.usdMid,
+                    usdMax: benchmarks.marketHourlyRatesArs.coachingOnline.usdMax,
+                  }
+                : undefined,
+            }
+          : undefined,
+        retirement: benchmarks.retirement
+          ? {
+              femaleAge: benchmarks.retirement.femaleAge,
+              maleAge: benchmarks.retirement.maleAge,
+              requiredYears: benchmarks.retirement.requiredYears,
+              puamAge: benchmarks.retirement.puamAge,
+              minPensionArs: benchmarks.retirement.minPensionArs,
+              bonusArs: benchmarks.retirement.bonusArs,
+              totalMinPensionArs: benchmarks.retirement.totalMinPensionArs,
+              puamArs:
+                benchmarks.retirement.puamArs ??
+                roundMoney(benchmarks.retirement.minPensionArs * 0.8 + benchmarks.retirement.bonusArs),
+              moratoriaStatus: benchmarks.retirement.moratoriaStatus,
+              officialSources: benchmarks.retirement.officialSources,
+              periodLabel: benchmarks.retirement.periodLabel,
+              isLive: benchmarks.retirement.isLive,
+            }
+          : undefined,
       }
     : null;
 
@@ -593,6 +725,15 @@ export function buildAssistantSummaryPayload(params: {
     serviceRates: mappedServiceRates,
     servicePlans: mappedServicePlans,
     benchmarks: mappedBenchmarks,
+    retirementProfile: {
+      age: ownerAge,
+      targetRetirementAge,
+      yearsRemaining: Math.max(0, targetRetirementAge - ownerAge),
+      requiredContributionYears,
+      retirementJars,
+      totalSavedArsApprox,
+      minimumPensionTotalArs: benchmarks?.retirement?.totalMinPensionArs ?? null,
+    },
     paymentRemindersSummary: {
       currentPeriod: remindersEval.currentPeriod,
       todayDay: remindersEval.todayDay,

@@ -39,6 +39,8 @@ import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import {
   buildAssistantSummaryPayload,
+  getOwnerCurrentAge,
+  isRetirementGoalEntry,
   type AssistantChatHistoryItem,
   type AssistantGroundingSource,
 } from './lib/assistantSummary.ts';
@@ -1237,17 +1239,42 @@ function FinanceAppContent() {
     }
   }, [isUnlocked, isOnline, calendarLoading, syncGoogleCalendar]);
 
-  const inAppAlerts = useMemo(
-    () =>
-      buildInAppAlerts({
-        remindersOverview,
-        calendarOverview,
-        automationOverview,
-        alertStates,
-        nowMs: alertClockMs,
-      }),
-    [remindersOverview, calendarOverview, automationOverview, alertStates, alertClockMs]
-  );
+  const inAppAlerts = useMemo(() => {
+    const retirementJars = goals.filter((g) => isRetirementGoalEntry(g));
+    const retirementSavedArs = retirementJars.reduce((acc, g) => {
+      const amount = Number(g.savedAmount) || 0;
+      if (g.currency === 'ARS') return acc + amount;
+      if (ratesData) {
+        return acc + (convertAmount(amount, g.currency, 'ARS', ratesData) ?? 0);
+      }
+      return acc;
+    }, 0);
+
+    return buildInAppAlerts({
+      remindersOverview,
+      calendarOverview,
+      automationOverview,
+      retirementContext: {
+        currentAge: getOwnerCurrentAge(),
+        femaleAge: benchmarksData?.retirement?.femaleAge || 60,
+        requiredYears: benchmarksData?.retirement?.requiredYears || 30,
+        hasRetirementJar: retirementJars.length > 0,
+        retirementJarName: retirementJars[0]?.name,
+        retirementSavedArs: roundMoney(retirementSavedArs),
+      },
+      alertStates,
+      nowMs: alertClockMs,
+    });
+  }, [
+    remindersOverview,
+    calendarOverview,
+    automationOverview,
+    goals,
+    benchmarksData,
+    ratesData,
+    alertStates,
+    alertClockMs,
+  ]);
 
   const visibleInAppAlerts = inAppAlerts;
 
