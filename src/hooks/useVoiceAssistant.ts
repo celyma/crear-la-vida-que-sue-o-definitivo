@@ -644,8 +644,12 @@ export function useVoiceAssistant({
         if (outcome === 'played' || outcome === 'blocked') return;
       }
 
-      let serverAudioFailedOrUnavailable = !isOnline;
-      if (isOnline) {
+      const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      const tryOnlineTts = isOnline && browserOnline;
+      let serverAudioFailedOrUnavailable = !tryOnlineTts;
+      let networkUnreachable = !tryOnlineTts;
+
+      if (tryOnlineTts) {
         setLoadingSpeechId(id);
         try {
           const token = await getAuthTokenRef.current();
@@ -664,6 +668,7 @@ export function useVoiceAssistant({
                   signal: AbortSignal.timeout(18000),
                 });
                 if (seq !== speechSeqRef.current) return;
+                networkUnreachable = false;
                 if (res.ok) {
                   data = (await res.json().catch(() => null)) as {
                     audioBase64?: string;
@@ -672,8 +677,15 @@ export function useVoiceAssistant({
                   if (data?.audioBase64) break;
                 }
                 if (res.status < 500) break;
-              } catch {
+              } catch (fetchErr) {
                 if (seq !== speechSeqRef.current) return;
+                if (
+                  (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+                  fetchErr instanceof TypeError
+                ) {
+                  networkUnreachable = true;
+                  break;
+                }
               }
             }
 
@@ -710,6 +722,9 @@ export function useVoiceAssistant({
             serverAudioFailedOrUnavailable = true;
           } else {
             serverAudioFailedOrUnavailable = true;
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+              networkUnreachable = true;
+            }
           }
         } catch {
           if (seq !== speechSeqRef.current) return;
@@ -720,9 +735,9 @@ export function useVoiceAssistant({
       }
 
       if (seq !== speechSeqRef.current) return;
-      // Never switch Clara's voice to a different browser voice while online;
-      // only use the local device fallback when genuinely offline.
-      if (!isOnline && serverAudioFailedOrUnavailable) {
+      // Only use the deterministic local device voice when genuinely offline or network is unreachable;
+      // never switch away from Clara's locked Zephyr voice while the server is reachable.
+      if (networkUnreachable && serverAudioFailedOrUnavailable) {
         speakWithBrowserFallback(id, clean);
       }
     },

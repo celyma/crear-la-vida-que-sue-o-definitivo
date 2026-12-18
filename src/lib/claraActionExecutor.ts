@@ -10,6 +10,7 @@ import {
   createTransaction,
   removeAutomationRule,
   removeBudget,
+  removeGoal,
   removeInvoice,
   removePaymentReminder,
   removeServicePlan,
@@ -17,6 +18,7 @@ import {
   updateAutomationRule,
   updateBudget,
   updateGoal,
+  updateInvoice,
   updatePaymentReminder,
   updateServicePlan,
   updateSettings,
@@ -584,6 +586,17 @@ export async function executeClaraDataActionsAndMemories(params: {
               break;
             }
 
+            case 'delete_goal': {
+              const existing = findGoalMatch(context.goals, act.targetId, act.targetName || act.name);
+              if (!existing) {
+                failedChanges.push(label || 'meta o frasco no encontrado');
+                break;
+              }
+              await removeGoal(uid, existing.id);
+              appliedChanges.push(act.summaryLabel || `Meta eliminada: ${existing.name}`);
+              break;
+            }
+
             case 'create_budget': {
               const categoryRaw = (act.category || '').trim();
               const scope: 'general' | 'category' =
@@ -691,6 +704,56 @@ export async function executeClaraDataActionsAndMemories(params: {
                 file: null,
               });
               appliedChanges.push(act.summaryLabel || `Factura archivada (${voucherMatched})`);
+              break;
+            }
+
+            case 'update_invoice': {
+              const existing = findInvoiceMatch(
+                context.invoices,
+                act.targetId,
+                act.targetName || act.studioOrClient || act.invoiceNumber
+              );
+              if (!existing) {
+                failedChanges.push(label || 'factura no encontrada');
+                break;
+              }
+              const nextCurrency = sanitizeCurrency(act.currency, existing.currency);
+              const nextActivity = act.activity
+                ? INVOICE_ACTIVITIES.find((a) => norm(a) === norm(act.activity)) ||
+                  clampStr(act.activity, 50)
+                : existing.activity;
+              const nextVoucher: InvoiceVoucherType = act.voucherType
+                ? INVOICE_VOUCHER_TYPES.find((v) => norm(v) === norm(act.voucherType)) ||
+                  existing.voucherType
+                : existing.voucherType;
+              const nextPilatesMode: PilatesWorkMode =
+                act.pilatesMode === 'studio' ||
+                act.pilatesMode === 'freelance' ||
+                act.pilatesMode === 'none'
+                  ? act.pilatesMode
+                  : existing.pilatesMode;
+              await updateInvoice(uid, existing.id, existing, {
+                activity: nextActivity,
+                pilatesMode: nextPilatesMode,
+                studioOrClient:
+                  act.studioOrClient !== undefined
+                    ? clampStr(act.studioOrClient, 80)
+                    : existing.studioOrClient,
+                voucherType: nextVoucher,
+                invoiceNumber:
+                  act.invoiceNumber !== undefined
+                    ? clampStr(act.invoiceNumber, 40)
+                    : existing.invoiceNumber,
+                amount: roundMoney(Number(act.amount) || existing.amount),
+                currency: nextCurrency,
+                date: sanitizeYmd(act.date, existing.date),
+                description:
+                  act.description !== undefined
+                    ? clampStr(act.description, 200)
+                    : existing.description,
+                file: null,
+              });
+              appliedChanges.push(act.summaryLabel || `Factura actualizada (${nextVoucher})`);
               break;
             }
 

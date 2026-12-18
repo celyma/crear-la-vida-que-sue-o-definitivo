@@ -2354,6 +2354,89 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         };
       }
     }
+    // 0b-4f) Delete goal / frasquito, budget, service plan, or reminder offline
+    if (/\b(borr(?:a|ame|ar)?|elimin(?:a|ame|ar)?|sac(?:a|ame|ar)?|quit(?:a|ame|ar)?)\b/.test(normQ)) {
+      if (/\b(meta|frasco|frasquito)\b/.test(normQ)) {
+        const matchedGoal = input.goals.find((g) => {
+          const gn = normalizeText(g.name);
+          return gn.length >= 2 && normQ.includes(gn);
+        });
+        if (matchedGoal) {
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'delete_goal',
+                targetId: matchedGoal.id,
+                targetName: matchedGoal.name,
+                summaryLabel: `Meta eliminada: ${matchedGoal.name}`,
+              },
+            ],
+            reply: `¡Listo! Eliminé **${matchedGoal.name}**.`,
+          };
+        }
+      }
+
+      if (/\bpresupuesto\b/.test(normQ)) {
+        const matchedBudget = input.budgets.find((b) => {
+          const bn = normalizeText(b.name);
+          const bc = normalizeText(b.category);
+          return (bn.length >= 2 && normQ.includes(bn)) || (bc.length >= 2 && normQ.includes(bc));
+        });
+        if (matchedBudget) {
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'delete_budget',
+                targetId: matchedBudget.id,
+                targetName: matchedBudget.name,
+                summaryLabel: `Presupuesto eliminado: ${matchedBudget.name}`,
+              },
+            ],
+            reply: `¡Listo! Eliminé el presupuesto **${matchedBudget.name}**.`,
+          };
+        }
+      }
+
+      if (/\bplan\b/.test(normQ)) {
+        const matchedPlan = (input.servicePlans || []).find((p) => {
+          const pn = normalizeText(p.name);
+          return pn.length >= 2 && normQ.includes(pn);
+        });
+        if (matchedPlan) {
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'delete_service_plan',
+                targetId: matchedPlan.id,
+                targetName: matchedPlan.name,
+                summaryLabel: `Plan eliminado: ${matchedPlan.name}`,
+              },
+            ],
+            reply: `¡Listo! Eliminé el plan **${matchedPlan.name}**.`,
+          };
+        }
+      }
+
+      if (/\brecordatorio\b/.test(normQ)) {
+        const matchedReminder = (input.paymentReminders || []).find((r) => {
+          const rn = normalizeText(r.name);
+          return rn.length >= 2 && normQ.includes(rn);
+        });
+        if (matchedReminder) {
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'delete_reminder',
+                targetId: matchedReminder.id,
+                targetName: matchedReminder.name,
+                summaryLabel: `Recordatorio eliminado: ${matchedReminder.name}`,
+              },
+            ],
+            reply: `¡Listo! Eliminé el recordatorio **${matchedReminder.name}**.`,
+          };
+        }
+      }
+    }
   }
 
   // 0c) CHAT-DRIVEN TRANSACTION CREATION ("anotame un gasto / ingreso ...")

@@ -1842,7 +1842,8 @@ function FinanceAppContent() {
           trimmedQuestion
         );
 
-      if (isOnline && idToken && !isTinyGreeting) {
+      const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isOnline && browserOnline && idToken && !isTinyGreeting) {
         try {
           const payload = buildAssistantSummaryPayload({
             selectedPeriod,
@@ -1871,7 +1872,7 @@ function FinanceAppContent() {
               Authorization: `Bearer ${idToken}`,
             },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(26000),
+            signal: AbortSignal.timeout(12000),
           });
           if (aiRes.ok) {
             const aiData = await safeReadJson<{

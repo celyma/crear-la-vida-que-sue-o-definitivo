@@ -1537,11 +1537,13 @@ const VALID_ACTION_TYPES = new Set([
   'delete_service_plan',
   'create_goal',
   'update_goal',
+  'delete_goal',
   'contribute_goal',
   'create_budget',
   'update_budget',
   'delete_budget',
   'create_invoice',
+  'update_invoice',
   'delete_invoice',
   'create_reminder',
   'update_reminder',
@@ -1594,7 +1596,7 @@ async function extractClaraMemoriesAndActions(
     '- Si la usuaria dice explícitamente que algo ya no aplica u olvidalo, poné `active: false` con su `factKey`.',
     '',
     'TAREA 2 — actions:',
-    '- SOLO emití acciones cuando la usuaria pida explícitamente o informe un cambio/alta/corrección/baja REAL en sus datos de la app (ej: "actualizá mi tarifa a...", "cambiá el presupuesto de super a...", "el frasco de Mercado Pago ahora tiene...", "registrame / anotame / borrá / corregí...", "modificá el recordatorio de...", "subí el plan de...", "ejecutá las automatizaciones").',
+    '- SOLO emití acciones cuando la usuaria pida explícitamente o informe un cambio/alta/edición/corrección/baja REAL en sus datos de la app (ej: "actualizá/editá/poné/dejá mi tarifa en...", "cambiá el presupuesto de super a...", "el frasco de Mercado Pago ahora tiene...", "registrame / anotame / guardame / borrá / eliminá / sacá / quitá / corregí / renombrá / marcá...", "modificá o borrá el recordatorio/meta/plan/factura...", "subí/bajá el plan de...", "ejecutá las automatizaciones").',
     '- NUNCA emitás acciones si solo está haciendo una pregunta hipotética o pidiendo consejo ("¿me conviene subir a 20 mil?", "¿qué pasa si cobro...?").',
     '- Para modificar o borrar un registro existente, usá su `targetId` exacto de las listas provistas (o `targetName` si no hay ID).',
     '- Para `update_service_rates`, completá solo los campos de tarifa mencionados (`pilatesPresencialAmount/Currency`, `pilatesOnlineAmount/Currency`, `coachingOnlineAmount/Currency`).',
@@ -1949,7 +1951,7 @@ export async function generateMonthlyAssistantAdvice(
     : [];
 
   const likelyNeedsPreExtraction =
-    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|borr|elimin|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|ejecut|pas[aá]|record[aá]|olvid[aá]|tengo\s+\d+\s+a[ñn]os|cumpl|naci|me\s+llam|trabajo\s+en|estudio\s+|mi\s+web|mi\s+sitio|cliente\s+fijo|aportes?\s+en\s+mi\s+anses|frasco|frasquito\s+ahora|tiene\s+\$?\d)\b/i.test(
+    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|edit|correg|borr|elimin|quit|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|baj[aá]|pon[eé]|dej[aá]|arm[aá]|cre[aá]|renombr|complet|marc[aá]|factur|ejecut|pas[aá]|record[aá]|olvid[aá]|tengo\s+\d+\s+a[ñn]os|cumpl|naci|me\s+llam|trabajo\s+en|estudio\s+|mi\s+web|mi\s+sitio|cliente\s+fijo|aportes?\s+en\s+mi\s+anses|frasc|ahora\s+(?:es|vale|sale|cuesta|tiene|son|cobra|sale)|vale\s+\$?\d|sale\s+\$?\d|cuesta\s+\$?\d|esta\s+en\s+\$?\d|en\s+\$?\d)/i.test(
       cleanQuestion
     );
 
@@ -1986,7 +1988,7 @@ export async function generateMonthlyAssistantAdvice(
     '8) Coach de vida cercana y empática: si te habla de la vida —cansancio, estrés, angustia, miedos, bloqueo, autoestima, pareja/familia, mudanza, falta de motivación, equilibrio trabajo-descanso, hábitos o sueños personales—, acompañala como coach de vida y amiga lúcida. En charlas de la vida NO metas planillas, montos ni sermones financieros salvo que ella los conecte.',
     'USO DE MEMORIA Y ACCIONES EN LA APP:',
     '- Revisá siempre `memoriasDeConversacionesPrevias` y `historialReciente` para recordar sus datos, estudios, webs, preferencias, años de aportes y acuerdos sin volver a preguntárselos.',
-    '- Si `actualizacionesEnCurso` tiene acciones ejecutadas, confirmá en una línea exacta qué quedó guardado o actualizado.',
+    '- Si `actualizacionesEnCurso` tiene acciones ejecutadas (editar, borrar, actualizar, guardar, crear o registrar cualquier dato), confirmá en una línea exacta qué quedó hecho en la app.',
     '- Consultá `recordatoriosDePagosYFacturas`, `facturacionYMonotributo`, `agendaGoogleCalendar`, `automatizacionesFinanzasYNegocios` y `perfilPrevisional` SOLO cuando la usuaria pregunte por esos temas. Si NO preguntó por esos temas, NO los menciones por tu cuenta.',
     'DATOS EN TIEMPO REAL Y PRECISIÓN:',
     '- Con Wi-Fi, usá `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` y búsqueda web cuando pregunte por cotizaciones, inflación INDEC, Monotributo, jubilación ANSES/PUAM/moratoria, leyes laborales, tasas o herramientas/comisiones digitales.',
@@ -2333,7 +2335,7 @@ export async function generateMonthlyAssistantAdvice(
         : await Promise.race([
             extractorPromise,
             new Promise<{ memoriesToUpsert: ClaraMemoryDraft[]; actions: ClaraDataAction[] }>((resolve) =>
-              setTimeout(() => resolve({ memoriesToUpsert: [], actions: [] }), 250)
+              setTimeout(() => resolve({ memoriesToUpsert: [], actions: [] }), 3500)
             ),
           ]);
 
