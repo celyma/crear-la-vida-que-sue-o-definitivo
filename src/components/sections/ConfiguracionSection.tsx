@@ -87,6 +87,7 @@ interface ConfiguracionSectionProps {
   biometricEnrolled?: boolean;
   busy: boolean;
   isOnline: boolean;
+  hasPendingCloudWrites?: boolean;
   cloudSyncing?: boolean;
   lastCloudSyncAt?: string | null;
   onSyncNow?: () => Promise<void>;
@@ -163,6 +164,7 @@ export function ConfiguracionSection({
   biometricEnrolled = false,
   busy,
   isOnline,
+  hasPendingCloudWrites = false,
   cloudSyncing = false,
   lastCloudSyncAt = null,
   onSyncNow,
@@ -1937,9 +1939,13 @@ export function ConfiguracionSection({
                   )}
                   <span className="truncate">
                     {!isOnline
-                      ? 'Modo sin conexión — sincronizará al volver internet'
+                      ? hasPendingCloudWrites
+                        ? 'Sin conexión · Cambios guardados localmente (se subirán al reconectar)'
+                        : 'Sin conexión · Copia local lista para consultar y registrar'
                       : cloudSyncing
                       ? 'Sincronizando datos y versión entre tus dispositivos...'
+                      : hasPendingCloudWrites
+                      ? 'Subiendo cambios locales a tu nube privada...'
                       : 'Sincronizada en tiempo real entre todos tus dispositivos'}
                   </span>
                 </span>
@@ -1958,8 +1964,7 @@ export function ConfiguracionSection({
               </div>
 
               <p className="text-[10.5px] text-[#7B583E]">
-                Las actualizaciones de la app y tus movimientos se aplican automáticamente en celular,
-                tablet y computadora.
+                Todo lo que registrás sin internet se guarda de inmediato en este dispositivo y se sube automáticamente cuando vuelva tu conexión.
                 {lastCloudSyncAt
                   ? ` Última sincronización: ${new Date(lastCloudSyncAt).toLocaleTimeString('es-AR', {
                       hour: '2-digit',

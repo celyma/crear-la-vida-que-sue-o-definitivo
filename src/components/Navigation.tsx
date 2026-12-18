@@ -108,6 +108,7 @@ interface NavigationProps {
   discreetMode?: boolean;
   onToggleDiscreetMode?: () => void;
   isOnline: boolean;
+  hasPendingCloudWrites?: boolean;
   saveStatus: SaveStatus;
   syncError: string | null;
   cloudSyncing?: boolean;
@@ -125,6 +126,7 @@ export function Navigation({
   discreetMode = false,
   onToggleDiscreetMode,
   isOnline,
+  hasPendingCloudWrites = false,
   saveStatus,
   syncError,
   cloudSyncing = false,
@@ -222,13 +224,17 @@ export function Navigation({
   };
 
   const syncLabel = !isOnline
-    ? 'Sin conexión · Local'
+    ? hasPendingCloudWrites
+      ? 'Offline · Pendiente subir'
+      : 'Sin conexión · Local'
     : syncError
     ? syncError
     : cloudSyncing
     ? 'Sincronizando...'
     : saveStatus === 'saving'
     ? 'Guardando...'
+    : hasPendingCloudWrites
+    ? 'Subiendo cambios...'
     : saveStatus === 'saved'
     ? 'Sincronizado'
     : 'Nube privada activa';

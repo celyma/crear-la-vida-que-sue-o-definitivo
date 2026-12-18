@@ -94,6 +94,7 @@ interface StoredOfflinePin {
   saltHex: string;
   hashHex: string;
   updatedAt: string;
+  cloudPinUpdatedAt?: string;
 }
 
 export interface CachedSecurityMeta {
@@ -140,7 +141,11 @@ async function derivePbkdf2Hex(pin: string, salt: Uint8Array): Promise<string> {
   return bytesToHex(new Uint8Array(bits));
 }
 
-export async function saveOfflinePinVerifier(uid: string, pin: string): Promise<void> {
+export async function saveOfflinePinVerifier(
+  uid: string,
+  pin: string,
+  cloudPinUpdatedAt?: string
+): Promise<void> {
   if (typeof window === 'undefined' || !window.crypto?.subtle || !/^\d{4,8}$/.test(pin)) return;
   try {
     const salt = new Uint8Array(16);
@@ -151,6 +156,7 @@ export async function saveOfflinePinVerifier(uid: string, pin: string): Promise<
       saltHex: bytesToHex(salt),
       hashHex,
       updatedAt: new Date().toISOString(),
+      cloudPinUpdatedAt: cloudPinUpdatedAt || undefined,
     };
     localStorage.setItem(OFFLINE_PIN_KEY, JSON.stringify(payload));
   } catch {
@@ -168,8 +174,9 @@ export function clearOfflinePinVerifier(): void {
 
 export async function verifyOfflinePin(
   uid: string,
-  pin: string
-): Promise<'valid' | 'invalid' | 'missing'> {
+  pin: string,
+  expectedCloudPinUpdatedAt?: string
+): Promise<'valid' | 'invalid' | 'missing' | 'stale'> {
   if (typeof window === 'undefined' || !window.crypto?.subtle) return 'missing';
   try {
     const raw = localStorage.getItem(OFFLINE_PIN_KEY);
@@ -177,6 +184,13 @@ export async function verifyOfflinePin(
     const parsed = JSON.parse(raw) as Partial<StoredOfflinePin>;
     if (!parsed || parsed.uid !== uid || !parsed.saltHex || !parsed.hashHex) {
       return 'missing';
+    }
+    if (
+      expectedCloudPinUpdatedAt &&
+      parsed.cloudPinUpdatedAt &&
+      parsed.cloudPinUpdatedAt !== expectedCloudPinUpdatedAt
+    ) {
+      return 'stale';
     }
     const salt = hexToBytes(parsed.saltHex);
     const derived = await derivePbkdf2Hex(pin, salt);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Fingerprint, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { CloudOff, Eye, EyeOff, Fingerprint, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
 import { ILLUSTRATIONS } from '../types.ts';
 import { IllustrationImg, SparkleAccent } from './DoodleChrome.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
@@ -8,12 +8,14 @@ interface AuthGateProps {
   mode: 'signin' | 'pin' | 'privacy_lock';
   authError: string | null;
   busy: boolean;
+  isOnline: boolean;
   pinPreVerified: boolean;
   biometricReady?: boolean;
   onGoogleSignIn: () => Promise<void>;
   onPinLogin: (pin: string) => Promise<void>;
   onVerifyPin: (pin: string) => Promise<void>;
   onBiometricUnlock?: () => Promise<void>;
+  onLocalUnlock?: () => void;
   onCancelPinPreVerify?: () => void;
   onSignOut: () => Promise<void>;
 }
@@ -22,12 +24,14 @@ export function AuthGate({
   mode,
   authError,
   busy,
+  isOnline,
   pinPreVerified,
   biometricReady = false,
   onGoogleSignIn,
   onPinLogin,
   onVerifyPin,
   onBiometricUnlock,
+  onLocalUnlock,
   onCancelPinPreVerify,
   onSignOut,
 }: AuthGateProps) {
@@ -121,15 +125,25 @@ export function AuthGate({
           <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] text-balance leading-tight">
             Creando la vida que sueño
           </h1>
-          <div className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-0.5 text-[11px] font-bold text-[#4A2E1B]">
-            <Lock className="w-3 h-3 text-[#3C6E29] shrink-0" />
-            <span className="truncate">Espacio privado protegido</span>
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <div className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-0.5 text-[11px] font-bold text-[#4A2E1B]">
+              <Lock className="w-3 h-3 text-[#3C6E29] shrink-0" />
+              <span className="truncate">Espacio privado protegido</span>
+            </div>
+            {!isOnline && (
+              <div className="inline-flex items-center justify-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FCE79C] px-2.5 py-0.5 text-[11px] font-bold text-[#4A2E1B]">
+                <CloudOff className="w-3 h-3 text-[#B85B14] shrink-0" />
+                <span>Sin conexión · Local</span>
+              </div>
+            )}
           </div>
           <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug pt-0.5">
             {mode === 'signin'
               ? 'Elegí cómo ingresar a tu espacio privado:'
               : mode === 'privacy_lock'
               ? 'Pantalla bloqueada para proteger tu privacidad.'
+              : !isOnline
+              ? 'Sesión guardada en este dispositivo. Desbloqueá offline con tu huella o PIN:'
               : 'Sesión verificada. Desbloqueá con tu huella, PIN o Gmail:'}
           </p>
         </div>
@@ -171,6 +185,11 @@ export function AuthGate({
 
         {mode === 'signin' && tab === 'gmail' ? (
           <div className="space-y-3">
+            {!isOnline && (
+              <div className="rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FCE79C]/65 px-3 py-2 text-xs text-[#4A2E1B] leading-snug">
+                Sin conexión: si cerraste sesión con «Salir», conectate un momento para volver a entrar con Gmail. Consejo: usá siempre «Bloquear» para entrar offline con PIN o Huella.
+              </div>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -275,17 +294,29 @@ export function AuthGate({
                 <span>{busy ? 'Verificando huella...' : 'Desbloquear con Huella / Face ID'}</span>
               </button>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void onGoogleSignIn()}
-              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
-            >
-              <ShieldCheck className="w-5 h-5 shrink-0" />
-              <span>{busy ? 'Verificando acceso...' : 'Desbloquear con Gmail'}</span>
-            </button>
+            {!isOnline && onLocalUnlock ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onLocalUnlock}
+                className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
+              >
+                <Lock className="w-5 h-5 shrink-0" />
+                <span>Volver a entrar (modo local)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onGoogleSignIn()}
+                className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-3 font-display font-bold text-sm sm:text-base text-[#4A2E1B] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 min-h-[48px]"
+              >
+                <ShieldCheck className="w-5 h-5 shrink-0" />
+                <span>{busy ? 'Verificando acceso...' : 'Desbloquear con Gmail'}</span>
+              </button>
+            )}
             <p className="text-[11px] text-[#7B583E] leading-snug">
-              Tip: podés configurar un PIN secreto en Ajustes → Seguridad privada para desbloquear más rápido.
+              Tip: configurá un PIN secreto o Huella en Ajustes → Seguridad privada para proteger y desbloquear siempre sin internet.
             </p>
             <div className="flex justify-center pt-1">
               <button

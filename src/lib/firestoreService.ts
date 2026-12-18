@@ -68,6 +68,75 @@ function isOfflineFirestoreError(err: unknown): boolean {
   return msg.includes('offline') || msg.includes('unavailable') || msg.includes('failed to get document');
 }
 
+type PendingWriteListener = () => void;
+type AsyncWriteErrorListener = (message: string) => void;
+
+let onWriteQueuedLocally: PendingWriteListener | null = null;
+let onAsyncWriteError: AsyncWriteErrorListener | null = null;
+
+export function setFirestoreWriteListeners(listeners: {
+  onQueuedLocally?: PendingWriteListener | null;
+  onAsyncError?: AsyncWriteErrorListener | null;
+}): void {
+  onWriteQueuedLocally = listeners.onQueuedLocally ?? null;
+  onAsyncWriteError = listeners.onAsyncError ?? null;
+}
+
+async function settleFirestoreWrite<T>(
+  writePromise: Promise<T>,
+  opType: OperationType,
+  path: string,
+  fallbackResult?: T
+): Promise<T> {
+  const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+  const raceMs = isOfflineNow ? 80 : 1200;
+
+  let settled = false;
+  let timedOut = false;
+
+  const trackedWrite = writePromise.then(
+    (res) => {
+      settled = true;
+      return res;
+    },
+    (err) => {
+      settled = true;
+      if (isOfflineFirestoreError(err)) {
+        onWriteQueuedLocally?.();
+        return fallbackResult as T;
+      }
+      if (timedOut) {
+        try {
+          handleFirestoreError(err, opType, path);
+        } catch (mapped) {
+          onAsyncWriteError?.(
+            mapped instanceof Error ? mapped.message : 'Error al sincronizar cambios con la nube.'
+          );
+        }
+        return fallbackResult as T;
+      }
+      handleFirestoreError(err, opType, path);
+    }
+  );
+
+  if (isOfflineNow) {
+    onWriteQueuedLocally?.();
+  }
+
+  return Promise.race([
+    trackedWrite,
+    new Promise<T>((resolve) => {
+      setTimeout(() => {
+        if (!settled) {
+          timedOut = true;
+          onWriteQueuedLocally?.();
+        }
+        resolve(fallbackResult as T);
+      }, raceMs);
+    }),
+  ]);
+}
+
 async function safeGetDoc(ref: ReturnType<typeof doc>) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return getDocFromCache(ref);
@@ -75,7 +144,7 @@ async function safeGetDoc(ref: ReturnType<typeof doc>) {
   return Promise.race([
     getDoc(ref),
     new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error('offline-timeout')), 2500);
+      setTimeout(() => reject(new Error('offline-timeout')), 1200);
     }),
   ]).catch(() => getDocFromCache(ref));
 }
@@ -89,104 +158,71 @@ export async function ensureOwnerBootstrap(user: User): Promise<void> {
   const normalizedEmail = user.email.trim().toLowerCase();
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
-  try {
-    const userSnap = await safeGetDoc(userRef);
-    if (!userSnap.exists()) {
-      const writePromise = setDoc(userRef, {
-        ownerId: user.uid,
-        email: normalizedEmail,
-        displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        await writePromise;
-      }
-    }
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) {
-      return;
-    }
-    handleFirestoreError(err, OperationType.WRITE, userPath);
-  }
-
   const settingsPath = `users/${user.uid}/private/settings`;
   const settingsRef = doc(db, 'users', user.uid, 'private', 'settings');
-  try {
-    const settingsSnap = await safeGetDoc(settingsRef);
-    if (!settingsSnap.exists()) {
-      const writePromise = setDoc(settingsRef, {
-        ownerId: user.uid,
-        defaultCurrency: 'ARS',
-        displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
-        showConvertedTotals: false,
-        monthlyBudgetAlertPct: 80,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        await writePromise;
-      }
-    }
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) {
-      return;
-    }
-    handleFirestoreError(err, OperationType.WRITE, settingsPath);
-  }
-
   const securityPath = `users/${user.uid}/private/security`;
   const securityRef = doc(db, 'users', user.uid, 'private', 'security');
-  try {
-    const secSnap = await safeGetDoc(securityRef);
-    if (!secSnap.exists()) {
-      const writePromise = setDoc(securityRef, {
-        ownerId: user.uid,
-        pinEnabled: false,
-        pinHash: '',
-        pinSalt: '',
-        pinUpdatedAt: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        await writePromise;
-      }
-    }
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) {
-      return;
-    }
-    handleFirestoreError(err, OperationType.WRITE, securityPath);
-  }
-
   const serviceRatesPath = `users/${user.uid}/private/serviceRates`;
   const serviceRatesRef = doc(db, 'users', user.uid, 'private', 'serviceRates');
-  try {
-    const ratesSnap = await safeGetDoc(serviceRatesRef);
-    if (!ratesSnap.exists()) {
-      const writePromise = setDoc(serviceRatesRef, {
-        ownerId: user.uid,
-        pilatesPresencialAmount: 0,
-        pilatesPresencialCurrency: 'ARS',
-        pilatesOnlineAmount: 0,
-        pilatesOnlineCurrency: 'ARS',
-        coachingOnlineAmount: 0,
-        coachingOnlineCurrency: 'ARS',
-        ratesUpdatedAt: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        await writePromise;
+
+  const ensureOne = async (
+    ref: ReturnType<typeof doc>,
+    path: string,
+    createData: Record<string, unknown>
+  ) => {
+    try {
+      const snap = await safeGetDoc(ref);
+      if (!snap.exists()) {
+        await settleFirestoreWrite(setDoc(ref, createData), OperationType.WRITE, path);
       }
+    } catch (err) {
+      if (isOfflineFirestoreError(err)) {
+        return;
+      }
+      handleFirestoreError(err, OperationType.WRITE, path);
     }
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) {
-      return;
-    }
-    handleFirestoreError(err, OperationType.WRITE, serviceRatesPath);
-  }
+  };
+
+  await ensureOne(userRef, userPath, {
+    ownerId: user.uid,
+    email: normalizedEmail,
+    displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await Promise.all([
+    ensureOne(settingsRef, settingsPath, {
+      ownerId: user.uid,
+      defaultCurrency: 'ARS',
+      displayName: clampStr(user.displayName || 'Cely', 80) || 'Cely',
+      showConvertedTotals: false,
+      monthlyBudgetAlertPct: 80,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    ensureOne(securityRef, securityPath, {
+      ownerId: user.uid,
+      pinEnabled: false,
+      pinHash: '',
+      pinSalt: '',
+      pinUpdatedAt: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    ensureOne(serviceRatesRef, serviceRatesPath, {
+      ownerId: user.uid,
+      pilatesPresencialAmount: 0,
+      pilatesPresencialCurrency: 'ARS',
+      pilatesOnlineAmount: 0,
+      pilatesOnlineCurrency: 'ARS',
+      coachingOnlineAmount: 0,
+      coachingOnlineCurrency: 'ARS',
+      ratesUpdatedAt: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+  ]);
 }
 
 export function subscribeSettings(
@@ -462,8 +498,8 @@ export async function createTransaction(uid: string, input: TransactionInput): P
   if (!description || !category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
     throw new Error('Revisa los datos del movimiento antes de guardar.');
   }
-  try {
-    await setDoc(doc(db, 'users', uid, 'transactions', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'transactions', id), {
       ownerId: uid,
       type: input.type,
       description,
@@ -474,10 +510,10 @@ export async function createTransaction(uid: string, input: TransactionInput): P
       notes,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
 }
 
 export async function updateTransaction(
@@ -493,8 +529,8 @@ export async function updateTransaction(
   if (!description || !category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
     throw new Error('Revisa los datos del movimiento antes de guardar.');
   }
-  try {
-    await updateDoc(doc(db, 'users', uid, 'transactions', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'transactions', id), {
       type: input.type,
       description,
       amount,
@@ -503,10 +539,10 @@ export async function updateTransaction(
       date: input.date,
       notes,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export interface InvoiceInput {
@@ -554,8 +590,8 @@ export async function createInvoice(uid: string, input: InvoiceInput): Promise<s
     await saveInvoiceFileBlob(id, input.file);
   }
 
-  try {
-    await setDoc(doc(db, 'users', uid, 'invoices', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'invoices', id), {
       ownerId: uid,
       activity,
       pilatesMode: input.pilatesMode,
@@ -573,11 +609,11 @@ export async function createInvoice(uid: string, input: InvoiceInput): Promise<s
       fileSize,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-    return id;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
+  return id;
 }
 
 export async function updateInvoice(
@@ -618,8 +654,8 @@ export async function updateInvoice(
     await saveInvoiceFileBlob(id, input.file);
   }
 
-  try {
-    await updateDoc(doc(db, 'users', uid, 'invoices', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'invoices', id), {
       activity,
       pilatesMode: input.pilatesMode,
       studioOrClient,
@@ -635,29 +671,29 @@ export async function updateInvoice(
       fileMimeType,
       fileSize,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function removeInvoice(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/invoices/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'invoices', id));
-    await deleteInvoiceFileBlob(id);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'invoices', id)),
+    OperationType.DELETE,
+    path
+  );
+  await deleteInvoiceFileBlob(id);
 }
 
 export async function removeTransaction(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/transactions/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'transactions', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'transactions', id)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 export interface BudgetInput {
@@ -678,8 +714,8 @@ export async function createBudget(uid: string, input: BudgetInput): Promise<voi
   if (!name || !category || limitAmount <= 0 || !/^\d{4}-\d{2}$/.test(input.period)) {
     throw new Error('Revisa los datos del presupuesto.');
   }
-  try {
-    await setDoc(doc(db, 'users', uid, 'budgets', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'budgets', id), {
       ownerId: uid,
       name,
       scope: input.scope,
@@ -689,10 +725,10 @@ export async function createBudget(uid: string, input: BudgetInput): Promise<voi
       period: input.period,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
 }
 
 export async function updateBudget(uid: string, id: string, input: BudgetInput): Promise<void> {
@@ -703,8 +739,8 @@ export async function updateBudget(uid: string, id: string, input: BudgetInput):
   if (!name || !category || limitAmount <= 0 || !/^\d{4}-\d{2}$/.test(input.period)) {
     throw new Error('Revisa los datos del presupuesto.');
   }
-  try {
-    await updateDoc(doc(db, 'users', uid, 'budgets', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'budgets', id), {
       name,
       scope: input.scope,
       category,
@@ -712,19 +748,19 @@ export async function updateBudget(uid: string, id: string, input: BudgetInput):
       currency: input.currency,
       period: input.period,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function removeBudget(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/budgets/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'budgets', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'budgets', id)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 export interface GoalInput {
@@ -749,8 +785,8 @@ export async function createGoal(uid: string, input: GoalInput): Promise<void> {
     throw new Error('Completa el nombre y el importe objetivo de tu meta.');
   }
   const completed = savedAmount >= targetAmount;
-  try {
-    await setDoc(doc(db, 'users', uid, 'goals', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'goals', id), {
       ownerId: uid,
       name,
       description,
@@ -763,10 +799,10 @@ export async function createGoal(uid: string, input: GoalInput): Promise<void> {
       completedAt: completed ? new Date().toISOString() : '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
 }
 
 export async function updateGoal(uid: string, id: string, input: GoalInput): Promise<void> {
@@ -779,8 +815,8 @@ export async function updateGoal(uid: string, id: string, input: GoalInput): Pro
   if (!name || targetAmount <= 0) {
     throw new Error('Completa el nombre y el importe objetivo de tu meta.');
   }
-  try {
-    await updateDoc(doc(db, 'users', uid, 'goals', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'goals', id), {
       name,
       description,
       targetAmount,
@@ -789,19 +825,19 @@ export async function updateGoal(uid: string, id: string, input: GoalInput): Pro
       targetDate,
       illustration: input.illustration,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function removeGoal(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/goals/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'goals', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'goals', id)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 export async function contributeToGoal(
@@ -839,26 +875,26 @@ export async function contributeToGoal(
     createdAt: serverTimestamp(),
   });
 
-  try {
-    await batch.commit();
-    return { completedNow };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/goals/${goal.id}`);
-  }
+  await settleFirestoreWrite(
+    batch.commit(),
+    OperationType.WRITE,
+    `users/${uid}/goals/${goal.id}`
+  );
+  return { completedNow };
 }
 
 export async function markGoalCompleted(uid: string, goal: Goal): Promise<void> {
   const path = `users/${uid}/goals/${goal.id}`;
-  try {
-    await updateDoc(doc(db, 'users', uid, 'goals', goal.id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'goals', goal.id), {
       savedAmount: goal.savedAmount,
       status: 'completed',
       completedAt: new Date().toISOString(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function updateSettings(
@@ -873,17 +909,17 @@ export async function updateSettings(
   const path = `users/${uid}/private/settings`;
   const displayName = clampStr(settings.displayName, 80) || 'Cely';
   const alertPct = Math.min(100, Math.max(50, Math.round(settings.monthlyBudgetAlertPct)));
-  try {
-    await updateDoc(doc(db, 'users', uid, 'private', 'settings'), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'private', 'settings'), {
       defaultCurrency: settings.defaultCurrency,
       displayName,
       showConvertedTotals: settings.showConvertedTotals,
       monthlyBudgetAlertPct: alertPct,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function saveSecurityPin(
@@ -891,32 +927,32 @@ export async function saveSecurityPin(
   payload: { pinHash: string; pinSalt: string; pinUpdatedAt: string }
 ): Promise<void> {
   const path = `users/${uid}/private/security`;
-  try {
-    await updateDoc(doc(db, 'users', uid, 'private', 'security'), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'private', 'security'), {
       pinEnabled: true,
       pinHash: payload.pinHash,
       pinSalt: payload.pinSalt,
       pinUpdatedAt: payload.pinUpdatedAt,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function disableSecurityPin(uid: string): Promise<void> {
   const path = `users/${uid}/private/security`;
-  try {
-    await updateDoc(doc(db, 'users', uid, 'private', 'security'), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'private', 'security'), {
       pinEnabled: false,
       pinHash: '',
       pinSalt: '',
       pinUpdatedAt: new Date().toISOString(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export interface ServiceRatesInput {
@@ -940,10 +976,10 @@ export async function upsertServiceRates(uid: string, input: ServiceRatesInput):
       ? input.ratesUpdatedAt
       : '';
 
-  try {
-    const snap = await safeGetDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
+  const snap = await safeGetDoc(ref).catch(() => null);
+  if (!snap || !snap.exists()) {
+    await settleFirestoreWrite(
+      setDoc(ref, {
         ownerId: uid,
         pilatesPresencialAmount,
         pilatesPresencialCurrency: input.pilatesPresencialCurrency,
@@ -954,9 +990,13 @@ export async function upsertServiceRates(uid: string, input: ServiceRatesInput):
         ratesUpdatedAt,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
+      }),
+      OperationType.WRITE,
+      path
+    );
+  } else {
+    await settleFirestoreWrite(
+      updateDoc(ref, {
         pilatesPresencialAmount,
         pilatesPresencialCurrency: input.pilatesPresencialCurrency,
         pilatesOnlineAmount,
@@ -965,10 +1005,10 @@ export async function upsertServiceRates(uid: string, input: ServiceRatesInput):
         coachingOnlineCurrency: input.coachingOnlineCurrency,
         ratesUpdatedAt,
         updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+      }),
+      OperationType.WRITE,
+      path
+    );
   }
 }
 
@@ -996,8 +1036,8 @@ export async function createServicePlan(uid: string, input: ServicePlanInput): P
   if (!name || amount <= 0) {
     throw new Error('Completa el nombre y el valor del plan antes de guardar.');
   }
-  try {
-    await setDoc(doc(db, 'users', uid, 'servicePlans', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'servicePlans', id), {
       ownerId: uid,
       serviceType: input.serviceType || 'secretaria_async',
       name,
@@ -1008,10 +1048,10 @@ export async function createServicePlan(uid: string, input: ServicePlanInput): P
       notes,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
 }
 
 export async function updateServicePlan(
@@ -1031,8 +1071,8 @@ export async function updateServicePlan(
   if (!name || amount <= 0) {
     throw new Error('Completa el nombre y el valor del plan antes de guardar.');
   }
-  try {
-    await updateDoc(doc(db, 'users', uid, 'servicePlans', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'servicePlans', id), {
       serviceType: input.serviceType || 'secretaria_async',
       name,
       hoursPerMonth,
@@ -1041,19 +1081,19 @@ export async function updateServicePlan(
       rateUpdatedAt,
       notes,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function removeServicePlan(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/servicePlans/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'servicePlans', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'servicePlans', id)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 export interface PaymentReminderInput {
@@ -1083,8 +1123,8 @@ export async function createPaymentReminder(
   if (!name || !category) {
     throw new Error('Completá el nombre y la categoría del recordatorio.');
   }
-  try {
-    await setDoc(doc(db, 'users', uid, 'paymentReminders', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'paymentReminders', id), {
       ownerId: uid,
       name,
       category,
@@ -1097,10 +1137,10 @@ export async function createPaymentReminder(
       notes,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
 }
 
 export async function updatePaymentReminder(
@@ -1118,8 +1158,8 @@ export async function updatePaymentReminder(
   if (!name || !category) {
     throw new Error('Completá el nombre y la categoría del recordatorio.');
   }
-  try {
-    await updateDoc(doc(db, 'users', uid, 'paymentReminders', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'paymentReminders', id), {
       name,
       category,
       dueDay,
@@ -1130,19 +1170,19 @@ export async function updatePaymentReminder(
       enabled: input.enabled !== false,
       notes,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function removePaymentReminder(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/paymentReminders/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'paymentReminders', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'paymentReminders', id)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 export interface AutomationRuleInput {
@@ -1181,8 +1221,8 @@ export async function createAutomationRule(
   if (!name || !category) {
     throw new Error('Completá el nombre y la categoría de la automatización.');
   }
-  try {
-    await setDoc(doc(db, 'users', uid, 'automationRules', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'automationRules', id), {
       ownerId: uid,
       name,
       streamType: input.streamType,
@@ -1202,12 +1242,11 @@ export async function createAutomationRule(
       notes,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-    return id;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-    return null;
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
+  return id;
 }
 
 export async function updateAutomationRule(
@@ -1228,8 +1267,8 @@ export async function updateAutomationRule(
   if (!name || !category) {
     throw new Error('Completá el nombre y la categoría de la automatización.');
   }
-  try {
-    await updateDoc(doc(db, 'users', uid, 'automationRules', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'automationRules', id), {
       name,
       streamType: input.streamType,
       platformOrClient,
@@ -1246,10 +1285,10 @@ export async function updateAutomationRule(
       enabled: input.enabled !== false,
       notes,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function markAutomationRuleApplied(
@@ -1259,23 +1298,23 @@ export async function markAutomationRuleApplied(
 ): Promise<void> {
   const path = `users/${uid}/automationRules/${id}`;
   if (!/^\d{4}-\d{2}$/.test(period)) return;
-  try {
-    await updateDoc(doc(db, 'users', uid, 'automationRules', id), {
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'automationRules', id), {
       lastAppliedPeriod: period,
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    }),
+    OperationType.UPDATE,
+    path
+  );
 }
 
 export async function removeAutomationRule(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/automationRules/${id}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'automationRules', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'automationRules', id)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 function timestampToMs(val: unknown): number {
@@ -1394,10 +1433,10 @@ export async function upsertClaraMemory(
 
   if (!content) return;
 
-  try {
-    const snap = await safeGetDoc(ref).catch(() => null);
-    if (!snap || !snap.exists()) {
-      await setDoc(ref, {
+  const snap = await safeGetDoc(ref).catch(() => null);
+  if (!snap || !snap.exists()) {
+    await settleFirestoreWrite(
+      setDoc(ref, {
         ownerId: uid,
         factKey,
         category,
@@ -1407,20 +1446,23 @@ export async function upsertClaraMemory(
         active,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
+      }),
+      OperationType.WRITE,
+      path
+    );
+  } else {
+    await settleFirestoreWrite(
+      updateDoc(ref, {
         category,
         topic,
         content,
         sourceSnippet,
         active,
         updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) return;
-    handleFirestoreError(err, OperationType.WRITE, path);
+      }),
+      OperationType.WRITE,
+      path
+    );
   }
 }
 
@@ -1446,8 +1488,8 @@ export async function appendClaraMessage(
     : new Date().toISOString().slice(0, 7);
   const actionSummary = clampStr(input.actionSummary || '', 240);
 
-  try {
-    await setDoc(doc(db, 'users', uid, 'claraMessages', id), {
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'claraMessages', id), {
       ownerId: uid,
       sender: input.sender,
       text,
@@ -1457,11 +1499,10 @@ export async function appendClaraMessage(
       actionSummary,
       createdAtMs: nowMs,
       createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) return;
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+    }),
+    OperationType.CREATE,
+    path
+  );
 }
 
 export async function pruneOldClaraMessages(
@@ -1477,7 +1518,11 @@ export async function pruneOldClaraMessages(
     batch.delete(doc(db, 'users', uid, 'claraMessages', m.id));
   }
   try {
-    await batch.commit();
+    await settleFirestoreWrite(
+      batch.commit(),
+      OperationType.DELETE,
+      `users/${uid}/claraMessages`
+    );
   } catch {
     // Non-critical background cleanup
   }
@@ -1786,13 +1831,16 @@ export function subscribeFirestoreInSync(onInSync: () => void): Unsubscribe {
 export async function flushCloudWrites(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
   try {
+    let flushed = false;
     await Promise.race([
-      waitForPendingWrites(db),
+      waitForPendingWrites(db).then(() => {
+        flushed = true;
+      }),
       new Promise<void>((resolve) => {
         setTimeout(resolve, 4500);
       }),
     ]);
-    return true;
+    return flushed;
   } catch {
     return false;
   }
@@ -1860,10 +1908,10 @@ export async function upsertAlertState(
     : new Date().toISOString().slice(0, 7);
   const updatedAtMs = Date.now();
 
-  try {
-    const snap = await safeGetDoc(ref).catch(() => null);
-    if (!snap || !snap.exists()) {
-      await setDoc(ref, {
+  const snap = await safeGetDoc(ref).catch(() => null);
+  if (!snap || !snap.exists()) {
+    await settleFirestoreWrite(
+      setDoc(ref, {
         ownerId: uid,
         alertKey,
         status,
@@ -1872,31 +1920,33 @@ export async function upsertAlertState(
         updatedAtMs,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
+      }),
+      OperationType.WRITE,
+      path
+    );
+  } else {
+    await settleFirestoreWrite(
+      updateDoc(ref, {
         status,
         snoozeUntilMs,
         period,
         updatedAtMs,
         updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) return;
-    handleFirestoreError(err, OperationType.WRITE, path);
+      }),
+      OperationType.WRITE,
+      path
+    );
   }
 }
 
 export async function removeAlertState(uid: string, rawAlertKey: string): Promise<void> {
   const alertKey = sanitizeAlertKey(rawAlertKey);
   const path = `users/${uid}/alertStates/${alertKey}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'alertStates', alertKey));
-  } catch (err) {
-    if (isOfflineFirestoreError(err)) return;
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'alertStates', alertKey)),
+    OperationType.DELETE,
+    path
+  );
 }
 
 

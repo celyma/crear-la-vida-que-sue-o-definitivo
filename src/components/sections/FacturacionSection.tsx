@@ -163,6 +163,7 @@ export function FacturacionSection({
     url: string;
     mimeType: string;
   } | null>(null);
+  const [crossDeviceFileNotice, setCrossDeviceFileNotice] = useState<Invoice | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const reattachTargetRef = useRef<Invoice | null>(null);
@@ -499,6 +500,10 @@ export function FacturacionSection({
   const handlePreviewInvoice = async (inv: Invoice) => {
     const stored = await getInvoiceFileBlob(inv.id);
     if (!stored) {
+      if (inv.fileName) {
+        setCrossDeviceFileNotice(inv);
+        return;
+      }
       reattachTargetRef.current = inv;
       reattachInputRef.current?.click();
       return;
@@ -938,8 +943,16 @@ export function FacturacionSection({
                           <button
                             type="button"
                             onClick={() => void handlePreviewInvoice(inv)}
-                            title={hasLocalFile ? 'Ver / Descargar comprobante' : 'Adjuntar archivo en este dispositivo'}
-                            aria-label={hasLocalFile ? `Ver ${inv.fileName || inv.activity}` : 'Adjuntar archivo'}
+                            title={
+                              hasLocalFile
+                                ? 'Ver / Descargar comprobante'
+                                : 'Archivo guardado en el otro dispositivo · Tocá para ver detalle o adjuntar copia acá'
+                            }
+                            aria-label={
+                              hasLocalFile
+                                ? `Ver ${inv.fileName || inv.activity}`
+                                : 'Comprobante guardado en otro dispositivo'
+                            }
                             className={`w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer ${
                               hasLocalFile
                                 ? 'border-[#4A2E1B]/40 bg-[#E8F2DF] hover:border-[#4A2E1B]'
@@ -1355,6 +1368,30 @@ export function FacturacionSection({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(crossDeviceFileNotice)}
+        title="Archivo guardado en otro dispositivo"
+        message={
+          crossDeviceFileNotice
+            ? `La factura (${crossDeviceFileNotice.voucherType} · ${formatMoney(
+                crossDeviceFileNotice.amount,
+                crossDeviceFileNotice.currency
+              )}) ya está sincronizada en todos tus dispositivos, pero el archivo original (${
+                crossDeviceFileNotice.fileName
+              }) queda guardado solo en el dispositivo donde lo subiste. ¿Querés adjuntar una copia también acá?`
+            : ''
+        }
+        confirmLabel="Adjuntar copia acá"
+        onCancel={() => setCrossDeviceFileNotice(null)}
+        onConfirm={() => {
+          const target = crossDeviceFileNotice;
+          setCrossDeviceFileNotice(null);
+          if (!target) return;
+          reattachTargetRef.current = target;
+          reattachInputRef.current?.click();
+        }}
+      />
 
       <ConfirmModal
         open={Boolean(deleteTarget)}

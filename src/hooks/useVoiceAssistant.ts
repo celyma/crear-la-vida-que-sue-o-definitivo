@@ -316,6 +316,8 @@ export function useVoiceAssistant({
       rec.onerror = (ev) => {
         if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
           onVoiceErrorRef.current?.('Activá el permiso del micrófono en tu navegador para hablarle a Clara.');
+        } else if (ev.error === 'network' && typeof navigator !== 'undefined' && !navigator.onLine) {
+          onVoiceErrorRef.current?.('Sin conexión este navegador no permite dictado por voz; podés escribirle igual a Clara offline.');
         } else if (ev.error && ev.error !== 'aborted' && ev.error !== 'no-speech') {
           onVoiceErrorRef.current?.('No pude escuchar el audio. Probá de nuevo o escribile a Clara.');
         }
@@ -610,6 +612,7 @@ export function useVoiceAssistant({
         if (outcome === 'played' || outcome === 'blocked') return;
       }
 
+      let serverAudioFailedOrUnavailable = !isOnline;
       if (isOnline) {
         setLoadingSpeechId(id);
         try {
@@ -626,7 +629,7 @@ export function useVoiceAssistant({
                     Authorization: `Bearer ${token}`,
                   },
                   body: JSON.stringify({ text: clean }),
-                  signal: AbortSignal.timeout(22000),
+                  signal: AbortSignal.timeout(12000),
                 });
                 if (seq !== speechSeqRef.current) return;
                 if (res.ok) {
@@ -669,16 +672,20 @@ export function useVoiceAssistant({
                 return;
               }
             }
+            serverAudioFailedOrUnavailable = true;
+          } else {
+            serverAudioFailedOrUnavailable = true;
           }
         } catch {
           if (seq !== speechSeqRef.current) return;
+          serverAudioFailedOrUnavailable = true;
         } finally {
           setLoadingSpeechId((cur) => (cur === id ? null : cur));
         }
       }
 
       if (seq !== speechSeqRef.current) return;
-      if (!isOnline) {
+      if (serverAudioFailedOrUnavailable) {
         speakWithBrowserFallback(id, clean);
       }
     },

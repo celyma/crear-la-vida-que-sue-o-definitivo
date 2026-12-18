@@ -126,6 +126,7 @@ import {
   removeTransaction,
   saveSecurityPin,
   seedConfirmedAutomationsOnce,
+  setFirestoreWriteListeners,
   subscribeAlertStates,
   subscribeAutomationRules,
   subscribeBudgets,
@@ -210,6 +211,31 @@ const DEFAULT_SETTINGS: UserSettings = {
 
 const RATES_CACHE_KEY = 'cely_rates_cache_v1';
 const BENCHMARKS_CACHE_KEY = 'cely_ar_benchmarks_v1';
+const PENDING_CLOUD_WRITES_KEY = 'cely_pending_cloud_writes_v1';
+
+function readPendingCloudWritesFlag(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem(PENDING_CLOUD_WRITES_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writePendingCloudWritesFlag(pending: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (pending) {
+      window.localStorage.setItem(PENDING_CLOUD_WRITES_KEY, '1');
+    } else {
+      window.localStorage.removeItem(PENDING_CLOUD_WRITES_KEY);
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
 
 function readCachedRates(): ExchangeRatesData | null {
   try {
@@ -328,6 +354,9 @@ function FinanceAppContent() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [mutationBusy, setMutationBusy] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState<boolean>(() =>
+    readPendingCloudWritesFlag()
+  );
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] =
     useState<NativeNotificationPermissionState>(() => getNativeNotificationPermission());
@@ -377,10 +406,30 @@ function FinanceAppContent() {
   const lastRatesSyncMsRef = useRef(0);
   const lastCrossDeviceSyncRef = useRef(0);
   const wasOnlineForRatesRef = useRef(isOnline);
+  const wasOnlineForSyncRef = useRef(isOnline);
   const calendarFetchedThisSessionRef = useRef(false);
   const confirmedSeedAttemptedForUidRef = useRef<string | null>(null);
   const hiddenAtMsRef = useRef<number | null>(null);
   const lastActivityMsRef = useRef<number>(Date.now());
+
+  const markPendingCloudWrites = useCallback((pending: boolean) => {
+    writePendingCloudWritesFlag(pending);
+    setHasPendingCloudWrites(pending);
+  }, []);
+
+  useEffect(() => {
+    setFirestoreWriteListeners({
+      onQueuedLocally: () => {
+        markPendingCloudWrites(true);
+      },
+      onAsyncError: (msg) => {
+        setSyncError(msg);
+      },
+    });
+    return () => {
+      setFirestoreWriteListeners({});
+    };
+  }, [markPendingCloudWrites]);
 
   useEffect(() => {
     if (!farewellScreen) return;
@@ -630,6 +679,9 @@ function FinanceAppContent() {
         window.clearTimeout(offlineFallbackTimer);
         setSecurity(next);
         setSecurityLoaded(true);
+        if (next && !next.pinEnabled) {
+          clearOfflinePinVerifier();
+        }
         writeCachedSecurityMeta({
           uid: user.uid,
           pinEnabled: Boolean(next?.pinEnabled),
@@ -904,7 +956,9 @@ function FinanceAppContent() {
         (msg) => setSyncError(msg)
       ),
       subscribeFirestoreInSync(() => {
-        setLastCloudSyncAt(new Date().toISOString());
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          setLastCloudSyncAt(new Date().toISOString());
+        }
       }),
     ];
 
@@ -950,9 +1004,11 @@ function FinanceAppContent() {
         const [ratesRes, benchRes] = await Promise.allSettled([
           fetch(`/api/exchange-rates${suffix}`, {
             headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
           }),
           fetch(`/api/argentina-benchmarks${suffix}`, {
             headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
           }),
         ]);
 
@@ -1248,41 +1304,63 @@ function FinanceAppContent() {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       setCloudSyncing(true);
       try {
-        await Promise.allSettled([
+        const [flushRes] = await Promise.allSettled([
           flushCloudWrites(),
           checkForAppUpdate(manual),
           fetchRates(manual),
           getInMemoryGoogleAccessToken() ? syncGoogleCalendar(false) : Promise.resolve(),
         ]);
         lastCrossDeviceSyncRef.current = Date.now();
-        setLastCloudSyncAt(new Date().toISOString());
+        const flushed = flushRes.status === 'fulfilled' && flushRes.value === true;
+        if (flushed) {
+          markPendingCloudWrites(false);
+          setLastCloudSyncAt(new Date().toISOString());
+        }
       } finally {
         setCloudSyncing(false);
       }
     },
-    [user, isUnlocked, fetchRates, syncGoogleCalendar]
+    [user, isUnlocked, fetchRates, syncGoogleCalendar, markPendingCloudWrites]
   );
 
   useEffect(() => {
-    if (!isUnlocked || !isOnline || typeof window === 'undefined') return;
-    const handleOnline = () => {
-      void syncAllDevicesNow(false);
-    };
+    const justReconnected = !wasOnlineForSyncRef.current && isOnline;
+    wasOnlineForSyncRef.current = isOnline;
+    if (!user || !isOnline) return;
+    if (justReconnected || hasPendingCloudWrites) {
+      if (isUnlocked) {
+        void syncAllDevicesNow(false);
+      } else {
+        // Even behind the PIN screen, push queued offline loads & check app updates as soon as Wi-Fi returns
+        void (async () => {
+          const [flushRes] = await Promise.allSettled([
+            flushCloudWrites(),
+            checkForAppUpdate(false),
+          ]);
+          if (flushRes.status === 'fulfilled' && flushRes.value === true) {
+            markPendingCloudWrites(false);
+            setLastCloudSyncAt(new Date().toISOString());
+          }
+        })();
+      }
+    }
+  }, [user, isUnlocked, isOnline, hasPendingCloudWrites, syncAllDevicesNow, markPendingCloudWrites]);
+
+  useEffect(() => {
+    if (!isUnlocked || !isOnline || typeof document === 'undefined') return;
     const handleVisibility = () => {
       if (document.visibilityState !== 'visible') return;
       setAlertClockMs(Date.now());
       setNotificationPermission(getNativeNotificationPermission());
-      if (Date.now() - lastCrossDeviceSyncRef.current > 45 * 1000) {
+      if (hasPendingCloudWrites || Date.now() - lastCrossDeviceSyncRef.current > 45 * 1000) {
         void syncAllDevicesNow(false);
       }
     };
-    window.addEventListener('online', handleOnline);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isUnlocked, isOnline, syncAllDevicesNow]);
+  }, [isUnlocked, isOnline, hasPendingCloudWrites, syncAllDevicesNow]);
 
   useEffect(() => {
     if (!isUnlocked || typeof window === 'undefined') return;
@@ -1395,22 +1473,7 @@ function FinanceAppContent() {
     setSaveStatus('saving');
     setSyncError(null);
     try {
-      const promise = fn();
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        promise.catch((err) => {
-          const msg = err instanceof Error ? err.message : 'Error al sincronizar cambios.';
-          setSyncError(msg);
-        });
-        const result = await Promise.race([
-          promise,
-          new Promise<T>((resolve) => {
-            window.setTimeout(() => resolve(undefined as T), 200);
-          }),
-        ]);
-        setSaveStatus('saved');
-        return result;
-      }
-      const result = await promise;
+      const result = await fn();
       setSaveStatus('saved');
       return result;
     } catch (err) {
@@ -1580,11 +1643,15 @@ function FinanceAppContent() {
             if (needRates || needBench) {
               const [rRes, bRes] = await Promise.allSettled([
                 needRates
-                  ? fetch(`/api/exchange-rates${suffix}`, { headers: { Authorization: `Bearer ${idToken}` } })
+                  ? fetch(`/api/exchange-rates${suffix}`, {
+                      headers: { Authorization: `Bearer ${idToken}` },
+                      signal: AbortSignal.timeout(4500),
+                    })
                   : Promise.resolve(null),
                 needBench
                   ? fetch(`/api/argentina-benchmarks${suffix}`, {
                       headers: { Authorization: `Bearer ${idToken}` },
+                      signal: AbortSignal.timeout(4500),
                     })
                   : Promise.resolve(null),
               ]);
@@ -1897,6 +1964,12 @@ function FinanceAppContent() {
   }, [user, pinSessionToken]);
 
   const handleGoogleSignIn = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setAuthError(
+        'Necesitás conexión a internet para iniciar sesión con Gmail. Consejo: usá «Bloquear» en lugar de «Salir» para poder entrar sin internet con tu PIN o huella.'
+      );
+      return;
+    }
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -1928,6 +2001,12 @@ function FinanceAppContent() {
   };
 
   const handlePinLogin = async (pin: string) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setAuthError(
+        'Para entrar con PIN después de cerrar sesión necesitás conexión una vez. Luego con «Bloquear» funciona sin internet.'
+      );
+      return;
+    }
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -1935,6 +2014,7 @@ function FinanceAppContent() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin }),
+        signal: AbortSignal.timeout(6000),
       });
       const data = await safeReadJson<{
         unlocked?: boolean;
@@ -1949,7 +2029,7 @@ function FinanceAppContent() {
       setPinPreVerified(true);
       if (user) {
         setPinUnlocked(true);
-        await saveOfflinePinVerifier(user.uid, pin);
+        await saveOfflinePinVerifier(user.uid, pin, security?.pinUpdatedAt);
       }
     } catch {
       setAuthError('No se pudo verificar el PIN con el servidor.');
@@ -1962,16 +2042,23 @@ function FinanceAppContent() {
     if (!user) return;
     setAuthBusy(true);
     setAuthError(null);
+    const expectedPinUpdatedAt = security?.pinUpdatedAt || '';
     try {
       // First check offline mode or local PBKDF2 verifier so PIN unlocks seamlessly without internet
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const localRes = await verifyOfflinePin(user.uid, pin);
+        const localRes = await verifyOfflinePin(user.uid, pin, expectedPinUpdatedAt);
         if (localRes === 'valid') {
           setPinUnlocked(true);
           return;
         }
         if (localRes === 'invalid') {
           setAuthError('PIN incorrecto.');
+          return;
+        }
+        if (localRes === 'stale') {
+          setAuthError(
+            'Tu PIN cambió desde otro dispositivo. Conectate una vez con Wi-Fi para validar el nuevo PIN.'
+          );
           return;
         }
         setAuthError(
@@ -1992,23 +2079,28 @@ function FinanceAppContent() {
           pinHash: security?.pinEnabled ? security.pinHash : '',
           pinSalt: security?.pinEnabled ? security.pinSalt : '',
         }),
+        signal: AbortSignal.timeout(4500),
       });
       const data = await safeReadJson<{ unlocked?: boolean; error?: string }>(res);
       if (res.ok && data?.unlocked) {
-        await saveOfflinePinVerifier(user.uid, pin);
+        await saveOfflinePinVerifier(user.uid, pin, expectedPinUpdatedAt);
         setPinUnlocked(true);
         return;
       }
       setAuthError(data?.error || 'PIN incorrecto.');
     } catch {
       // Fallback to local verifier if request errored due to flaky network
-      const localRes = await verifyOfflinePin(user.uid, pin);
+      const localRes = await verifyOfflinePin(user.uid, pin, expectedPinUpdatedAt);
       if (localRes === 'valid') {
         setPinUnlocked(true);
         return;
       }
       setAuthError(
-        localRes === 'invalid' ? 'PIN incorrecto.' : 'No se pudo verificar el PIN.'
+        localRes === 'invalid'
+          ? 'PIN incorrecto.'
+          : localRes === 'stale'
+          ? 'Tu PIN cambió desde otro dispositivo. Conectate una vez con Wi-Fi para validarlo.'
+          : 'No se pudo verificar el PIN.'
       );
     } finally {
       setAuthBusy(false);
@@ -2017,6 +2109,9 @@ function FinanceAppContent() {
 
   const handleConfigurePin = async (pin: string) => {
     if (!user) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new Error('Conectate un momento a internet para configurar o cambiar tu PIN en la nube.');
+    }
     await runMutation(async () => {
       const token = await user.getIdToken();
       const res = await fetch('/api/security/pin/hash', {
@@ -2026,6 +2121,7 @@ function FinanceAppContent() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ pin }),
+        signal: AbortSignal.timeout(8000),
       });
       const data = await safeReadJson<{
         pinHash?: string;
@@ -2041,7 +2137,7 @@ function FinanceAppContent() {
         pinSalt: data.pinSalt,
         pinUpdatedAt: data.pinUpdatedAt,
       });
-      await saveOfflinePinVerifier(user.uid, pin);
+      await saveOfflinePinVerifier(user.uid, pin, data.pinUpdatedAt);
       setServerPinMode((prev) => (prev === 'env' ? 'env' : 'owner_hash'));
       setPinUnlocked(true);
     });
@@ -2115,6 +2211,7 @@ function FinanceAppContent() {
         clearCachedCalendarEvents(prevUid);
       }
       clearAllPrivateClientStorage(prevUid);
+      markPendingCloudWrites(false);
       void clearWorkerAlertsSnapshot();
       setCalendarConnectedInSession(false);
       setCalendarEvents([]);
@@ -2225,6 +2322,7 @@ function FinanceAppContent() {
         mode="signin"
         authError={authError}
         busy={authBusy}
+        isOnline={isOnline}
         pinPreVerified={pinPreVerified}
         biometricReady={signedOutBioReady}
         onGoogleSignIn={handleGoogleSignIn}
@@ -2246,6 +2344,7 @@ function FinanceAppContent() {
         mode="pin"
         authError={authError}
         busy={authBusy}
+        isOnline={isOnline}
         pinPreVerified={pinPreVerified}
         biometricReady={Boolean(user && biometricEnrolled)}
         onGoogleSignIn={handleGoogleSignIn}
@@ -2263,12 +2362,17 @@ function FinanceAppContent() {
         mode="privacy_lock"
         authError={authError}
         busy={authBusy}
+        isOnline={isOnline}
         pinPreVerified={false}
         biometricReady={Boolean(user && biometricEnrolled)}
         onGoogleSignIn={handleGoogleSignIn}
         onPinLogin={handlePinLogin}
         onVerifyPin={handleVerifyPin}
         onBiometricUnlock={handleBiometricUnlock}
+        onLocalUnlock={() => {
+          setAuthError(null);
+          setManualPrivacyLock(false);
+        }}
         onSignOut={handleSignOut}
       />
     );
@@ -2296,11 +2400,15 @@ function FinanceAppContent() {
     if (!isOnline) {
       return (
         <span
-          title="Sin conexión · Modo local"
+          title={
+            hasPendingCloudWrites
+              ? 'Guardado en este dispositivo. Se subirá automáticamente al volver internet.'
+              : 'Sin conexión · Modo local activo'
+          }
           className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/35 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0"
         >
           <CloudOff className="w-3 h-3 text-[#B85B14]" />
-          {!compact && <span>Local</span>}
+          {!compact && <span>{hasPendingCloudWrites ? 'Pendiente' : 'Local'}</span>}
         </span>
       );
     }
@@ -2316,12 +2424,17 @@ function FinanceAppContent() {
         </span>
       );
     }
-    if (cloudSyncing) {
+    if (cloudSyncing || hasPendingCloudWrites) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0">
+        <button
+          type="button"
+          onClick={() => void syncAllDevicesNow(true)}
+          title="Subiendo cambios pendientes a tu nube privada"
+          className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/30 bg-[#FCE79C] px-2 py-0.5 text-[10.5px] font-bold text-[#4A2E1B] whitespace-nowrap shrink-0 cursor-pointer"
+        >
           <Loader2 className="w-3 h-3 animate-spin text-[#B85B14]" />
           {!compact && <span>Sincronizando</span>}
-        </span>
+        </button>
       );
     }
     if (saveStatus === 'saving') {
@@ -2381,6 +2494,7 @@ function FinanceAppContent() {
         discreetMode={discreetMode}
         onToggleDiscreetMode={handleToggleDiscreetMode}
         isOnline={isOnline}
+        hasPendingCloudWrites={hasPendingCloudWrites}
         saveStatus={saveStatus}
         syncError={syncError}
         cloudSyncing={cloudSyncing}
@@ -2877,6 +2991,7 @@ function FinanceAppContent() {
                 biometricEnrolled={biometricEnrolled}
                 busy={mutationBusy}
                 isOnline={isOnline}
+                hasPendingCloudWrites={hasPendingCloudWrites}
                 cloudSyncing={cloudSyncing}
                 lastCloudSyncAt={lastCloudSyncAt}
                 onSyncNow={() => syncAllDevicesNow(true)}
@@ -2942,6 +3057,9 @@ function FinanceAppContent() {
                 onLockNow={handleLock}
                 onSignOut={handleSignOut}
                 onDownloadProjectZip={async () => {
+                  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                    throw new Error('Necesitás conexión a internet para descargar el paquete del proyecto.');
+                  }
                   const token = await user.getIdToken();
                   const res = await fetch('/api/export-project', {
                     headers: { Authorization: `Bearer ${token}` },

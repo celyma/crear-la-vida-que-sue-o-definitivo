@@ -333,6 +333,7 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
           if (
             base === 'index.html' ||
             base === 'sw.js' ||
+            base === 'sw-notifications.js' ||
             base === 'registerSW.js' ||
             base === 'manifest.webmanifest' ||
             base.startsWith('workbox-')
