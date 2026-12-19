@@ -1262,6 +1262,8 @@ export interface AssistantSummaryPayload {
     invoiceNumber: string;
     amount: number;
     currency: string;
+    collected?: boolean;
+    linkedIncomeId?: string;
   }[];
   currencies: {
     currency: string;
@@ -1544,6 +1546,7 @@ const VALID_ACTION_TYPES = new Set([
   'delete_budget',
   'create_invoice',
   'update_invoice',
+  'set_invoice_collection_status',
   'delete_invoice',
   'create_reminder',
   'update_reminder',
@@ -1598,6 +1601,7 @@ async function extractClaraMemoriesAndActions(
     'TAREA 2 — actions:',
     '- SOLO emití acciones cuando la usuaria pida explícitamente o informe un cambio/alta/edición/corrección/baja REAL en sus datos de la app (ej: "actualizá/editá/poné/dejá mi tarifa en...", "cambiá el presupuesto de super a...", "el frasco de Mercado Pago ahora tiene...", "registrame / anotame / guardame / borrá / eliminá / sacá / quitá / corregí / renombrá / marcá...", "modificá o borrá el recordatorio/meta/plan/factura...", "subí/bajá el plan de...", "ejecutá las automatizaciones").',
     '- NUNCA emitás acciones si solo está haciendo una pregunta hipotética o pidiendo consejo ("¿me conviene subir a 20 mil?", "¿qué pasa si cobro...?").',
+    '- Si la usuaria dice que una o varias facturas (o "lo que facturé", "ninguna de las dos") TODAVÍA NO las cobró o están pendientes de cobro, NUNCA emitás `delete_invoice`: emití `set_invoice_collection_status` con `collected: false` (omití `targetId` si aplica a todas las facturas cobradas, o indicá `targetId` exacto de `facturasRecientes` si se refiere a una en particular) para quitar solo el ingreso del disponible y dejar intactas las facturas. Si dice que ya la cobró, emití `set_invoice_collection_status` con `collected: true`.',
     '- Para modificar o borrar un registro existente, usá su `targetId` exacto de las listas provistas (o `targetName` si no hay ID).',
     '- Para `update_service_rates`, completá solo los campos de tarifa mencionados (`pilatesPresencialAmount/Currency`, `pilatesOnlineAmount/Currency`, `coachingOnlineAmount/Currency`).',
     '- Fechas en `YYYY-MM-DD` (hoy es `fechaActual`) y períodos en `YYYY-MM` (activo es `periodoActivo`). Monedas válidas: `ARS`, `USD`, `EUR`.',
@@ -1685,6 +1689,7 @@ async function extractClaraMemoriesAndActions(
               enum: ['Factura C', 'Factura B', 'Factura A', 'Factura E', 'Recibo', 'Otro'],
             },
             invoiceNumber: { type: Type.STRING },
+            collected: { type: Type.BOOLEAN },
             dueDay: { type: Type.NUMBER },
             advanceDays: { type: Type.NUMBER },
             requiresInvoiceCheck: { type: Type.BOOLEAN },

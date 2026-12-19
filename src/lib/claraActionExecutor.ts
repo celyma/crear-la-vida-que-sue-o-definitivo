@@ -26,6 +26,10 @@ import {
   upsertClaraMemory,
   upsertServiceRates,
 } from './firestoreService.ts';
+import {
+  buildIncomeInputFromInvoice,
+  findMatchingIncomeForInvoice,
+} from './invoiceCollection.ts';
 import { DEFAULT_PAYMENT_REMINDERS } from './paymentReminders.ts';
 import {
   buildGoalDescription,
@@ -754,6 +758,48 @@ export async function executeClaraDataActionsAndMemories(params: {
                 file: null,
               });
               appliedChanges.push(act.summaryLabel || `Factura actualizada (${nextVoucher})`);
+              break;
+            }
+
+            case 'set_invoice_collection_status': {
+              const markCollected = Boolean(act.collected);
+              const existing = findInvoiceMatch(
+                context.invoices,
+                act.targetId,
+                act.targetName || act.studioOrClient || act.invoiceNumber
+              );
+              const targets = existing
+                ? [existing]
+                : !act.targetId && !act.targetName && !act.studioOrClient && !act.invoiceNumber
+                ? context.invoices
+                : [];
+              if (targets.length === 0) {
+                failedChanges.push(label || 'factura no encontrada');
+                break;
+              }
+              const usedIds = new Set<string>();
+              let changedCount = 0;
+              for (const inv of targets) {
+                const matchedTx = findMatchingIncomeForInvoice(inv, context.transactions, usedIds);
+                if (markCollected) {
+                  if (!matchedTx) {
+                    await createTransaction(uid, buildIncomeInputFromInvoice(inv));
+                    changedCount += 1;
+                  }
+                } else if (matchedTx) {
+                  usedIds.add(matchedTx.id);
+                  await removeTransaction(uid, matchedTx.id);
+                  changedCount += 1;
+                }
+              }
+              if (changedCount > 0) {
+                appliedChanges.push(
+                  act.summaryLabel ||
+                    (markCollected
+                      ? `${changedCount === 1 ? 'Factura marcada cobrada' : `${changedCount} facturas marcadas cobradas`}`
+                      : `${changedCount === 1 ? 'Factura pendiente (ingreso quitado, factura intacta)' : `${changedCount} facturas pendientes (ingresos quitados, facturas intactas)`}`)
+                );
+              }
               break;
             }
 

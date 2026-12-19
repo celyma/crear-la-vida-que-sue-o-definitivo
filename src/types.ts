@@ -625,6 +625,7 @@ export type ClaraDataActionType =
   | 'delete_budget'
   | 'create_invoice'
   | 'update_invoice'
+  | 'set_invoice_collection_status'
   | 'delete_invoice'
   | 'create_reminder'
   | 'update_reminder'
@@ -668,6 +669,7 @@ export interface ClaraDataAction {
   studioOrClient?: string;
   voucherType?: InvoiceVoucherType;
   invoiceNumber?: string;
+  collected?: boolean;
   dueDay?: number;
   advanceDays?: number;
   requiresInvoiceCheck?: boolean;

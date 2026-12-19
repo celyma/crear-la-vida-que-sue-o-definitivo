@@ -2437,6 +2437,63 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         }
       }
     }
+    // 0b-4g) Mark invoices as pending collection or collected (keeping invoices intact)
+    if (
+      /\b(factur\w*|ningun[ao]\s+de\s+las\s+dos)\b/.test(normQ) &&
+      /\b(no\s+(?:la|las|lo|los)?\s*cobr\w*|sin\s+cobrar|pendiente\w*\s+de\s+cobro|todavia\s+no\s+cobr\w*|ya\s+(?:la|las|lo|los)?\s*cobr\w*|cobre\s+la|cobre\s+las)\b/.test(
+        normQ
+      )
+    ) {
+      const markUncollected = /\b(no\s+(?:la|las|lo|los)?\s*cobr\w*|sin\s+cobrar|pendiente\w*|todavia\s+no)\b/.test(
+        normQ
+      );
+      const matchedInv = (input.invoices || []).find((inv) => {
+        const numN = normalizeText(inv.invoiceNumber);
+        const cliN = normalizeText(inv.studioOrClient);
+        return (
+          (numN.length >= 2 && normQ.includes(numN)) ||
+          (cliN.length >= 3 && normQ.includes(cliN))
+        );
+      });
+      if (input.invoices && input.invoices.length > 0) {
+        if (matchedInv) {
+          return {
+            actionsToExecute: [
+              {
+                actionType: 'set_invoice_collection_status',
+                targetId: matchedInv.id,
+                targetName: matchedInv.studioOrClient || matchedInv.invoiceNumber || matchedInv.activity,
+                collected: !markUncollected,
+                summaryLabel: markUncollected
+                  ? `Pendiente (factura intacta): ${matchedInv.voucherType}`
+                  : `Marcada cobrada: ${matchedInv.voucherType}`,
+              },
+            ],
+            reply: markUncollected
+              ? `¡Listo! Marqué la factura **${matchedInv.voucherType}${
+                  matchedInv.invoiceNumber ? ` N° ${matchedInv.invoiceNumber}` : ''
+                }** como **pendiente de cobro** (la saqué del disponible, pero la factura quedó intacta).`
+              : `¡Listo! Marqué la factura **${matchedInv.voucherType}${
+                  matchedInv.invoiceNumber ? ` N° ${matchedInv.invoiceNumber}` : ''
+                }** como **cobrada** y sumé el ingreso.`,
+          };
+        }
+        return {
+          actionsToExecute: [
+            {
+              actionType: 'set_invoice_collection_status',
+              collected: !markUncollected,
+              summaryLabel: markUncollected
+                ? 'Facturas pendientes (intactas)'
+                : 'Facturas marcadas cobradas',
+            },
+          ],
+          reply: markUncollected
+            ? '¡Listo! Dejé tus facturas **intactas** y quité sus ingresos del dinero disponible porque todavía están **pendientes de cobro**. Cuando las cobres, marcalas como cobradas o avisame.'
+            : '¡Listo! Marqué tus facturas como **cobradas** y registré los ingresos en tus movimientos.',
+        };
+      }
+    }
   }
 
   // 0c) CHAT-DRIVEN TRANSACTION CREATION ("anotame un gasto / ingreso ...")

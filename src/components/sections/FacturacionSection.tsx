@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Eye,
   FileText,
@@ -31,6 +33,7 @@ import {
   listStoredInvoiceFileIds,
   saveInvoiceFileBlob,
 } from '../../lib/invoiceFileStore.ts';
+import { mapInvoicesToIncomeTransactions } from '../../lib/invoiceCollection.ts';
 import { MONOTRIBUTO_SCALES } from '../../lib/claraAdvisor.ts';
 import {
   CURRENCIES,
@@ -45,12 +48,14 @@ import {
   type Invoice,
   type InvoiceVoucherType,
   type PilatesWorkMode,
+  type Transaction,
   type TransactionType,
 } from '../../types.ts';
 import { ConfirmModal, EmptyStateCard, IllustrationImg, PhotoIllustrationImg, SlimProgressBar } from '../DoodleChrome.tsx';
 
 interface FacturacionSectionProps {
   invoices: Invoice[];
+  transactions?: Transaction[];
   selectedPeriod: string;
   defaultCurrency: CurrencyCode;
   ratesData: ExchangeRatesData | null;
@@ -59,6 +64,7 @@ interface FacturacionSectionProps {
   busy: boolean;
   onCreateInvoice: (input: InvoiceInput, alsoAddIncome: boolean) => Promise<void>;
   onUpdateInvoice: (id: string, existing: Invoice, input: InvoiceInput) => Promise<void>;
+  onSetInvoiceCollected?: (invoice: Invoice, collected: boolean) => Promise<void>;
   onDeleteInvoice: (id: string) => Promise<void>;
   onAskAccountant: (presetQuestion: string) => void;
 }
@@ -120,6 +126,7 @@ function formatFileSize(bytes: number): string {
 
 export function FacturacionSection({
   invoices,
+  transactions = [],
   selectedPeriod,
   defaultCurrency,
   ratesData,
@@ -128,6 +135,7 @@ export function FacturacionSection({
   busy,
   onCreateInvoice,
   onUpdateInvoice,
+  onSetInvoiceCollected,
   onDeleteInvoice,
   onAskAccountant,
 }: FacturacionSectionProps) {
@@ -154,8 +162,12 @@ export function FacturacionSection({
   const [date, setDate] = useState(getTodayDateStr());
   const [description, setDescription] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [alsoAddIncome, setAlsoAddIncome] = useState(true);
+  const [alsoAddIncome, setAlsoAddIncome] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const invoiceIncomeMap = useMemo(
+    () => mapInvoicesToIncomeTransactions(invoices, transactions),
+    [invoices, transactions]
+  );
 
   // Preview & Delete modals
   const [previewState, setPreviewState] = useState<{
@@ -351,7 +363,7 @@ export function FacturacionSection({
     setDate(today.startsWith(activePeriod) ? today : `${activePeriod}-28`);
     setDescription('');
     setSelectedFile(null);
-    setAlsoAddIncome(true);
+    setAlsoAddIncome(false);
     setFormError(null);
     setModalOpen(true);
   };
@@ -441,7 +453,7 @@ export function FacturacionSection({
     setDate(inv.date);
     setDescription(inv.description);
     setSelectedFile(null);
-    setAlsoAddIncome(false);
+    setAlsoAddIncome(invoiceIncomeMap.has(inv.id));
     setFormError(null);
     setModalOpen(true);
   };
@@ -484,6 +496,15 @@ export function FacturacionSection({
     try {
       if (editingInvoice) {
         await onUpdateInvoice(editingInvoice.id, editingInvoice, payload);
+        if (onSetInvoiceCollected) {
+          const wasCollected = invoiceIncomeMap.has(editingInvoice.id);
+          if (alsoAddIncome !== wasCollected) {
+            await onSetInvoiceCollected(
+              { ...editingInvoice, ...payload, fileName: payload.fileName ?? editingInvoice.fileName },
+              alsoAddIncome
+            );
+          }
+        }
       } else {
         await onCreateInvoice(payload, alsoAddIncome);
       }
@@ -908,12 +929,13 @@ export function FacturacionSection({
                         : inv.studioOrClient || 'Estudio de Pilates'
                       : inv.studioOrClient;
 
+                  const isCollected = invoiceIncomeMap.has(inv.id);
                   return (
                     <li
                       key={inv.id}
-                      className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-2.5 sm:px-3 py-2 flex items-center justify-between gap-2"
+                      className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-2.5 sm:px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
                     >
-                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                         <PhotoIllustrationImg
                           src={icon.src}
                           alt=""
@@ -934,8 +956,36 @@ export function FacturacionSection({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29] whitespace-nowrap mr-1">
+                      <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                        {onSetInvoiceCollected && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onSetInvoiceCollected(inv, !isCollected)}
+                            title={
+                              isCollected
+                                ? 'Tocá para marcar como pendiente de cobro (la factura queda intacta)'
+                                : 'Tocá para marcar como cobrada y sumarla a tus ingresos'
+                            }
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-display font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap ${
+                              isCollected
+                                ? 'border-[#3C6E29]/45 bg-[#E8F2DF] text-[#3C6E29] hover:bg-[#D8EAC8]'
+                                : 'border-[#B85B14]/45 bg-[#FFF3CF] text-[#9A4B0F] hover:bg-[#FCE79C]'
+                            }`}
+                          >
+                            {isCollected ? (
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Clock className="w-3 h-3 shrink-0" />
+                            )}
+                            <span>{isCollected ? 'Cobrada' : 'Pendiente'}</span>
+                          </button>
+                        )}
+                        <span
+                          className={`font-numeric font-bold text-xs sm:text-sm whitespace-nowrap mr-0.5 ${
+                            isCollected ? 'text-[#3C6E29]' : 'text-[#9A4B0F]'
+                          }`}
+                        >
                           {formatMoney(inv.amount, inv.currency)}
                         </span>
 
@@ -1277,17 +1327,19 @@ export function FacturacionSection({
                 />
               </div>
 
-              {!editingInvoice && (
-                <label className="flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#E8F2DF]/55 px-3 py-2 text-xs font-semibold text-[#4A2E1B] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={alsoAddIncome}
-                    onChange={(e) => setAlsoAddIncome(e.target.checked)}
-                    className="accent-[#3C6E29]"
-                  />
-                  <span>También registrar este importe como Ingreso del mes</span>
-                </label>
-              )}
+              <label className="flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#E8F2DF]/55 px-3 py-2 text-xs font-semibold text-[#4A2E1B] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alsoAddIncome}
+                  onChange={(e) => setAlsoAddIncome(e.target.checked)}
+                  className="accent-[#3C6E29]"
+                />
+                <span>
+                  {editingInvoice
+                    ? 'Ya la cobré (incluir importe en Ingresos del mes)'
+                    : 'Ya lo cobré (registrar también como Ingreso del mes)'}
+                </span>
+              </label>
 
               <div className="flex justify-end gap-2 pt-1">
                 <button

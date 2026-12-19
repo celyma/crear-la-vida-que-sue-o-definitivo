@@ -53,6 +53,10 @@ import {
 import { askClaraWithActions } from './lib/claraAdvisor.ts';
 import { executeClaraDataActionsAndMemories } from './lib/claraActionExecutor.ts';
 import {
+  buildIncomeInputFromInvoice,
+  findMatchingIncomeForInvoice,
+} from './lib/invoiceCollection.ts';
+import {
   convertAmount,
   getCurrentPeriod,
   readDiscreetMode,
@@ -2834,6 +2838,7 @@ function FinanceAppContent() {
             {activeSection === 'facturacion' && (
               <FacturacionSection
                 invoices={invoices}
+                transactions={transactions}
                 selectedPeriod={selectedPeriod}
                 defaultCurrency={settings.defaultCurrency}
                 ratesData={ratesData}
@@ -2864,6 +2869,18 @@ function FinanceAppContent() {
                 }}
                 onUpdateInvoice={async (id, existing, input) => {
                   await runMutation(() => updateInvoice(user.uid, id, existing, input));
+                }}
+                onSetInvoiceCollected={async (invoice, collected) => {
+                  await runMutation(async () => {
+                    const matchedTx = findMatchingIncomeForInvoice(invoice, transactions);
+                    if (collected) {
+                      if (!matchedTx) {
+                        await createTransaction(user.uid, buildIncomeInputFromInvoice(invoice));
+                      }
+                    } else if (matchedTx) {
+                      await removeTransaction(user.uid, matchedTx.id);
+                    }
+                  });
                 }}
                 onDeleteInvoice={async (id) => {
                   await runMutation(() => removeInvoice(user.uid, id));

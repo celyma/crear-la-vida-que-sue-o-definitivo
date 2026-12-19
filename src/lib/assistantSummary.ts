@@ -17,6 +17,7 @@ import {
 import { evaluateAutomations } from './automationEngine.ts';
 import { convertAmount, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
 import { evaluateUpcomingCalendarEvents, type CalendarEventItem } from './googleCalendar.ts';
+import { mapInvoicesToIncomeTransactions } from './invoiceCollection.ts';
 import { evaluatePaymentReminders } from './paymentReminders.ts';
 
 export interface AssistantChatHistoryItem {
@@ -61,6 +62,8 @@ export interface ClientAssistantRequestPayload {
     invoiceNumber: string;
     amount: number;
     currency: string;
+    collected?: boolean;
+    linkedIncomeId?: string;
   }[];
   currencies: {
     currency: string;
@@ -689,17 +692,23 @@ export function buildAssistantSummaryPayload(params: {
     notes: t.notes || undefined,
   }));
 
-  const mappedRecentInvoices = invoices.slice(0, 15).map((inv) => ({
-    id: inv.id,
-    date: inv.date,
-    activity: inv.activity,
-    pilatesMode: inv.pilatesMode,
-    studioOrClient: inv.studioOrClient,
-    voucherType: inv.voucherType,
-    invoiceNumber: inv.invoiceNumber,
-    amount: inv.amount,
-    currency: inv.currency,
-  }));
+  const invoiceIncomeMap = mapInvoicesToIncomeTransactions(invoices, transactions);
+  const mappedRecentInvoices = invoices.slice(0, 15).map((inv) => {
+    const linked = invoiceIncomeMap.get(inv.id);
+    return {
+      id: inv.id,
+      date: inv.date,
+      activity: inv.activity,
+      pilatesMode: inv.pilatesMode,
+      studioOrClient: inv.studioOrClient,
+      voucherType: inv.voucherType,
+      invoiceNumber: inv.invoiceNumber,
+      amount: inv.amount,
+      currency: inv.currency,
+      collected: Boolean(linked),
+      linkedIncomeId: linked?.id,
+    };
+  });
 
   return {
     periodLabel: getMonthLabelEs(selectedPeriod),
