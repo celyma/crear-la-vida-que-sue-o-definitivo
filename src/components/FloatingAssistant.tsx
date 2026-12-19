@@ -501,12 +501,12 @@ export function FloatingAssistant({
         title={open ? 'Cerrar chat con Clara' : 'Consultar a Clara'}
         aria-label={open ? 'Cerrar chat con Clara' : 'Abrir chat con Clara'}
         aria-expanded={open}
-        className="pointer-events-auto hidden md:flex group relative w-14 h-14 rounded-2xl border-2 border-[#4A2E1B] bg-[#FAF4E4] hover:bg-[#FCE79C] p-1 shadow-[0_4px_0_#4A2E1B] active:translate-y-0.5 active:shadow-[0_2px_0_#4A2E1B] transition-all cursor-pointer items-center justify-center"
+        className="pointer-events-auto hidden md:flex group relative w-16 h-16 rounded-2xl border-2 border-[#4A2E1B] bg-[#FAF4E4] hover:bg-[#FCE79C] overflow-hidden shadow-[0_4px_0_#4A2E1B] active:translate-y-0.5 active:shadow-[0_2px_0_#4A2E1B] transition-all cursor-pointer items-center justify-center"
       >
         <img
           src={ILLUSTRATIONS.contadoraAvatar}
           alt="Clara"
-          className="w-full h-full max-w-full max-h-full object-contain object-center mix-blend-multiply select-none pointer-events-none"
+          className="w-full h-full object-cover object-center scale-[1.06] select-none pointer-events-none"
           draggable={false}
         />
       </button>

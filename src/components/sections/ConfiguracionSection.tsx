@@ -585,7 +585,7 @@ export function ConfiguracionSection({
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="hidden md:flex shrink-0 items-center gap-2">
-        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-10 h-10 lg:w-11 lg:h-11" />
+        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-12 h-12 lg:w-14 lg:h-14" />
         <div className="min-w-0">
           <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Ajustes y tarifas

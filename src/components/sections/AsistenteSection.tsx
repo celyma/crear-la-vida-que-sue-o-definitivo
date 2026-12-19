@@ -1086,16 +1086,16 @@ export function AsistenteSection({
                           src={st.iconSrc}
                           alt=""
                           framed
-                          className="w-8 h-8"
+                          className="w-11 h-11"
                         />
                       ) : (
-                        <IllustrationImg src={st.iconSrc} alt="" className="w-7 h-7" />
+                        <IllustrationImg src={st.iconSrc} alt="" className="w-10 h-10" />
                       )}
                       <div className="min-w-0">
-                        <p className="font-display font-bold text-[10.5px] sm:text-xs text-[#4A2E1B] truncate">
+                        <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
                           {st.shortLabel}
                         </p>
-                        <p className="font-numeric text-[9.5px] sm:text-[11px] font-bold text-[#3C6E29] truncate">
+                        <p className="font-numeric text-[10.5px] sm:text-xs font-bold text-[#3C6E29] truncate">
                           {firstTotal ? formatMoney(firstTotal.total, firstTotal.currency) : 'Sin cargar'}
                         </p>
                       </div>
@@ -1109,12 +1109,12 @@ export function AsistenteSection({
                 className="rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6]/80 p-2.5 sm:p-3 space-y-1.5 my-auto"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate inline-flex items-center gap-1.5">
+                  <span className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate inline-flex items-center gap-2">
                     {INCOME_CATEGORY_ICONS[selectedStream] && (
                       <PhotoIllustrationImg
                         src={INCOME_CATEGORY_ICONS[selectedStream]}
                         alt=""
-                        className="w-6 h-6"
+                        className="w-9 h-9"
                       />
                     )}
                     <span className="truncate">Sumar en: {selectedStream}</span>

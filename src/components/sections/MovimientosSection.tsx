@@ -330,18 +330,18 @@ export function MovimientosSection({
                       src={getTransactionIconSrc(tx.type, tx.category)}
                       alt={`Ingreso ${tx.category}`}
                       framed
-                      className="w-9 h-9 sm:w-10 sm:h-10"
+                      className="w-11 h-11 sm:w-12 sm:h-12"
                     />
                   ) : (
                     <div
-                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
+                      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
                         tx.type === 'income' ? 'bg-[#E8F2DF]' : 'bg-[#FCE79C]'
                       }`}
                     >
                       <IllustrationImg
                         src={getTransactionIconSrc(tx.type, tx.category)}
                         alt={tx.type === 'income' ? 'Ingreso' : 'Gasto'}
-                        className="w-6 h-6 sm:w-7 sm:h-7"
+                        className="w-8 h-8 sm:w-9 sm:h-9"
                       />
                     </div>
                   )}

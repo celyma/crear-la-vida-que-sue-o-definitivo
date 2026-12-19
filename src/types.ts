@@ -460,6 +460,7 @@ export const ILLUSTRATIONS = {
   facturacion: '/assets/aistudio/facturacion.jpg',
   crecimiento: '/assets/aistudio/image_4c37d70e_2ef3a13d.jpg',
   contadoraAvatar: '/assets/aistudio/image_731ad1e9_0f5f3455.jpg',
+  avisos: '/assets/aistudio/avisos_campanita.jpg',
 } as const;
 
 export const INVOICE_ACTIVITIES = [

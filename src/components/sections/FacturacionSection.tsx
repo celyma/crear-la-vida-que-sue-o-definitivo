@@ -1162,7 +1162,7 @@ export function FacturacionSection({
                           src={icon.src}
                           alt=""
                           framed
-                          className="w-7 h-7"
+                          className="w-9 h-9"
                         />
                         <span className="truncate">{act}</span>
                       </button>

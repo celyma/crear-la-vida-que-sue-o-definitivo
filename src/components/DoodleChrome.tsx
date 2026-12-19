@@ -77,8 +77,8 @@ export function PhotoIllustrationImg({
 
   return (
     <span
-      className={`${className} inline-flex items-center justify-center rounded-xl bg-[#FAF4E4] overflow-hidden p-1 shrink-0 ${
-        framed ? 'border-2 border-[#4A2E1B]/45 shadow-[0_1px_0_rgba(74,46,27,0.12)]' : 'border border-[#4A2E1B]/20'
+      className={`${className} inline-flex items-center justify-center rounded-2xl bg-[#FAF4E4] overflow-hidden shrink-0 ${
+        framed ? 'border-2 border-[#4A2E1B]/45 shadow-[0_1px_0_rgba(74,46,27,0.12)]' : 'border border-[#4A2E1B]/25'
       }`}
     >
       <img
@@ -89,7 +89,7 @@ export function PhotoIllustrationImg({
             setResolvedSrc(ILLUSTRATIONS.estrella);
           }
         }}
-        className="w-full h-full max-w-full max-h-full object-contain object-center mix-blend-multiply select-none pointer-events-none"
+        className="w-full h-full object-cover object-center scale-[1.05] select-none pointer-events-none"
         draggable={false}
         loading="eager"
         decoding="async"

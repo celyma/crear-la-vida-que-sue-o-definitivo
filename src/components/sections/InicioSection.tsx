@@ -54,6 +54,7 @@ interface SectionTile {
   iconSrc: string;
   isPhotoIcon?: boolean;
   bgClass: string;
+  group: 'daily' | 'planning' | 'system';
 }
 
 export function InicioSection({
@@ -225,16 +226,52 @@ export function InicioSection({
   const sectionTiles: SectionTile[] = useMemo(
     () => [
       {
+        id: 'asistente',
+        title: 'Clara · Asistente',
+        shortTitle: 'Clara',
+        subtitle: 'Preguntale lo que necesites',
+        iconSrc: ILLUSTRATIONS.contadoraAvatar,
+        isPhotoIcon: true,
+        bgClass: 'bg-[#FCE79C]/85 hover:bg-[#FCE79C]',
+        group: 'daily',
+      },
+      {
         id: 'avisos',
-        title: 'Avisos de Clara',
+        title: 'Avisos y tareas',
         shortTitle: 'Avisos',
         subtitle:
           alertsCount > 0
             ? `${alertsCount} aviso${alertsCount === 1 ? '' : 's'} pendiente${alertsCount === 1 ? '' : 's'}`
             : 'Pagos y vencimientos',
-        iconSrc: ILLUSTRATIONS.contadoraAvatar,
+        iconSrc: ILLUSTRATIONS.avisos,
         isPhotoIcon: true,
         bgClass: alertsCount > 0 ? 'bg-[#FAD3CB]/60 hover:bg-[#FAD3CB]' : 'bg-[#FFF3CF] hover:bg-[#FCE79C]',
+        group: 'daily',
+      },
+      {
+        id: 'movimientos',
+        title: 'Movimientos',
+        shortTitle: 'Movimientos',
+        subtitle:
+          monthTransactions.length > 0
+            ? `${monthTransactions.length} cargados este mes`
+            : 'Ingresos y gastos',
+        iconSrc: ILLUSTRATIONS.movimientos,
+        bgClass: 'bg-[#E8F2DF]/75 hover:bg-[#E8F2DF]',
+        group: 'daily',
+      },
+      {
+        id: 'facturacion',
+        title: 'Facturación',
+        shortTitle: 'Facturación',
+        subtitle:
+          monthInvoices.length > 0
+            ? `${monthInvoices.length} factura${monthInvoices.length === 1 ? '' : 's'} en el mes`
+            : 'Tus facturas',
+        iconSrc: ILLUSTRATIONS.facturacion,
+        isPhotoIcon: true,
+        bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
+        group: 'daily',
       },
       {
         id: 'metas',
@@ -246,57 +283,28 @@ export function InicioSection({
             : 'Tus metas de ahorro',
         iconSrc: ILLUSTRATIONS.metas,
         bgClass: 'bg-[#FFF3CF] hover:bg-[#FCE79C]',
-      },
-      {
-        id: 'asistente',
-        title: 'Clara · Asistente',
-        shortTitle: 'Clara',
-        subtitle: 'Preguntale lo que necesites',
-        iconSrc: ILLUSTRATIONS.contadoraAvatar,
-        isPhotoIcon: true,
-        bgClass: 'bg-[#FCE79C]/85 hover:bg-[#FCE79C]',
-      },
-      {
-        id: 'movimientos',
-        title: 'Movimientos',
-        shortTitle: 'Movim.',
-        subtitle:
-          monthTransactions.length > 0
-            ? `${monthTransactions.length} cargados este mes`
-            : 'Ingresos y gastos',
-        iconSrc: ILLUSTRATIONS.movimientos,
-        bgClass: 'bg-[#E8F2DF]/75 hover:bg-[#E8F2DF]',
-      },
-      {
-        id: 'facturacion',
-        title: 'Facturación',
-        shortTitle: 'Facturas',
-        subtitle:
-          monthInvoices.length > 0
-            ? `${monthInvoices.length} factura${monthInvoices.length === 1 ? '' : 's'} en el mes`
-            : 'Tus facturas',
-        iconSrc: ILLUSTRATIONS.facturacion,
-        isPhotoIcon: true,
-        bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
+        group: 'planning',
       },
       {
         id: 'presupuesto',
         title: 'Presupuesto',
-        shortTitle: 'Presup.',
+        shortTitle: 'Presupuesto',
         subtitle: primarySummary?.hasBudget
           ? `${Math.round(primarySummary.budgetPct)}% usado este mes`
           : 'Tope mensual de gastos',
         iconSrc: ILLUSTRATIONS.presupuesto,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
+        group: 'planning',
       },
       {
         id: 'crecimiento',
         title: 'Crecimiento',
-        shortTitle: 'Crecim.',
+        shortTitle: 'Crecimiento',
         subtitle: 'Cómo venís creciendo',
         iconSrc: ILLUSTRATIONS.crecimiento,
         isPhotoIcon: true,
         bgClass: 'bg-[#E8F2DF]/55 hover:bg-[#E8F2DF]',
+        group: 'planning',
       },
       {
         id: 'historial',
@@ -305,14 +313,16 @@ export function InicioSection({
         subtitle: 'Meses anteriores',
         iconSrc: ILLUSTRATIONS.historial,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FCE79C]/45',
+        group: 'planning',
       },
       {
         id: 'configuracion',
-        title: 'Ajustes y tarifas',
-        shortTitle: 'Ajustes',
-        subtitle: `${settings.defaultCurrency} · Privacidad · Tarifas`,
+        title: 'Configuración y tarifas',
+        shortTitle: 'Ajustes y tarifas',
+        subtitle: `${settings.defaultCurrency} · Privacidad · Tarifas y jubilación`,
         iconSrc: ILLUSTRATIONS.configuracion,
         bgClass: 'bg-[#FFF3CF]/70 hover:bg-[#FCE79C]',
+        group: 'system',
       },
     ],
     [
@@ -323,6 +333,27 @@ export function InicioSection({
       primarySummary,
       settings.defaultCurrency,
     ]
+  );
+
+  const groupedSections = useMemo(
+    () => [
+      {
+        key: 'daily' as const,
+        label: 'Día a día',
+        items: sectionTiles.filter((t) => t.group === 'daily'),
+      },
+      {
+        key: 'planning' as const,
+        label: 'Planificación y metas',
+        items: sectionTiles.filter((t) => t.group === 'planning'),
+      },
+      {
+        key: 'system' as const,
+        label: 'Cuenta y tarifas',
+        items: sectionTiles.filter((t) => t.group === 'system'),
+      },
+    ],
+    [sectionTiles]
   );
 
   const savingsHelperText = focusedSummary
@@ -348,7 +379,7 @@ export function InicioSection({
     : '';
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2 sm:gap-3 overflow-y-auto overscroll-contain sm:overflow-hidden pb-1 sm:pb-0">
+    <div className="h-full min-h-0 flex flex-col gap-3 sm:gap-3.5 overflow-y-auto overscroll-contain pr-0.5 pb-3">
       {/* Compact Header + Quick Actions (md+) + Period */}
       <div className="shrink-0 flex items-center justify-between gap-1.5 min-[360px]:gap-2">
         <div className="min-w-0 flex items-center gap-2">
@@ -493,52 +524,102 @@ export function InicioSection({
         </section>
       )}
 
-      {/* Kawaii App Tiles Grid (2-col square pastel tiles on phone, 3-col tablet, 4-col PC) */}
-      <section
-        aria-label="Secciones de la app"
-        className="sm:flex-1 sm:min-h-0 flex flex-col sm:overflow-hidden"
-      >
-        <div className="sm:flex-1 sm:min-h-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 min-[360px]:gap-2 sm:gap-3 content-start sm:content-stretch sm:overflow-y-auto overscroll-contain pr-0.5 pb-1">
-          {sectionTiles.map((tile) => (
-            <button
-              key={tile.id}
-              type="button"
-              onClick={() => onNavigate(tile.id)}
-              className={`doodle-card text-center sm:text-left transition-all duration-150 active:scale-[0.97] cursor-pointer px-1.5 min-[360px]:px-2 py-2 sm:p-3.5 flex flex-col items-center sm:items-stretch justify-between gap-1 min-[360px]:gap-1.5 sm:gap-2 min-h-[88px] min-[360px]:min-h-[100px] sm:min-h-[120px] ${tile.bgClass}`}
-            >
-              <div className="w-full flex items-center justify-center sm:justify-between gap-1 shrink-0">
-                <p className="font-display font-bold text-[11.5px] min-[360px]:text-[12.5px] sm:text-base text-[#4A2E1B] truncate leading-tight">
-                  <span className="sm:hidden">{tile.shortTitle}</span>
-                  <span className="hidden sm:inline">{tile.title}</span>
-                </p>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="hidden sm:block w-4 h-4 text-[#7B583E] shrink-0"
-                />
+      {/* Organized App Sections: 4 (Día a día) + 4 (Planificación y metas) + 1 wide card (Cuenta y tarifas) */}
+      <section aria-label="Secciones de la app" className="shrink-0 space-y-3.5 sm:space-y-4">
+        {groupedSections.map((group) => {
+          const isSingleRow = group.items.length === 1;
+          return (
+            <div key={group.key} className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="font-display text-xs sm:text-sm font-bold text-[#7B583E]">
+                  {group.label}
+                </h2>
               </div>
 
-              <div className="flex-1 min-h-[44px] min-[360px]:min-h-[50px] sm:min-h-[54px] flex items-center justify-center sm:justify-start gap-2.5 w-full">
-                {tile.isPhotoIcon ? (
-                  <PhotoIllustrationImg
-                    src={tile.iconSrc}
-                    alt={tile.shortTitle}
-                    framed
-                    className="w-10 h-10 min-[360px]:w-12 min-[360px]:h-12 sm:w-14 sm:h-14"
-                  />
-                ) : (
-                  <IllustrationImg
-                    src={tile.iconSrc}
-                    alt={tile.shortTitle}
-                    className="w-10 h-10 min-[360px]:w-12 min-[360px]:h-12 sm:w-14 sm:h-14"
-                  />
-                )}
-                <p className="hidden sm:block text-xs text-[#7B583E] leading-snug line-clamp-2">
-                  {tile.subtitle}
-                </p>
-              </div>
-            </button>
-          ))}
-        </div>
+              {isSingleRow ? (
+                group.items.map((tile) => (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    onClick={() => onNavigate(tile.id)}
+                    className={`w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3.5 text-left ${tile.bgClass}`}
+                  >
+                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                      <IllustrationImg
+                        src={tile.iconSrc}
+                        alt=""
+                        className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-display font-bold text-sm sm:text-base lg:text-lg text-[#4A2E1B] truncate">
+                          {tile.title}
+                        </p>
+                        <p className="text-xs sm:text-[13px] text-[#7B583E] truncate">
+                          {tile.subtitle}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="w-5 h-5 sm:w-6 sm:h-6 text-[#7B583E] shrink-0"
+                    />
+                  </button>
+                ))
+              ) : (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                  {group.items.map((tile) => (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      onClick={() => onNavigate(tile.id)}
+                      className={`doodle-card text-center md:text-left lg:text-center transition-all duration-150 active:scale-[0.98] cursor-pointer p-3 sm:p-4 flex flex-col md:flex-row lg:flex-col items-center justify-between md:justify-start lg:justify-between gap-2 sm:gap-2.5 md:gap-3.5 lg:gap-2.5 min-h-[128px] sm:min-h-[118px] lg:min-h-[156px] ${tile.bgClass}`}
+                    >
+                      <div className="relative shrink-0">
+                        {tile.isPhotoIcon ? (
+                          <PhotoIllustrationImg
+                            src={tile.iconSrc}
+                            alt=""
+                            framed
+                            className="w-14 h-14 min-[380px]:w-16 min-[380px]:h-16 xl:w-[74px] xl:h-[74px]"
+                          />
+                        ) : (
+                          <IllustrationImg
+                            src={tile.iconSrc}
+                            alt=""
+                            className="w-14 h-14 min-[380px]:w-16 min-[380px]:h-16 xl:w-[74px] xl:h-[74px]"
+                          />
+                        )}
+                        {tile.id === 'avisos' && alertsCount > 0 && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-[#C5422D] text-[#FFFDF7] border-2 border-[#4A2E1B] text-[10px] font-display font-bold flex items-center justify-center"
+                          >
+                            {alertsCount}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1 flex flex-col justify-center items-center md:items-start lg:items-center gap-0.5 w-full">
+                        <p className="font-display font-bold text-[13.5px] min-[380px]:text-[14.5px] sm:text-base text-[#4A2E1B] leading-tight truncate max-w-full">
+                          <span className="sm:hidden">{tile.shortTitle}</span>
+                          <span className="hidden sm:inline">{tile.title}</span>
+                        </p>
+                        <p className="text-[11px] sm:text-xs text-[#7B583E] leading-snug line-clamp-2">
+                          {tile.subtitle}
+                        </p>
+                      </div>
+
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="hidden md:block lg:hidden w-5 h-5 text-[#7B583E] shrink-0 ml-auto"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </section>
     </div>
   );

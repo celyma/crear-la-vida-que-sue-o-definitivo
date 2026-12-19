@@ -290,10 +290,10 @@ export function AvisosSection({
       <div className="shrink-0 hidden md:flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <PhotoIllustrationImg
-            src={ILLUSTRATIONS.contadoraAvatar}
-            alt="Avisos de Clara"
+            src={ILLUSTRATIONS.avisos}
+            alt="Avisos y tareas"
             framed
-            className="w-11 h-11 lg:w-12 lg:h-12"
+            className="w-12 h-12 lg:w-14 lg:h-14"
           />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">

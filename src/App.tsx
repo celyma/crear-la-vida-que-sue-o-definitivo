@@ -2536,13 +2536,13 @@ function FinanceAppContent() {
         onSignOut={() => void handleSignOut()}
       />
 
-      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2.5 sm:px-4 md:px-5 lg:px-7 py-1.5 sm:py-2.5 lg:py-3.5 overflow-hidden flex flex-col max-w-7xl mx-auto w-full">
+      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-3 sm:px-5 lg:px-7 py-2 sm:py-3 lg:py-4 overflow-hidden flex flex-col max-w-[1360px] mx-auto w-full">
         {/* 1) MOBILE NATIVE TOP APP BAR (< 768px) — adapts cleanly down to 300px-360px screens */}
-        <header className="md:hidden shrink-0 h-[44px] pb-1 mb-1 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-1 min-[360px]:gap-2 pt-safe">
+        <header className="md:hidden shrink-0 h-[52px] pb-1.5 mb-1.5 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-1.5 min-[360px]:gap-2 pt-safe">
           {activeSection === 'inicio' ? (
-            <div className="flex items-center gap-1.5 min-[360px]:gap-2 min-w-0">
-              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-6 h-6 min-[360px]:w-7 min-[360px]:h-7 shrink-0" />
-              <span className="font-display font-bold text-[13.5px] min-[360px]:text-[15px] text-[#4A2E1B] truncate">
+            <div className="flex items-center gap-2 min-w-0">
+              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-8 h-8 shrink-0" />
+              <span className="font-display font-bold text-[15px] min-[360px]:text-base text-[#4A2E1B] truncate">
                 Creando <span className="hidden min-[390px]:inline">la vida que sueño</span>
                 <span className="min-[390px]:hidden">mi vida</span>
               </span>
@@ -2575,13 +2575,13 @@ function FinanceAppContent() {
               title={discreetMode ? 'Mostrar montos' : 'Ocultar montos (modo discreto)'}
               className={`${
                 activeSection === 'inicio' ? 'flex' : 'hidden min-[380px]:flex'
-              } w-9 h-9 rounded-full border-2 active:scale-95 items-center justify-center cursor-pointer shrink-0 ${
+              } w-10 h-10 rounded-full border-2 active:scale-95 items-center justify-center cursor-pointer shrink-0 ${
                 discreetMode
                   ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B]'
                   : 'border-[#4A2E1B]/30 bg-[#FFFDF7] text-[#4A2E1B]'
               }`}
             >
-              {discreetMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {discreetMode ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
 
             {activeSection !== 'asistente' && (
@@ -2590,12 +2590,13 @@ function FinanceAppContent() {
                 onClick={() => setFloatingChatOpen(true)}
                 aria-label="Abrir chat rápido con Clara"
                 title="Consultar a Clara"
-                className="relative w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FAF4E4] active:scale-95 flex items-center justify-center cursor-pointer shrink-0 p-0.5"
+                className="relative w-10 h-10 rounded-full border-2 border-[#4A2E1B] bg-[#FAF4E4] active:scale-95 flex items-center justify-center cursor-pointer shrink-0 overflow-hidden"
               >
-                <PhotoIllustrationImg
+                <img
                   src={ILLUSTRATIONS.contadoraAvatar}
                   alt="Clara"
-                  className="w-7 h-7"
+                  className="w-full h-full object-cover object-center scale-[1.06] select-none pointer-events-none"
+                  draggable={false}
                 />
               </button>
             )}
@@ -2606,9 +2607,9 @@ function FinanceAppContent() {
                 onClick={handleLock}
                 aria-label="Bloquear app"
                 title="Bloquear app"
-                className="w-9 h-9 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
               >
-                <Lock className="w-4 h-4" />
+                <Lock className="w-5 h-5" />
               </button>
             ) : (
               <button
