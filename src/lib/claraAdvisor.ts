@@ -1247,7 +1247,10 @@ type IntentTopic =
   | 'calendar_events'
   | 'payment_reminders'
   | 'educational_concept'
+  | 'ontological_coaching'
   | 'life_coach'
+  | 'digital_ads'
+  | 'community_manager'
   | 'digital_marketing'
   | 'digital_memberships'
   | 'time_organization'
@@ -1360,7 +1363,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
       norm
     );
   const mentionsComplexConcept =
-    /\b(interes\s+compuesto|fci|fondo\s+comun|caucion|dolar\s+mep|mep|blue|brecha|inflacion\s+acumulada|interanual|poder\s+adquisitivo|flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|bruto\s+y\s+neto|ingresos\s+brutos|iibb|recategorizacion|monotributo|mrr|churn|tasa\s+de\s+bajas|evergreen|valor\s+hora\s+real|time\s*block\w*|batching|80\/?20|colchon\s+de\s+emergencia|embudo|funnel|lead\s+magnet|cac|ltv|roas|tasa\s+de\s+conversion|ticket\s+promedio|escalera\s+de\s+valor|copywriting|cta)\b/.test(
+    /\b(interes\s+compuesto|fci|fondo\s+comun|caucion|dolar\s+mep|mep|blue|brecha|inflacion\s+acumulada|interanual|poder\s+adquisitivo|flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|margen\s+de\s+contribucion|capital\s+de\s+trabajo|bruto\s+y\s+neto|ingresos\s+brutos|iibb|recategorizacion|monotributo|mrr|churn|tasa\s+de\s+bajas|evergreen|valor\s+hora\s+real|time\s*block\w*|batching|80\/?20|colchon\s+de\s+emergencia|embudo|funnel|lead\s+magnet|cac|ltv|roas|mer\b|ctr|cpc|cpl|cpa|retargeting|tasa\s+de\s+conversion|ticket\s+promedio|escalera\s+de\s+valor|copywriting|cta|mvp|onboarding|arquitectura\s+de\s+oferta|sop\b|kpi|pyme|calendario\s+editorial|engagement|quiebre|juicios?\s+y\s+afirmaciones|juicio\s+y\s+afirmacion|actos?\s+linguisticos|observador|coaching\s+ontologico)\b/.test(
       norm
     );
 
@@ -1408,7 +1411,31 @@ function inferTopicFromText(norm: string): IntentTopic | null {
   }
 
   if (
-    /\b(marketing(?:\s+digital)?|embudo\w*|funnel|lead\s+magnet|recurso\s+gratuito|newsletter|email\s+marketing|lista\s+de\s+correos?|instagram|reels?|carrusel\w*|redes\s+sociales|marca\s+personal|posicionamiento|propuesta\s+de\s+valor|oferta\s+irresistible|copywriting|llamado\s+a\s+la\s+accion|cta|meta\s*ads|google\s*ads|pauta|publicidad|roas|cac|ltv|tasa\s+de\s+conversion|trafico|seo|landing|pagina\s+de\s+venta|como\s+vender|vender\s+mas|atraer\s+clientes|mas\s+clientes|hacer\s+crecer\s+(?:mi|mis)\s+negocio\w*|crecer\s+(?:en\s+lo\s+)?digital|crecimiento\s+(?:de\s+)?(?:mis|mi)\s+(?:negocio|economia)|estrategia\s+digital|escalera\s+de\s+valor|ticket\s+promedio)\b/.test(
+    /\b(coaching\s+ontol\w*|ontol\w*|quiebre\w*|observador\s+que\s+soy|hechos?\s+y\s+juicios?|juicios?\s+y\s+afirmaciones|juicio\s+limitante|creencias?\s+limitantes?|actos?\s+linguisticos|declaracion\s+de\s+quiebre|promesa\s+y\s+pedido|pedido\s+claro|conversacion\s+(?:dificil|pendiente)|escucha\s+activa|corporalidad\s+y\s+emocion|coherencia\s+entre\s+lenguaje|pregunta\w*\s+poderosa\w*|diseno\s+de\s+acciones)\b/.test(
+      norm
+    )
+  ) {
+    return 'ontological_coaching';
+  }
+
+  if (
+    /\b(publicidad\s+digital|meta\s*ads|instagram\s*ads|facebook\s*ads|google\s*ads|tiktok\s*ads|ads\b|pauta(?:\s+digital|\s+paga)?|campana\w*\s+(?:de\s+)?(?:ads|pauta|publicidad|meta|google|tiktok)|anuncio\w*\s+pag\w*|retargeting|trafico\s+pago|presupuesto\s+(?:de\s+|para\s+)?(?:pauta|ads|publicidad)|ctr\b|cpc\b|cpl\b|cpa\b|roas\b|mer\b|frecuencia\s+del\s+anuncio|escalar\s+campana\w*)\b/.test(
+      norm
+    )
+  ) {
+    return 'digital_ads';
+  }
+
+  if (
+    /\b(community\s*manager|comunity\s*manager|community|comunity|calendario\s+editorial|pilares?\s+de\s+contenido|grilla\s+de\s+contenido|guion\w*\s+(?:de\s+|para\s+)?(?:reel|reels|tiktok|historia|historias|carrusel)|gancho\s+para\s+reel|engagement|alcance\s+organico|guardados|compartidos|responder\s+dms?|mensajes?\s+privados?|voz\s+de\s+marca|gestion\s+de\s+comunidad|que\s+publico|ideas?\s+de\s+contenido|que\s+subo\s+a\s+redes|instagram|reels?|carrusel\w*|tiktok|historias\s+de\s+instagram)\b/.test(
+      norm
+    )
+  ) {
+    return 'community_manager';
+  }
+
+  if (
+    /\b(marketing(?:\s+digital)?|embudo\w*|funnel|lead\s+magnet|recurso\s+gratuito|newsletter|email\s+marketing|lista\s+de\s+correos?|redes\s+sociales|marca\s+personal|posicionamiento|propuesta\s+de\s+valor|oferta\s+irresistible|copywriting|llamado\s+a\s+la\s+accion|cta|cac|ltv|tasa\s+de\s+conversion|trafico|seo|landing|pagina\s+de\s+venta|como\s+vender|vender\s+mas|atraer\s+clientes|mas\s+clientes|hacer\s+crecer\s+(?:mi|mis)\s+negocio\w*|crecer\s+(?:en\s+lo\s+)?digital|crecimiento\s+(?:de\s+)?(?:mis|mi)\s+(?:negocio|economia)|estrategia\s+digital|escalera\s+de\s+valor|ticket\s+promedio)\b/.test(
       norm
     )
   ) {
@@ -1416,7 +1443,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
   }
 
   if (
-    /\b(negocios?\s+digital\w*|membresia\w*|suscripcion\w*|productos?\s+digital\w*|infoproducto\w*|curso\w*\s+grabado\w*|ebook\w*|plantilla\w*|comunidad\s+paga|hotmart|tiendup|kajabi|patreon|gumroad|skool|mrr|churn|retencion|bajas\s+de\s+la\s+membresia|cobro\s+recurrente|lanzamiento\w*|evergreen)\b/.test(
+    /\b(diseno\s+y\s+desarrollo\s+de\s+negocios?\s+digital\w*|disenar\s+(?:un\s+|mi\s+)?negocio\s+digital|desarrollar\s+(?:un\s+|mi\s+)?negocio\s+digital|armar\s+(?:un\s+|mi\s+)?negocio\s+digital|validar\s+(?:una\s+|mi\s+)?idea|mvp\b|producto\s+minimo\s+viable|onboarding|arquitectura\s+de\s+oferta|stack\s+tecnologico|automatizacion\s+de\s+ventas|negocios?\s+digital\w*|membresia\w*|suscripcion\w*|productos?\s+digital\w*|infoproducto\w*|curso\w*\s+grabado\w*|ebook\w*|plantilla\w*|comunidad\s+paga|hotmart|tiendup|kajabi|patreon|gumroad|skool|mrr|churn|retencion|bajas\s+de\s+la\s+membresia|cobro\s+recurrente|lanzamiento\w*|evergreen)\b/.test(
       norm
     )
   ) {
@@ -1433,7 +1460,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
   }
 
   if (
-    /\b(administracion\s+(?:de\s+)?(?:mi\s+|un\s+)?negocio|ordenar\s+(?:el\s+|mi\s+)?negocio|mezclar\s+(?:la\s+)?plata|separar\s+(?:las\s+)?cuentas|finanzas\s+del\s+negocio|emprend\w*|escalar|delegar|embudo|conseguir\s+clientes|fidelizar|cliente\s+dificil|no\s+me\s+paga|sena|cancelacion\w*|politica\s+de\s+cancelacion|rentab\w*|modelo\s+de\s+negocio|diversificar|coach\s+de\s+negocio)\b/.test(
+    /\b(pyme\w*|administracion\s+(?:de\s+)?(?:mi\s+|un\s+)?(?:negocio|pyme|empresa)|ordenar\s+(?:el\s+|mi\s+|la\s+)?(?:negocio|pyme)|costos?\s+fijos|costos?\s+variables|margen\s+de\s+contribucion|capital\s+de\s+trabajo|flujo\s+de\s+caja\s+proyectado|sop\b|procesos?\s+(?:del\s+negocio|internos)|tablero\s+de\s+kpis?|kpi\w*|proveedores|mezclar\s+(?:la\s+)?plata|separar\s+(?:las\s+)?cuentas|finanzas\s+del\s+negocio|emprend\w*|escalar|delegar|conseguir\s+clientes|fidelizar|cliente\s+dificil|no\s+me\s+paga|sena|cancelacion\w*|politica\s+de\s+cancelacion|rentab\w*|modelo\s+de\s+negocio|diversificar|coach\s+de\s+negocio)\b/.test(
       norm
     )
   ) {
@@ -3969,9 +3996,9 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         reply: `Esto confunde mucho, pero miralo así: la **inflación mensual** es cuánto subieron los precios en un solo mes, la **acumulada** es el efecto bola de nieve de varios meses seguidos (si subió 3% por mes durante 4 meses, no es 12% sino un poquito más porque cada aumento se calcula sobre el anterior), y la **interanual** compara hoy contra el mismo mes del año pasado. En tu vida práctica: si hace 6 meses no aumentás tus clases o packs, tu plata te compra menos cosas aunque cobres el mismo número.`,
       };
     }
-    if (/\b(flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|bruto\s+y\s+neto)\b/.test(normQ)) {
+    if (/\b(flujo\s+de\s+caja|cash\s*flow|punto\s+de\s+equilibrio|margen\s+neto|margen\s+de\s+contribucion|capital\s+de\s+trabajo|bruto\s+y\s+neto|pyme|sop\b|kpi)\b/.test(normQ)) {
       return {
-        reply: `Te lo traduzco a castellano simple: **bruto** es todo lo que entra cuando te transfieren, y **neto** es lo que te queda de verdad en el bolsillo después de pagar Monotributo, comisiones y gastos del trabajo. El **punto de equilibrio** es la plata mínima que necesitás facturar en el mes para cubrir tus gastos fijos sin perder plata; todo lo que entra arriba de eso es tu ganancia real y tu ahorro.`,
+        reply: `Te lo traduzco a castellano simple: **bruto** es todo lo que te transfieren y **neto** lo que te queda limpio después de impuestos y gastos. El **margen de contribución** es lo que sobra de cada venta tras pagar costos variables para cubrir los **costos fijos** (como alquiler o herramientas); el **punto de equilibrio** es cuánto necesitás facturar para salir empatada, y el **capital de trabajo** es el aire de caja para operar y pagar proveedores sin ahogarte.`,
       };
     }
     if (/\b(ingresos\s+brutos|iibb|recategorizacion|monotributo)\b/.test(normQ)) {
@@ -3979,9 +4006,9 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         reply: `Suena enredado, pero en simple son dos cosas distintas: el **Monotributo** es una cuota fija mensual nacional que junta impuesto, jubilación y obra social, y dos veces al año (enero y julio) se hace la **recategorización**, que es simplemente sumar cuánto facturaste en los últimos 12 meses para confirmar si seguís en tu categoría o pasás a la siguiente. **Ingresos Brutos** es aparte y depende de tu provincia (algunas provincias lo tienen unificado con el Monotributo y otras piden declararlo aparte).`,
       };
     }
-    if (/\b(mrr|churn|tasa\s+de\s+bajas|evergreen)\b/.test(normQ)) {
+    if (/\b(mrr|churn|tasa\s+de\s+bajas|evergreen|mvp|onboarding|arquitectura\s+de\s+oferta)\b/.test(normQ)) {
       return {
-        reply: `Estos nombres vienen del inglés pero son súper simples: **MRR** es tu ingreso fijo mensual por membresías (por ejemplo, 20 personas pagando $ 15.000 por mes son $ 300.000 previsibles), **churn** es cuánta gente se da de baja cada mes, y **evergreen** es un curso o guía grabada que hacés una vez y se puede vender todo el año sin depender de tu hora en vivo.`,
+        reply: `Estos nombres vienen del inglés pero son súper simples: **MRR** es tu ingreso fijo mensual por membresías, **churn** es cuánta gente se da de baja cada mes y **evergreen** es un curso o guía grabada que se vende todo el año. **MVP** es lanzar una versión chiquita y real antes de producir de más, y **onboarding** es la bienvenida clara para que cada clienta empiece rápido y no abandone.`,
       };
     }
     if (/\b(valor\s+hora\s+real)\b/.test(normQ)) {
@@ -3999,6 +4026,21 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         reply: `El **colchón de emergencia** es plata apartada que no se toca para gastos comunes ni caprichos: sirve para dormir tranquila si un mes bajan las clases, se rompe la compu o aparece un imprevisto. La meta simple es juntar de a poco el equivalente a 2 o 3 meses de tus gastos básicos en un lugar seguro y fácil de retirar.`,
       };
     }
+    if (/\b(ctr|cpc|cpl|cpa|mer\b|retargeting)\b/.test(normQ)) {
+      return {
+        reply: `En publicidad digital las siglas son más fáciles de lo que parecen: **CTR** es qué porcentaje hace clic en tu anuncio, **CPC** cuánto te sale cada clic, **CPL** cuánto pagás por cada persona que deja sus datos y **CPA** cuánto cuesta una venta. **Retargeting** es volver a mostrarle el anuncio a alguien que ya te visitó, y **MER** compara tu venta total contra toda la inversión en pauta.`,
+      };
+    }
+    if (/\b(quiebre|juicios?\s+y\s+afirmaciones|juicio\s+y\s+afirmacion|actos?\s+linguisticos|observador|coaching\s+ontologico)\b/.test(normQ)) {
+      return {
+        reply: `En coaching ontológico, una **afirmación** es un hecho comprobable y un **juicio** es tu interpretación sobre ese hecho; un **quiebre** es el momento en que algo frena tu rutina y te invita a elegir distinto. Trabajar sobre el **observador** que sos y tus actos lingüísticos (pedidos claros, promesas y declaraciones) cambia lo que creés posible y las acciones que tomás.`,
+      };
+    }
+    if (/\b(calendario\s+editorial|engagement)\b/.test(normQ)) {
+      return {
+        reply: `Un **calendario editorial** es tu mapa simple de qué vas a publicar cada semana alternando educar, conectar y vender para no improvisar a último momento. El **engagement** mide cuánto interactúa tu comunidad real con vos (comentarios, guardados, compartidos y mensajes) mucho más allá de los likes sueltos.`,
+      };
+    }
     if (/\b(embudo|funnel|lead\s+magnet|cac|ltv|roas|tasa\s+de\s+conversion|ticket\s+promedio|escalera\s+de\s+valor|copywriting|cta)\b/.test(normQ)) {
       return {
         reply: `En criollo, el marketing digital usa nombres raros para cosas simples: un **embudo (funnel)** es el camino ordenado desde que alguien te descubre en un video o recomendación hasta que te compra; el **lead magnet** es un regalo útil (una mini guía o clase gratis) a cambio de su mail o WhatsApp para no depender del algoritmo; **CAC** es cuánto te cuesta conseguir una clienta nueva y **LTV** cuánta plata te deja en total mientras sigue con vos; y **ROAS** es cuántos pesos vuelven por cada peso que ponés en publicidad.`,
@@ -4006,6 +4048,52 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     }
     return {
       reply: `Si algo suena enredado, lo desarmamos juntas en criollo y con ejemplos de tu día a día. Decime exactamente qué palabra o tema querés que te explique en simple.`,
+    };
+  }
+
+  // 11b) COACHING ONTOLÓGICO (observador, quiebres, hechos vs. juicios, actos lingüísticos)
+  if (topic === 'ontological_coaching') {
+    if (/\b(juicio\w*|afirmacion\w*|hechos?\s+y\s+juicios?|creencia\w*\s+limitante\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Separá el hecho del cuento: una **afirmación** es lo que pasó y se puede probar, y un **juicio** es la interpretación que armás arriba (como "no sirvo para vender"). ¿En qué hechos concretos se apoya ese juicio, y qué otra interpretación te abriría más posibilidades hoy?`,
+            `Las creencias limitantes suelen ser juicios repetidos que empezaste a tratar como verdad fija. Preguntate: ¿si este juicio fuera solo una opinión y no un hecho, qué paso distinto te animarías a dar esta semana?`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(conversacion\s+(?:dificil|pendiente)|pedido\s+claro|promesa|oferta|escucha\s+activa|decir\s+que\s+no)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `En coaching ontológico una buena conversación difícil arranca con hechos concretos, sigue con cómo te impacta y cierra con un **pedido claro** (qué necesitás, para cuándo y bajo qué acuerdo). Escribirlo antes en tres líneas te saca la carga emocional de encima.`,
+            `Cuando no ponés un pedido o un límite a tiempo, el resentimiento se acumula en silencio. ¿Qué promesa necesitás revisar hoy y qué te gustaría pedir concretamente para sentir coherencia?`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(quiebre\w*|observador|corporalidad|lenguaje|emocion|diseno\s+de\s+acciones)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Un **quiebre** no es un fracaso: es el momento en que lo que venías haciendo dejó de alcanzarte y aparece una oportunidad de rediseñar. Mirá tu coherencia hoy: qué estás diciendo en tu lenguaje, qué emoción te acompaña y qué postura física sostenés.`,
+            `Cambiar tus resultados empieza por cambiar el **observador** que estás siendo frente al problema. ¿Qué estás viendo hoy que antes no veías, y qué acción chiquita y concreta te compromete esta semana?`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Miremos la situación desde el coaching ontológico: primero separá qué pasó realmente (hechos) de qué te estás contando (juicios), y después elegí un pedido o una acción nueva. ¿Qué escena puntual te está generando quiebre hoy?`,
+          `Toda transformación empieza con una buena pregunta: ¿qué querés que sea distinto en esta situación y qué conversación o declaración te está faltando hacer?`,
+        ],
+        input.history
+      ),
     };
   }
 
@@ -4055,6 +4143,98 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
+  // 12a) PUBLICIDAD DIGITAL (Meta Ads, Google Ads, TikTok Ads, métricas y retargeting)
+  if (topic === 'digital_ads') {
+    if (/\b(meta\s*ads|instagram\s*ads|facebook\s*ads|tiktok\s*ads)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `En Meta o TikTok Ads mantené la estructura simple: una campaña de tráfico/mensajes o conversión con **2 o 3 creativos distintos** (un problema directo, una demostración real y un testimonio) y un presupuesto chico fijo para testear 7 días sin tocar nada antes.`,
+            `Para pautar en Instagram/Facebook o TikTok empezá por el formato que ya funcionó orgánicamente: los primeros 3 segundos tienen que frenar el scroll con un dolor claro y cerrar con un llamado a la acción único.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(google\s*ads|busqueda|palabras?\s+clave)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Google Ads rinde muy bien cuando ya te buscan (por ejemplo "clases de pilates online" o "secretaria virtual"): usá palabras clave de intención alta, cargá palabras negativas para no tirar plata en búsquedas gratis y mandá a una página clara con un solo botón.`,
+            `En Google Ads la clave no es traer mil clics, sino los clics con intención real de compra: medí cuántas consultas calificadas llegan y ajustá los términos cada semana.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(ctr|cpc|cpl|cpa|roas|mer\b|frecuencia|escalar|pausar|metrica\w*|retargeting)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Mirá el semáforo de anuncios en orden: si el **CTR** (porcentaje de clics) es bajo, cambiá el gancho creativo; si el **CTR** es bueno pero no venden, revisá la página u oferta. Pausá lo que supera tu costo máximo por venta (**CPA**) y escalá subiendo solo 20% cada pocos días.`,
+            `Sumá siempre una campaña chica de **retargeting** (volver a mostrarle el anuncio a quienes ya visitaron tu web o interactuaron): suele ser el anuncio con mejor **ROAS** (retorno sobre la pauta) y menor costo por clienta.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Invertí en publicidad digital solo sobre una oferta que ya vendió de forma orgánica: arrancá con un presupuesto chico de prueba que no comprometa tu caja ni tu Monotributo, separá público frío de **retargeting** y medí siempre costo por consulta (**CPL**) y retorno (**ROAS**).`,
+          `En pauta digital el 70% del resultado sale del anuncio (el mensaje y el gancho) y la oferta, no de tocar mil botones técnicos. Contame qué querés promocionar y armamos el ángulo y la métrica clave.`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 12ab) COMMUNITY MANAGER (pilares, calendario editorial, guiones, comunidad y métricas orgánicas)
+  if (topic === 'community_manager') {
+    if (/\b(calendario\s+editorial|grilla|pilares?\s+de\s+contenido|que\s+publico|ideas?\s+de\s+contenido|que\s+subo)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Armá tu semana con **4 pilares simples**: 1 pieza para **educar** (un tip aplicable), 1 para **conectar** (historia o detrás de escena), 1 de **prueba/autoridad** (caso o resultado real) y 1 de **venta** directa con llamado a la acción claro. Con eso no dependés de la inspiración del día.`,
+            `Un calendario editorial realista para vos: 3 publicaciones fijas por semana preparadas juntas en un solo bloque (batching) e historias cortas 3 o 4 días mostrando tu trabajo real y abriendo conversación.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(guion\w*|reel|reels|tiktok|carrusel\w*|gancho|historia\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Usá la fórmula de 3 partes para Reels, TikTok o carruseles: **gancho** en los primeros 3 segundos nombrando un problema real, **desarrollo** en 2 o 3 puntos concretos sin relleno y **CTA** (llamado a la acción) simple al final ("comentá GUÍA" o "mirá el link de mi bio").`,
+            `En historias vendé con secuencia de 3 placas: contexto real de algo que te preguntaron hoy, mini solución práctica y una encuesta o cajita para que te respondan por mensaje privado.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(engagement|alcance|guardados|compartidos|dm\w*|mensajes?\s+privados?|comunidad|voz\s+de\s+marca)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Como community manager no mires solo seguidores: las métricas que de verdad predicen ventas son **guardados** (valor útil), **compartidos** (alcance nuevo), **retención** del video y respuestas en **DM** (mensajes privados). Respondé cada comentario con una pregunta corta para sostener la charla.`,
+            `Tu voz de marca funciona mejor cuando suena igual en redes que en un audio tuyo: cercana, clara y coherente. Cada mensaje privado respondido a tiempo vale mucho más que un reel viral vacío.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Para gestionar tus redes como community manager sin vivir pegada al celular: definí tus 4 pilares (educar, conectar, autoridad y venta), grabá por lotes una vez por semana y dedicá 15 minutos fijos al día a responder DMs y comentarios.`,
+          `Contame para qué proyecto necesitás el contenido —Pilates, Coaching, Secretaría o digitales— y te armo pilares, ideas y un guion corto listo para grabar.`,
+        ],
+        input.history
+      ),
+    };
+  }
+
   // 12b) MARKETING DIGITAL Y CRECIMIENTO DE NEGOCIOS DIGITALES
   if (topic === 'digital_marketing') {
     const digitalCats = new Set(['Membresías web', 'Productos digitales', 'Secretaria virtual']);
@@ -4066,34 +4246,12 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         ? Math.round((digitalMonthArs / s.currentStats.incomeArs) * 100)
         : 0;
 
-    if (/\b(instagram|reels?|carrusel\w*|redes\s+sociales|contenido|atraer\s+clientes|mas\s+clientes)\b/.test(normQ)) {
-      return {
-        reply: pickNatural(
-          [
-            `Subí 3 piezas por semana con foco: 1 video corto resolviendo un problema puntual, 1 carrusel práctico y 1 invitación directa a tu membresía, clase online o guía digital con un llamado a la acción claro en la bio.`,
-            `Definí en la primera línea de tu bio a quién ayudás y qué logra hoy con vos, y cerrá cada publicación invitando a descargar un recurso gratis o escribirte directo para comprar.`,
-          ],
-          input.history
-        ),
-      };
-    }
     if (/\b(embudo\w*|funnel|lead\s+magnet|recurso\s+gratuito|newsletter|email\s+marketing|lista\s+de\s+correos?|landing)\b/.test(normQ)) {
       return {
         reply: pickNatural(
           [
             `Armá un embudo de 3 pasos: contenido que atrae -> un regalo útil (mini clase o checklist) a cambio del mail -> 3 mails cortos que llevan a tu oferta de entrada o membresía.`,
             `Captar mails propios con un recurso gratuito te permite vender tus productos digitales y membresías todas las semanas sin depender del algoritmo.`,
-          ],
-          input.history
-        ),
-      };
-    }
-    if (/\b(meta\s*ads|google\s*ads|pauta|publicidad|roas|cac|ltv|trafico)\b/.test(normQ)) {
-      return {
-        reply: pickNatural(
-          [
-            `Invertí en pauta (Meta o Google Ads) solo sobre una oferta que ya vendió orgánicamente, empezando con un presupuesto chico y midiendo que vuelva más plata de la que gastás (ROAS positivo).`,
-            `Compará cuánto te cuesta conseguir una clienta nueva (CAC) contra cuánto te deja en varios meses (LTV): en membresías podés reinvertir parte del primer mes sin tocar tu ganancia fija.`,
           ],
           input.history
         ),
@@ -4127,8 +4285,19 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 13) NEGOCIOS DIGITALES Y MEMBRESÍAS RECURRENTES
+  // 13) DISEÑO Y DESARROLLO DE NEGOCIOS DIGITALES Y MEMBRESÍAS RECURRENTES
   if (topic === 'digital_memberships') {
+    if (/\b(diseno\s+y\s+desarrollo|disenar|desarrollar|armar\s+(?:un\s+|mi\s+)?negocio\s+digital|validar|mvp\b|producto\s+minimo\s+viable|onboarding|arquitectura\s+de\s+oferta|stack\s+tecnologico|automatizacion\s+de\s+ventas)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Diseñá tu negocio digital en 4 pasos livianos: 1) elegí un problema puntual y un cliente ideal (**ICP**), 2) validalo con un **MVP** (versión mínima) o preventa antes de producir todo, 3) armá un **onboarding** (bienvenida) y entrega simple automatizada, y 4) usá herramientas livianas que cobren solas.`,
+            `No inviertas meses desarrollando un curso o web gigante antes de vender: probá primero la promesa con un grupo beta de 5 a 10 personas, escuchá qué trabas reales tienen y recién después automatizá la entrega y el cobro.`,
+          ],
+          input.history
+        ),
+      };
+    }
     if (/\b(plataforma\w*|cobro\w*|comision\w*|hotmart|tiendup|kajabi|patreon|stripe|paypal|mercado\s+pago)\b/.test(normQ)) {
       return {
         reply: pickNatural(
@@ -4219,13 +4388,35 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
-  // 15) ADMINISTRACIÓN Y COACH DE NEGOCIOS
+  // 15) ADMINISTRACIÓN DE NEGOCIOS, PYMES Y COACH DE NEGOCIOS
   if (topic === 'business_coach') {
-    if (/\b(mezclar|separar|administracion\s+(?:de\s+)?(?:mi\s+)?negocio|ordenar\s+(?:el\s+|mi\s+)?negocio|finanzas\s+del\s+negocio)\b/.test(normQ)) {
+    if (/\b(pyme\w*|costos?\s+fijos|costos?\s+variables|margen\s+de\s+contribucion|capital\s+de\s+trabajo|flujo\s+de\s+caja\s+proyectado|proveedores|kpi\w*|tablero)\b/.test(normQ)) {
       return {
         reply: pickNatural(
           [
-            `La regla más simple y sanadora para tu negocio es separar dos bolsillos: todo lo que cobrás entra a la cuenta del negocio, de ahí pagás herramientas, Monotributo y apartás un 10 o 15% de respaldo, y un día fijo del mes te transferís tu propio "sueldo" a tu cuenta personal.`,
+            `En una PyME la salud financiera se ordena con tres números fijos: **costos fijos** (lo que pagás aunque no vendas), **margen de contribución** (lo que deja cada venta tras costos variables) para calcular tu **punto de equilibrio**, y un **flujo de caja proyectado** a 30 y 90 días para negociar con proveedores y no quedarte sin liquidez.`,
+            `Armá un tablero mínimo mensual con 4 **KPIs** (indicadores clave): facturación neta, margen real por servicio o línea, costo fijo sobre ingresos y días de caja disponibles (**capital de trabajo**). Con esos cuatro ves rápido si la PyME gana plata de verdad o solo mueve volumen.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(sop\b|procesos?\s+(?:del\s+negocio|internos)|estandariz\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para dejar de resolver todo de memoria y poder delegar en una PyME o negocio propio, documentá **SOPs** (procesos paso a paso) solo de lo que repetís todas las semanas: alta de clientes, cobranza, facturación y entrega.`,
+            `Empezá por un checklist corto de 5 pasos en un documento compartido para la tarea que más tiempo te consume; cuando está escrito, cualquiera puede ayudarte sin depender de que le expliques todo de cero.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(mezclar|separar|administracion\s+(?:de\s+)?(?:mi\s+|un\s+)?(?:negocio|pyme|empresa)|ordenar\s+(?:el\s+|mi\s+|la\s+)?(?:negocio|pyme)|finanzas\s+del\s+negocio)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `La regla más simple y sanadora para tu negocio o PyME es separar dos bolsillos: todo lo que cobrás entra a la cuenta del negocio, de ahí pagás herramientas, proveedores, Monotributo y apartás un 10 o 15% de respaldo, y un día fijo del mes te transferís tu propio "sueldo" a tu cuenta personal.`,
             `Para ordenar tu negocio sin marearte, no gastes directo desde la cuenta donde te pagan las clientas: definí un día fijo para pasarte tu sueldo personal, dejá separado el Monotributo y mirá qué actividad te deja mejor ganancia por hora trabajada.`,
           ],
           input.history
@@ -4247,7 +4438,7 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       return {
         reply: pickNatural(
           [
-            `Escalar no es trabajar el doble de horas: es ganar más sin depender solo de tu reloj. Para eso conviene ordenar tus procesos repetitivos, subir de a poco el valor de tu tiempo uno a uno y sumar membresías o productos digitales que se vendan varias veces con el mismo esfuerzo.`,
+            `Escalar no es trabajar el doble de horas: es ganar más sin depender solo de tu reloj. Para eso conviene ordenar tus procesos repetitivos (**SOPs**), subir de a poco el valor de tu tiempo uno a uno y sumar membresías o productos digitales que se vendan varias veces con el mismo esfuerzo.`,
             `Cada tres meses mirá qué actividad te deja más plata limpia por cada hora real que le dedicás y poné ahí el foco; lo que te cansa mucho y deja poco conviene subirlo de precio o rearmarlo en paquete.`,
           ],
           input.history
@@ -4257,8 +4448,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     return {
       reply: pickNatural(
         [
-          `Como dueña de tu propio trabajo, tu mayor capital es cuidar tu ganancia limpia y tu energía. ¿Querés que revisemos precios, orden de cuentas, reglas con clientes o cómo hacer crecer un servicio?`,
-          `Contame qué parte de tu negocio querés destrabar hoy —precios, clientes, agenda o productos digitales— y lo bajamos a un paso simple y concreto.`,
+          `Como dueña de tu propio trabajo o PyME, tu mayor capital es cuidar tu ganancia limpia, tu caja y tu energía. ¿Querés que revisemos precios, costos/punto de equilibrio, procesos, reglas con clientes o cómo escalar un servicio?`,
+          `Contame qué parte de tu negocio o PyME querés destrabar hoy —precios, flujo de caja, delegación, clientes o digitales— y lo bajamos a un paso simple y concreto.`,
         ],
         input.history
       ),
