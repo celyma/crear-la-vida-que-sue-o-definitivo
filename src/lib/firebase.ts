@@ -136,13 +136,66 @@ export const db = initializeFirestore(
   firestoreDatabaseId
 );
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-for (const scope of CALENDAR_SCOPES) {
-  googleProvider.addScope(scope);
-}
-googleProvider.setCustomParameters({
+// Plain Google Sign-In provider (no sensitive scopes) so Gmail login is never blocked by Calendar consent rules.
+export const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.setCustomParameters({
   prompt: 'select_account',
 });
+
+// Separate provider used strictly when the user explicitly clicks "Conectar Google Calendar".
+export const googleCalendarProvider = new GoogleAuthProvider();
+for (const scope of CALENDAR_SCOPES) {
+  googleCalendarProvider.addScope(scope);
+}
+googleCalendarProvider.setCustomParameters({
+  prompt: 'select_account',
+});
+
+export const googleProvider = googleAuthProvider;
+
+export function formatGoogleAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+
+  switch (code) {
+    case 'auth/popup-blocked':
+      return 'Tu navegador bloqueó la ventana de Gmail. Permití las ventanas emergentes para esta app y tocá «Entrar con Gmail» de nuevo.';
+    case 'auth/popup-closed-by-user':
+      return 'Se cerró la ventana de Gmail antes de completar el ingreso. Tocá «Entrar con Gmail» para volver a intentarlo.';
+    case 'auth/cancelled-popup-request':
+      return 'Ya hay una ventana de Gmail abierta. Completá el ingreso allí o tocá de nuevo.';
+    case 'auth/unauthorized-domain':
+      return 'Este enlace todavía no está autorizado para iniciar sesión con Gmail. Abrí la app desde el enlace oficial o agregá este dominio en Firebase Console → Authentication → Authorized domains.';
+    case 'auth/network-request-failed':
+      return 'No hay conexión suficiente para hablar con Gmail. Revisá tu señal o, si ya entraste antes en este dispositivo, desbloqueá offline con tu PIN o Huella.';
+    case 'auth/web-storage-unsupported':
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Este navegador bloquea las ventanas o el almacenamiento de Gmail. Abrí la app en Chrome o Safari normal (sin modo incógnito estricto).';
+    case 'auth/operation-not-allowed':
+      return 'El acceso con Google no está habilitado en Firebase Console (Authentication → Sign-in method → Google).';
+    case 'auth/user-disabled':
+      return 'Esta cuenta fue deshabilitada. Revisá tu cuenta de Google.';
+    case 'auth/internal-error':
+      return 'Google no pudo completar el ingreso en este momento. Verificá tu conexión e intentá nuevamente en unos segundos.';
+    default:
+      if (/unauthorized-domain/i.test(msg)) {
+        return 'Este enlace todavía no está autorizado para iniciar sesión con Gmail. Abrí la app desde el enlace oficial o agregá este dominio en Firebase Console → Authentication → Authorized domains.';
+      }
+      if (/popup-blocked/i.test(msg)) {
+        return 'Tu navegador bloqueó la ventana de Gmail. Permití las ventanas emergentes para esta app y probá de nuevo.';
+      }
+      if (/network-request-failed|offline/i.test(msg)) {
+        return 'No se pudo conectar con Gmail. Revisá tu internet o entrá offline con tu PIN o Huella si tenés la sesión guardada.';
+      }
+      if (/access_denied|403/i.test(msg)) {
+        return 'Google rechazó el permiso de acceso. Intentá de nuevo eligiendo tu cuenta autorizada.';
+      }
+      return msg || 'No se pudo completar el inicio de sesión con Gmail.';
+  }
+}
 
 // Strictly in-memory OAuth access token (never persisted to localStorage/sessionStorage)
 let inMemoryGoogleAccessToken: string | null = null;

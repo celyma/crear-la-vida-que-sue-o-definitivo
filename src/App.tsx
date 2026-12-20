@@ -92,8 +92,10 @@ import {
 import {
   auth,
   clearInMemoryGoogleAccessToken,
+  formatGoogleAuthError,
   getInMemoryGoogleAccessToken,
-  googleProvider,
+  googleAuthProvider,
+  googleCalendarProvider,
   isAuthorizedOwnerUser,
   setInMemoryGoogleAccessToken,
 } from './lib/firebase.ts';
@@ -599,6 +601,9 @@ function FinanceAppContent() {
     };
   }, []);
 
+  const pinSessionTokenRef = useRef<string | null>(pinSessionToken);
+  pinSessionTokenRef.current = pinSessionToken;
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       if (!nextUser) {
@@ -624,23 +629,20 @@ function FinanceAppContent() {
         return;
       }
 
-      try {
-        await ensureOwnerBootstrap(nextUser);
-        setUser(nextUser);
-        setAuthError(null);
-        if (pinSessionToken) {
-          setPinUnlocked(true);
-        }
-      } catch (err) {
-        setAuthError(
-          err instanceof Error ? err.message : 'No se pudo inicializar el perfil autorizado.'
-        );
-      } finally {
-        setAuthReady(true);
+      // Always unlock session state for the verified owner even if offline or Firestore bootstrap is slow.
+      setUser(nextUser);
+      setAuthError(null);
+      if (pinSessionTokenRef.current) {
+        setPinUnlocked(true);
       }
+      setAuthReady(true);
+
+      void ensureOwnerBootstrap(nextUser).catch((err) => {
+        console.warn('No se pudo sincronizar el bootstrap inicial (se reintentará con conexión):', err);
+      });
     });
     return () => unsub();
-  }, [pinSessionToken]);
+  }, []);
 
   useEffect(() => {
     if (!authReady || !user) return;
@@ -1177,7 +1179,7 @@ function FinanceAppContent() {
             setCalendarConnectedInSession(false);
             return;
           }
-          const cred = await signInWithPopup(auth, googleProvider);
+          const cred = await signInWithPopup(auth, googleCalendarProvider);
           const isOwner = await isAuthorizedOwnerUser(cred.user);
           if (!isOwner) {
             await signOut(auth);
@@ -1208,9 +1210,7 @@ function FinanceAppContent() {
           setCalendarConnectedInSession(false);
           setCalendarError('El permiso de Google Calendar expiró. Tocá Conectar para renovarlo.');
         } else {
-          setCalendarError(
-            err instanceof Error ? err.message : 'No se pudo sincronizar Google Calendar.'
-          );
+          setCalendarError(formatGoogleAuthError(err));
         }
       } finally {
         setCalendarLoading(false);
@@ -2005,28 +2005,27 @@ function FinanceAppContent() {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleAuthProvider);
       const isOwner = await isAuthorizedOwnerUser(cred.user);
       if (!isOwner) {
         clearInMemoryGoogleAccessToken();
         await signOut(auth);
         setAuthError(
-          'Acceso denegado. Esta cuenta no está autorizada para esta aplicación privada.'
+          'Acceso denegado. Elegí la cuenta de Gmail autorizada para esta aplicación privada.'
         );
         return;
       }
-      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-      if (oauthCred?.accessToken) {
-        setInMemoryGoogleAccessToken(oauthCred.accessToken);
-        setCalendarConnectedInSession(true);
-      }
+      setUser(cred.user);
+      setAuthError(null);
       setPinUnlocked(true);
       setManualPrivacyLock(false);
       setPinPreVerified(false);
+      setAuthReady(true);
+      void ensureOwnerBootstrap(cred.user).catch((err) => {
+        console.warn('Bootstrap en segundo plano pendiente:', err);
+      });
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión.'
-      );
+      setAuthError(formatGoogleAuthError(err));
     } finally {
       setAuthBusy(false);
     }

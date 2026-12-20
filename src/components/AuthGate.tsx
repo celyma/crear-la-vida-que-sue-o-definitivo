@@ -62,7 +62,7 @@ export function AuthGate({
       };
     }
 
-    fetch('/api/security/pin/status')
+    fetch('/api/security/pin/status', { signal: AbortSignal.timeout(4000) })
       .then(async (r) => {
         if (!r.ok) return { configured: false };
         const txt = await r.text();
