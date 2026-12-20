@@ -90,7 +90,7 @@
         "savedAmount": { "type": "number" },
         "currency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
         "targetDate": { "type": "string", "maxLength": 10 },
-        "illustration": { "type": "string", "enum": ["vacaciones", "mudarme_sola", "jubilacion", "autoregalo", "cumpleanos", "crear_meta", "metas"] },
+        "illustration": { "type": "string", "enum": ["vacaciones", "mudarme_sola", "jubilacion", "gym", "autoregalo", "cumpleanos", "crear_meta", "metas"] },
         "status": { "type": "string", "enum": ["active", "completed"] },
         "completedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },

@@ -256,6 +256,7 @@ function inferGoalIllustration(name: string, isMercadoPago?: boolean): GoalIllus
   if (/(vacacion|viaj|escapada)/.test(n)) return 'vacaciones';
   if (/(mudar|mudanza|depto|casa)/.test(n)) return 'mudarme_sola';
   if (/(jubil|retiro|futuro)/.test(n)) return 'jubilacion';
+  if (/(gym|gimnasio)/.test(n)) return 'gym';
   if (/(cumple)/.test(n)) return 'cumpleanos';
   if (/(regalo|autoregalo|curso|compu|celu)/.test(n)) return 'autoregalo';
   if (isMercadoPago) return 'metas';

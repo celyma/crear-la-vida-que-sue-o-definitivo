@@ -41,6 +41,8 @@ export function IllustrationImg({
     setResolvedSrc(src);
   }, [src]);
 
+  const isPhoto = /\.(jpe?g|webp)$/i.test(resolvedSrc);
+
   return (
     <img
       src={resolvedSrc}
@@ -50,7 +52,11 @@ export function IllustrationImg({
           setResolvedSrc(ILLUSTRATIONS.estrella);
         }
       }}
-      className={`${className} max-w-full max-h-full object-contain object-center select-none pointer-events-none shrink-0`}
+      className={`${className} max-w-full max-h-full ${
+        isPhoto
+          ? 'object-cover rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4]'
+          : 'object-contain'
+      } object-center select-none pointer-events-none shrink-0`}
       draggable={false}
       loading="eager"
       decoding="async"

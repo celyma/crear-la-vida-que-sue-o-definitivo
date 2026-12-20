@@ -197,7 +197,7 @@ service cloud.firestore {
         && data.savedAmount is number && data.savedAmount >= 0 && data.savedAmount <= 999999999999
         && isValidCurrency(data.currency)
         && data.targetDate is string && (data.targetDate == '' || isValidDateStr(data.targetDate))
-        && data.illustration is string && data.illustration in ['vacaciones', 'mudarme_sola', 'jubilacion', 'autoregalo', 'cumpleanos', 'crear_meta', 'metas']
+        && data.illustration is string && data.illustration in ['vacaciones', 'mudarme_sola', 'jubilacion', 'gym', 'autoregalo', 'cumpleanos', 'crear_meta', 'metas']
         && data.status is string && data.status in ['active', 'completed']
         && data.completedAt is string && data.completedAt.size() <= 64
         && data.createdAt is timestamp

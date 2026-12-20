@@ -7,6 +7,8 @@ import {
   GOAL_ILLUSTRATION_OPTIONS,
   ILLUSTRATIONS,
   parseGoalMeta,
+  resolveGoalIllustrationKey,
+  resolveGoalIllustrationSrc,
   type CurrencyCode,
   type Goal,
   type GoalContribution,
@@ -114,7 +116,7 @@ const REAL_MERCADOPAGO_JARS: {
     name: 'Yoga/ gym',
     savedAmount: 108103.88,
     currency: 'ARS',
-    illustration: 'autoregalo',
+    illustration: 'gym',
     description: 'Frasco Mercado Pago · Bienestar, yoga y gimnasio',
   },
   {
@@ -335,7 +337,7 @@ export function MetasSection({
     setSavedAmountStr(String(goal.savedAmount));
     setCurrency(goal.currency);
     setTargetDate(goal.targetDate || '');
-    setIllustration(goal.illustration);
+    setIllustration(resolveGoalIllustrationKey(goal));
     setIsMercadoPago(meta.isMercadoPago);
     setIsFlexibleTarget(meta.isFlexibleTarget);
     setFormError(null);
@@ -384,9 +386,6 @@ export function MetasSection({
       setFormError(err instanceof Error ? err.message : 'No se pudo guardar la meta.');
     }
   };
-
-  const getIllustrationSrc = (key: GoalIllustrationKey) =>
-    GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-y-auto overscroll-contain md:overflow-hidden">
@@ -463,6 +462,8 @@ export function MetasSection({
                       ? 'Mudarme sola'
                       : opt.key === 'jubilacion'
                       ? 'Jubilación'
+                      : opt.key === 'gym'
+                      ? 'Gym'
                       : opt.key === 'autoregalo'
                       ? 'Autoregalo'
                       : opt.key === 'cumpleanos'
@@ -551,7 +552,7 @@ export function MetasSection({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <IllustrationImg
-                          src={isCompleted ? ILLUSTRATIONS.exito : getIllustrationSrc(goal.illustration)}
+                          src={isCompleted ? ILLUSTRATIONS.exito : resolveGoalIllustrationSrc(goal)}
                           alt={goal.name}
                           className="w-11 h-11 shrink-0"
                         />

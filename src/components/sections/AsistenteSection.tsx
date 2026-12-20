@@ -32,6 +32,7 @@ import {
   EXPENSE_CATEGORIES,
   GOAL_ILLUSTRATION_OPTIONS,
   ILLUSTRATIONS,
+  resolveGoalIllustrationSrc,
   INCOME_CATEGORY_ICONS,
   parseGoalMeta,
   type CurrencyCode,
@@ -820,9 +821,6 @@ export function AsistenteSection({
   };
   askAiRef.current = handleAskAI;
 
-  const getGoalImg = (key: Goal['illustration']) =>
-    GOAL_ILLUSTRATION_OPTIONS.find((opt) => opt.key === key)?.src || ILLUSTRATIONS.metas;
-
   return (
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header (title on md+; mobile uses unified top app bar) */}
@@ -1365,7 +1363,7 @@ export function AsistenteSection({
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <IllustrationImg
-                                src={getGoalImg(goal.illustration)}
+                                src={resolveGoalIllustrationSrc(goal)}
                                 alt={goal.name}
                                 className="w-8 h-8 shrink-0"
                               />

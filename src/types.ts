@@ -18,6 +18,7 @@ export type GoalIllustrationKey =
   | 'vacaciones'
   | 'mudarme_sola'
   | 'jubilacion'
+  | 'gym'
   | 'autoregalo'
   | 'cumpleanos'
   | 'crear_meta'
@@ -461,6 +462,7 @@ export const ILLUSTRATIONS = {
   crecimiento: '/assets/aistudio/image_4c37d70e_2ef3a13d.jpg',
   contadoraAvatar: '/assets/aistudio/image_731ad1e9_0f5f3455.jpg',
   avisos: '/assets/aistudio/avisos_campanita.jpg',
+  gym: '/assets/aistudio/gym_70b672b2.jpg',
 } as const;
 
 export const INVOICE_ACTIVITIES = [
@@ -507,11 +509,35 @@ export const GOAL_ILLUSTRATION_OPTIONS: {
   { key: 'vacaciones', label: 'Vacaciones', src: ILLUSTRATIONS.vacaciones },
   { key: 'mudarme_sola', label: 'Mudarme sola', src: ILLUSTRATIONS.mudarmeSola },
   { key: 'jubilacion', label: 'Jubilación', src: ILLUSTRATIONS.jubilacion },
+  { key: 'gym', label: 'Gym', src: ILLUSTRATIONS.gym },
   { key: 'autoregalo', label: 'Autoregalo', src: ILLUSTRATIONS.autoregalo },
   { key: 'cumpleanos', label: 'Cumpleaños', src: ILLUSTRATIONS.cumpleanos },
   { key: 'crear_meta', label: 'Proyecto / Meta', src: ILLUSTRATIONS.crearMeta },
   { key: 'metas', label: 'Frasco de ahorros', src: ILLUSTRATIONS.metas },
 ];
+
+export function resolveGoalIllustrationKey(
+  goal: Pick<Goal, 'name' | 'description' | 'illustration'>
+): GoalIllustrationKey {
+  if (goal.illustration === 'gym') return 'gym';
+  const text = `${goal.name || ''} ${goal.description || ''}`;
+  if (
+    /\b(gym|gimnasio)\b/i.test(text) &&
+    (goal.illustration === 'autoregalo' ||
+      goal.illustration === 'metas' ||
+      goal.illustration === 'crear_meta')
+  ) {
+    return 'gym';
+  }
+  return goal.illustration;
+}
+
+export function resolveGoalIllustrationSrc(
+  goal: Pick<Goal, 'name' | 'description' | 'illustration'>
+): string {
+  const key = resolveGoalIllustrationKey(goal);
+  return GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
+}
 
 export interface ParsedGoalMeta {
   isMercadoPago: boolean;
