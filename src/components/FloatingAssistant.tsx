@@ -5,7 +5,8 @@ import type {
   AssistantChatHistoryItem,
   AssistantGroundingSource,
 } from '../lib/assistantSummary.ts';
-import { ILLUSTRATIONS } from '../types.ts';
+import { ILLUSTRATIONS, type ClaraActionCard } from '../types.ts';
+import { ClaraActionCardView } from './ClaraActionCardView.tsx';
 import { PhotoIllustrationImg } from './DoodleChrome.tsx';
 
 interface FloatingMessage {
@@ -14,6 +15,7 @@ interface FloatingMessage {
   text: string;
   sources?: AssistantGroundingSource[];
   appliedChanges?: string[];
+  actionCards?: ClaraActionCard[];
   viaVoice?: boolean;
 }
 
@@ -24,6 +26,8 @@ interface FloatingAssistantProps {
   onConsumePresetPrompt: () => void;
   isOnline: boolean;
   getAuthToken: () => Promise<string | null>;
+  onEditAgendaItem?: (itemId: string) => void;
+  onUndoActionCard?: (card: ClaraActionCard) => Promise<void>;
   onSendMessage: (
     question: string,
     history: AssistantChatHistoryItem[],
@@ -32,6 +36,7 @@ interface FloatingAssistantProps {
     reply: string;
     sources?: AssistantGroundingSource[];
     appliedChanges?: string[];
+    appliedCards?: ClaraActionCard[];
   }>;
 }
 
@@ -84,6 +89,8 @@ export function FloatingAssistant({
   onConsumePresetPrompt,
   isOnline,
   getAuthToken,
+  onEditAgendaItem,
+  onUndoActionCard,
   onSendMessage,
 }: FloatingAssistantProps) {
   const [messages, setMessages] = useState<FloatingMessage[]>(() => readStoredFloatingMessages());
@@ -142,6 +149,7 @@ export function FloatingAssistant({
             text: res.reply,
             sources: res.sources,
             appliedChanges: res.appliedChanges,
+            actionCards: res.appliedCards,
           },
         ]);
         speakIfAutoRef.current(assistantId, res.reply);
@@ -335,8 +343,42 @@ export function FloatingAssistant({
                     <p className="whitespace-pre-line">{renderFormattedText(msg.text)}</p>
 
                     {msg.sender === 'assistant' &&
+                      msg.actionCards &&
+                      msg.actionCards.length > 0 && (
+                        <div className="mt-2 space-y-1.5">
+                          {msg.actionCards.map((card) => (
+                            <ClaraActionCardView
+                              key={card.id}
+                              card={card}
+                              onEditAgendaItem={onEditAgendaItem}
+                              onUndoActionCard={
+                                onUndoActionCard
+                                  ? async (targetCard) => {
+                                      await onUndoActionCard(targetCard);
+                                      setMessages((prev) =>
+                                        prev.map((m) =>
+                                          m.id !== msg.id
+                                            ? m
+                                            : {
+                                                ...m,
+                                                actionCards: (m.actionCards || []).map((c) =>
+                                                  c.id === targetCard.id ? { ...c, undone: true } : c
+                                                ),
+                                              }
+                                        )
+                                      );
+                                    }
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                    {msg.sender === 'assistant' &&
                       msg.appliedChanges &&
-                      msg.appliedChanges.length > 0 && (
+                      msg.appliedChanges.length > 0 &&
+                      !(msg.actionCards && msg.actionCards.length > 0) && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {msg.appliedChanges.map((change, cIdx) => (
                             <span

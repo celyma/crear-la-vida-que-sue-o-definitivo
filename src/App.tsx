@@ -26,6 +26,7 @@ import { FloatingAssistant } from './components/FloatingAssistant.tsx';
 import { InAppAlertBanner } from './components/InAppAlertBanner.tsx';
 import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
 import { TransactionModal, type TransactionDraft } from './components/TransactionModal.tsx';
+import { AgendaSection } from './components/sections/AgendaSection.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
 import { AvisosSection } from './components/sections/AvisosSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
@@ -37,6 +38,13 @@ import { MetasSection } from './components/sections/MetasSection.tsx';
 import { MovimientosSection } from './components/sections/MovimientosSection.tsx';
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
+import { parseOfflineAgendaDirectives } from './lib/agendaHelpers.ts';
+import {
+  clearGoogleSyncQueue,
+  enqueueGoogleSyncOp,
+  readGoogleSyncQueue,
+  removeGoogleSyncOp,
+} from './lib/agendaOfflineQueue.ts';
 import {
   buildAssistantSummaryPayload,
   getOwnerCurrentAge,
@@ -51,7 +59,10 @@ import {
   evaluateAutomations,
 } from './lib/automationEngine.ts';
 import { askClaraWithActions } from './lib/claraAdvisor.ts';
-import { executeClaraDataActionsAndMemories } from './lib/claraActionExecutor.ts';
+import {
+  executeClaraDataActionsAndMemories,
+  undoClaraActionCard,
+} from './lib/claraActionExecutor.ts';
 import {
   buildIncomeInputFromInvoice,
   findMatchingIncomeForInvoice,
@@ -59,6 +70,7 @@ import {
 import {
   convertAmount,
   getCurrentPeriod,
+  getTodayDateStr,
   readDiscreetMode,
   roundMoney,
   setMoneyAmountsMasked,
@@ -102,9 +114,14 @@ import {
 import {
   CalendarAuthExpiredError,
   clearCachedCalendarEvents,
+  deleteGoogleCalendarEvent,
+  deleteGoogleTask,
   evaluateUpcomingCalendarEvents,
   fetchGoogleCalendarUpcomingEvents,
+  fetchGoogleTasks,
   readCachedCalendarEvents,
+  upsertGoogleCalendarEvent,
+  upsertGoogleTask,
   writeCachedCalendarEvents,
   type CalendarEventItem,
 } from './lib/googleCalendar.ts';
@@ -112,6 +129,7 @@ import { checkForAppUpdate } from './lib/appSync.ts';
 import {
   appendClaraMessage,
   contributeToGoal,
+  createAgendaItem,
   createAutomationRule,
   createBudget,
   createGoal,
@@ -125,6 +143,7 @@ import {
   markAutomationRuleApplied,
   markGoalCompleted,
   pruneOldClaraMessages,
+  removeAgendaItem,
   removeAutomationRule,
   removeBudget,
   removeGoal,
@@ -135,6 +154,7 @@ import {
   saveSecurityPin,
   seedConfirmedAutomationsOnce,
   setFirestoreWriteListeners,
+  subscribeAgendaItems,
   subscribeAlertStates,
   subscribeAutomationRules,
   subscribeBudgets,
@@ -150,6 +170,8 @@ import {
   subscribeServiceRates,
   subscribeSettings,
   subscribeTransactions,
+  toggleAgendaItemComplete,
+  updateAgendaItem,
   updateAutomationRule,
   updateBudget,
   updateGoal,
@@ -161,6 +183,7 @@ import {
   upsertAlertState,
   upsertServiceRates,
   removeAlertState,
+  type AgendaItemInput,
   type AutomationRuleInput,
 } from './lib/firestoreService.ts';
 import {
@@ -182,11 +205,13 @@ import {
 import { evaluatePaymentReminders } from './lib/paymentReminders.ts';
 import {
   ILLUSTRATIONS,
+  type AgendaItem,
   type AlertState,
   type AlertStateStatus,
   type ArgentinaBenchmarksData,
   type AutomationRule,
   type Budget,
+  type ClaraActionCard,
   type ClaraDataAction,
   type ClaraMemory,
   type ClaraMemoryDraft,
@@ -350,6 +375,12 @@ function FinanceAppContent() {
   const [calendarConnectedInSession, setCalendarConnectedInSession] = useState(false);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
+  const [googleSyncQueueCount, setGoogleSyncQueueCount] = useState(0);
+  const [googleCalendarNeedsReconnect, setGoogleCalendarNeedsReconnect] = useState(false);
+  const [focusAgendaItemId, setFocusAgendaItemId] = useState<string | null>(null);
+  const agendaItemsRef = useRef<AgendaItem[]>([]);
+  agendaItemsRef.current = agendaItems;
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [serviceRates, setServiceRates] = useState<UserServiceRates | null>(null);
   const [servicePlans, setServicePlans] = useState<ServicePlanRate[]>([]);
@@ -869,6 +900,9 @@ function FinanceAppContent() {
       setAutomationRules([]);
       setCalendarEvents([]);
       setCalendarSyncedAt(null);
+      setAgendaItems([]);
+      setGoogleSyncQueueCount(0);
+      setGoogleCalendarNeedsReconnect(false);
       setServicePlans([]);
       setClaraMemories([]);
       setClaraMessages([]);
@@ -883,6 +917,7 @@ function FinanceAppContent() {
       setCalendarSyncedAt(cachedCal.syncedAt);
     }
     setCalendarConnectedInSession(Boolean(getInMemoryGoogleAccessToken()));
+    setGoogleSyncQueueCount(readGoogleSyncQueue(user.uid).length);
 
     const unsubs = [
       subscribeSettings(
@@ -961,6 +996,11 @@ function FinanceAppContent() {
       subscribeAlertStates(
         user.uid,
         (list) => setAlertStates(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeAgendaItems(
+        user.uid,
+        (list) => setAgendaItems(list),
         (msg) => setSyncError(msg)
       ),
       subscribeFirestoreInSync(() => {
@@ -1160,6 +1200,212 @@ function FinanceAppContent() {
     [automationRules, servicePlans, transactions, invoices, goals, ratesData, benchmarksData, selectedPeriod]
   );
 
+  const snapshotAgendaForQueue = (item: AgendaItem): Omit<AgendaItem, 'createdAt' | 'updatedAt'> => ({
+    id: item.id,
+    ownerId: item.ownerId,
+    kind: item.kind,
+    title: item.title,
+    description: item.description,
+    category: item.category,
+    priority: item.priority,
+    date: item.date,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    completed: item.completed,
+    recurrence: item.recurrence,
+    source: item.source,
+    externalId: item.externalId,
+    externalCalendarId: item.externalCalendarId,
+    syncState: item.syncState,
+    location: item.location,
+    parentTaskId: item.parentTaskId,
+    completedAt: item.completedAt,
+    updatedAtMs: item.updatedAtMs,
+  });
+
+  const queueOrPushAgendaGoogleOp = useCallback(
+    (op: 'upsert' | 'delete', item: AgendaItem) => {
+      if (!user) return;
+      if (item.kind === 'note') return;
+      const isTask = item.kind === 'task';
+      const queueOp =
+        op === 'delete'
+          ? isTask
+            ? 'delete_task'
+            : 'delete_event'
+          : isTask
+          ? 'upsert_task'
+          : 'upsert_event';
+
+      if (op === 'delete' && !item.externalId) {
+        // Never existed remotely — just drop any pending upsert for this local item
+        const nextQueue = readGoogleSyncQueue(user.uid).filter((e) => e.itemId !== item.id);
+        const removed = readGoogleSyncQueue(user.uid).find((e) => e.itemId === item.id);
+        if (removed) {
+          removeGoogleSyncOp(user.uid, removed.id);
+        }
+        setGoogleSyncQueueCount(nextQueue.length);
+        return;
+      }
+
+      if (op === 'upsert' && !isTask && !item.date) {
+        return;
+      }
+
+      const token = getInMemoryGoogleAccessToken();
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+
+      if (!token || !online) {
+        const next = enqueueGoogleSyncOp(user.uid, {
+          op: queueOp,
+          itemId: item.id,
+          externalId: item.externalId || undefined,
+          externalCalendarId: item.externalCalendarId || undefined,
+          snapshot: op === 'upsert' ? snapshotAgendaForQueue(item) : undefined,
+        });
+        setGoogleSyncQueueCount(next.length);
+        return;
+      }
+
+      void (async () => {
+        try {
+          if (op === 'delete') {
+            const res = isTask
+              ? await deleteGoogleTask(token, item.externalCalendarId || '@default', item.externalId)
+              : await deleteGoogleCalendarEvent(token, item.externalCalendarId || 'primary', item.externalId);
+            if (!res.ok) {
+              if (res.needsReconnect) setGoogleCalendarNeedsReconnect(true);
+              const next = enqueueGoogleSyncOp(user.uid, {
+                op: queueOp,
+                itemId: item.id,
+                externalId: item.externalId,
+                externalCalendarId: item.externalCalendarId,
+              });
+              setGoogleSyncQueueCount(next.length);
+            }
+          } else {
+            const res = isTask
+              ? await upsertGoogleTask(token, {
+                  title: item.title,
+                  description: item.description,
+                  date: item.date,
+                  completed: item.completed,
+                  externalId: item.externalId,
+                  externalCalendarId: item.externalCalendarId,
+                })
+              : await upsertGoogleCalendarEvent(token, {
+                  title: item.title,
+                  description: item.description,
+                  location: item.location,
+                  date: item.date,
+                  startTime: item.startTime,
+                  endTime: item.endTime,
+                  externalId: item.externalId,
+                  externalCalendarId: item.externalCalendarId,
+                });
+            if (res.ok) {
+              setGoogleCalendarNeedsReconnect(false);
+              await updateAgendaItem(user.uid, item.id, {
+                externalId: res.externalId || item.externalId,
+                externalCalendarId: res.externalCalendarId || item.externalCalendarId,
+                syncState: 'synced',
+              });
+            } else {
+              if (res.needsReconnect) setGoogleCalendarNeedsReconnect(true);
+              const next = enqueueGoogleSyncOp(user.uid, {
+                op: queueOp,
+                itemId: item.id,
+                externalId: item.externalId || undefined,
+                externalCalendarId: item.externalCalendarId || undefined,
+                snapshot: snapshotAgendaForQueue(item),
+              });
+              setGoogleSyncQueueCount(next.length);
+            }
+          }
+        } catch {
+          const next = enqueueGoogleSyncOp(user.uid, {
+            op: queueOp,
+            itemId: item.id,
+            externalId: item.externalId || undefined,
+            externalCalendarId: item.externalCalendarId || undefined,
+            snapshot: op === 'upsert' ? snapshotAgendaForQueue(item) : undefined,
+          });
+          setGoogleSyncQueueCount(next.length);
+        }
+      })();
+    },
+    [user]
+  );
+
+  const flushGoogleAgendaQueue = useCallback(
+    async (token: string) => {
+      if (!user) return;
+      const entries = readGoogleSyncQueue(user.uid);
+      if (entries.length === 0) {
+        setGoogleSyncQueueCount(0);
+        return;
+      }
+      for (const entry of entries) {
+        let res: { ok: boolean; externalId?: string; externalCalendarId?: string; needsReconnect?: boolean } = {
+          ok: false,
+        };
+        if (entry.op === 'delete_event') {
+          res = await deleteGoogleCalendarEvent(
+            token,
+            entry.externalCalendarId || 'primary',
+            entry.externalId || ''
+          );
+        } else if (entry.op === 'delete_task') {
+          res = await deleteGoogleTask(
+            token,
+            entry.externalCalendarId || '@default',
+            entry.externalId || ''
+          );
+        } else if (entry.op === 'upsert_event' && entry.snapshot) {
+          res = await upsertGoogleCalendarEvent(token, {
+            title: entry.snapshot.title,
+            description: entry.snapshot.description,
+            location: entry.snapshot.location,
+            date: entry.snapshot.date,
+            startTime: entry.snapshot.startTime,
+            endTime: entry.snapshot.endTime,
+            externalId: entry.externalId || entry.snapshot.externalId,
+            externalCalendarId: entry.externalCalendarId || entry.snapshot.externalCalendarId,
+          });
+        } else if (entry.op === 'upsert_task' && entry.snapshot) {
+          res = await upsertGoogleTask(token, {
+            title: entry.snapshot.title,
+            description: entry.snapshot.description,
+            date: entry.snapshot.date,
+            completed: entry.snapshot.completed,
+            externalId: entry.externalId || entry.snapshot.externalId,
+            externalCalendarId: entry.externalCalendarId || entry.snapshot.externalCalendarId,
+          });
+        } else {
+          // Malformed/obsolete entry — drop safely
+          removeGoogleSyncOp(user.uid, entry.id);
+          continue;
+        }
+
+        if (res.ok) {
+          removeGoogleSyncOp(user.uid, entry.id);
+          if (entry.snapshot && (entry.op === 'upsert_event' || entry.op === 'upsert_task')) {
+            await updateAgendaItem(user.uid, entry.itemId, {
+              externalId: res.externalId || entry.snapshot.externalId,
+              externalCalendarId: res.externalCalendarId || entry.snapshot.externalCalendarId,
+              syncState: 'synced',
+            }).catch(() => {});
+          }
+        } else if (res.needsReconnect) {
+          setGoogleCalendarNeedsReconnect(true);
+          break;
+        }
+      }
+      setGoogleSyncQueueCount(readGoogleSyncQueue(user.uid).length);
+    },
+    [user]
+  );
+
   const syncGoogleCalendar = useCallback(
     async (interactiveIfNeeded = false) => {
       if (!user || !isUnlocked) return;
@@ -1174,7 +1420,7 @@ function FinanceAppContent() {
       setCalendarError(null);
       try {
         let token = getInMemoryGoogleAccessToken();
-        if (!token) {
+        if (!token || (interactiveIfNeeded && googleCalendarNeedsReconnect)) {
           if (!interactiveIfNeeded) {
             setCalendarConnectedInSession(false);
             return;
@@ -1197,18 +1443,174 @@ function FinanceAppContent() {
           }
           setInMemoryGoogleAccessToken(token);
           setCalendarConnectedInSession(true);
+          setGoogleCalendarNeedsReconnect(false);
         }
 
-        const { events, syncedAt } = await fetchGoogleCalendarUpcomingEvents(token);
-        setCalendarEvents(events);
-        setCalendarSyncedAt(syncedAt);
+        // 1) Push offline queued changes first so local edits win before pulling remote updates
+        await flushGoogleAgendaQueue(token);
+        const queuedItemIds = new Set(readGoogleSyncQueue(user.uid).map((q) => q.itemId));
+
+        // 2) Pull Calendar events and Google Tasks in parallel
+        const [calRes, tasksRes] = await Promise.all([
+          fetchGoogleCalendarUpcomingEvents(token),
+          fetchGoogleTasks(token),
+        ]);
+
+        setCalendarEvents(calRes.events);
+        setCalendarSyncedAt(calRes.syncedAt);
         setCalendarConnectedInSession(true);
-        writeCachedCalendarEvents(user.uid, events, syncedAt);
+        writeCachedCalendarEvents(user.uid, calRes.events, calRes.syncedAt);
+
+        const localSnapshot = agendaItemsRef.current;
+
+        // 3) Bidirectional Calendar → App sync for writable events (holidays/birthdays stay read-only)
+        const remoteEditableIds = new Set<string>();
+        const remoteAllIds = new Set<string>(calRes.events.map((ev) => ev.id));
+
+        for (const ev of calRes.events) {
+          if (!ev.isEditable) continue;
+          remoteEditableIds.add(ev.id);
+          const existing = localSnapshot.find(
+            (i) => (i.kind === 'event' || i.kind === 'reminder') && i.externalId === ev.id
+          );
+          const nextStartTime = ev.isAllDay ? '' : ev.startTimeLabel || '';
+          const nextEndTime = ev.isAllDay ? '' : ev.endTimeLabel || '';
+          const nextDescription = ev.description || '';
+          const nextLocation = ev.location || '';
+
+          if (!existing) {
+            await createAgendaItem(user.uid, {
+              kind: 'event',
+              title: ev.title,
+              description: nextDescription,
+              category: 'personal',
+              priority: 'media',
+              date: ev.startDate,
+              startTime: nextStartTime,
+              endTime: nextEndTime,
+              completed: false,
+              recurrence: 'none',
+              source: 'google_calendar',
+              externalId: ev.id,
+              externalCalendarId: ev.calendarId,
+              syncState: 'synced',
+              location: nextLocation,
+              parentTaskId: '',
+              completedAt: '',
+            }).catch(() => {});
+          } else if (existing.syncState === 'synced' && !queuedItemIds.has(existing.id)) {
+            const changed =
+              existing.title !== ev.title ||
+              existing.description !== nextDescription ||
+              existing.location !== nextLocation ||
+              existing.date !== ev.startDate ||
+              existing.startTime !== nextStartTime ||
+              existing.endTime !== nextEndTime;
+            if (changed) {
+              await updateAgendaItem(user.uid, existing.id, {
+                title: ev.title,
+                description: nextDescription,
+                location: nextLocation,
+                date: ev.startDate,
+                startTime: nextStartTime,
+                endTime: nextEndTime,
+                syncState: 'synced',
+              }).catch(() => {});
+            }
+          }
+        }
+
+        // Remove local synced Calendar events that were deleted on Google Calendar within the fetched window
+        for (const item of localSnapshot) {
+          if (
+            (item.kind === 'event' || item.kind === 'reminder') &&
+            item.source === 'google_calendar' &&
+            item.syncState === 'synced' &&
+            item.externalId &&
+            !queuedItemIds.has(item.id) &&
+            item.date &&
+            item.date >= calRes.windowStart &&
+            item.date <= calRes.windowEnd &&
+            !remoteEditableIds.has(item.externalId) &&
+            !remoteAllIds.has(item.externalId)
+          ) {
+            await removeAgendaItem(user.uid, item.id).catch(() => {});
+          }
+        }
+
+        // 4) Bidirectional Google Tasks → App sync (Google Tasks with a date also show inside Google Calendar)
+        if (tasksRes.needsReconnect) {
+          setGoogleCalendarNeedsReconnect(true);
+        } else if (tasksRes.ok) {
+          setGoogleCalendarNeedsReconnect(false);
+          const remoteTaskIds = new Set<string>(tasksRes.tasks.map((t) => t.id));
+          for (const remoteTask of tasksRes.tasks.slice(0, 100)) {
+            const existing = localSnapshot.find(
+              (i) => i.kind === 'task' && i.externalId === remoteTask.id
+            );
+            if (!existing) {
+              await createAgendaItem(user.uid, {
+                kind: 'task',
+                title: remoteTask.title,
+                description: remoteTask.notes,
+                category: 'personal',
+                priority: 'media',
+                date: remoteTask.dueDate,
+                startTime: '',
+                endTime: '',
+                completed: remoteTask.completed,
+                recurrence: 'none',
+                source: 'google_tasks',
+                externalId: remoteTask.id,
+                externalCalendarId: remoteTask.taskListId,
+                syncState: 'synced',
+                location: '',
+                parentTaskId: '',
+                completedAt: remoteTask.completed ? new Date().toISOString() : '',
+              }).catch(() => {});
+            } else if (existing.syncState === 'synced' && !queuedItemIds.has(existing.id)) {
+              const changed =
+                existing.title !== remoteTask.title ||
+                existing.description !== remoteTask.notes ||
+                existing.date !== remoteTask.dueDate ||
+                existing.completed !== remoteTask.completed;
+              if (changed) {
+                await updateAgendaItem(user.uid, existing.id, {
+                  title: remoteTask.title,
+                  description: remoteTask.notes,
+                  date: remoteTask.dueDate,
+                  completed: remoteTask.completed,
+                  completedAt: remoteTask.completed
+                    ? existing.completedAt || new Date().toISOString()
+                    : '',
+                  syncState: 'synced',
+                }).catch(() => {});
+              }
+            }
+          }
+
+          // Remove local synced Google Tasks that were deleted on Google Tasks (only when list wasn't truncated)
+          if (tasksRes.tasks.length < 100) {
+            for (const item of localSnapshot) {
+              if (
+                item.kind === 'task' &&
+                item.source === 'google_tasks' &&
+                item.syncState === 'synced' &&
+                item.externalId &&
+                !queuedItemIds.has(item.id) &&
+                !remoteTaskIds.has(item.externalId)
+              ) {
+                await removeAgendaItem(user.uid, item.id).catch(() => {});
+              }
+            }
+          }
+        }
       } catch (err) {
         if (err instanceof CalendarAuthExpiredError) {
           clearInMemoryGoogleAccessToken();
           setCalendarConnectedInSession(false);
-          setCalendarError('El permiso de Google Calendar expiró. Tocá Conectar para renovarlo.');
+          setGoogleCalendarNeedsReconnect(true);
+          setCalendarError('El permiso de Google Calendar expiró. Tocá Reconectar Google para renovarlo.');
         } else {
           setCalendarError(formatGoogleAuthError(err));
         }
@@ -1216,12 +1618,13 @@ function FinanceAppContent() {
         setCalendarLoading(false);
       }
     },
-    [user, isUnlocked]
+    [user, isUnlocked, googleCalendarNeedsReconnect, flushGoogleAgendaQueue]
   );
 
   const handleDisconnectGoogleCalendar = useCallback(() => {
     clearInMemoryGoogleAccessToken();
     setCalendarConnectedInSession(false);
+    setGoogleCalendarNeedsReconnect(false);
     setCalendarEvents([]);
     setCalendarSyncedAt(null);
     setCalendarError(null);
@@ -1358,7 +1761,11 @@ function FinanceAppContent() {
     const justReconnected = !wasOnlineForSyncRef.current && isOnline;
     wasOnlineForSyncRef.current = isOnline;
     if (!user || !isOnline) return;
-    if (justReconnected || hasPendingCloudWrites) {
+    if (
+      justReconnected ||
+      hasPendingCloudWrites ||
+      (googleSyncQueueCount > 0 && Boolean(getInMemoryGoogleAccessToken()))
+    ) {
       if (isUnlocked) {
         void syncAllDevicesNow(false);
       } else {
@@ -1375,7 +1782,15 @@ function FinanceAppContent() {
         })();
       }
     }
-  }, [user, isUnlocked, isOnline, hasPendingCloudWrites, syncAllDevicesNow, markPendingCloudWrites]);
+  }, [
+    user,
+    isUnlocked,
+    isOnline,
+    hasPendingCloudWrites,
+    googleSyncQueueCount,
+    syncAllDevicesNow,
+    markPendingCloudWrites,
+  ]);
 
   useEffect(() => {
     if (!isUnlocked || !isOnline || typeof document === 'undefined') return;
@@ -1383,7 +1798,11 @@ function FinanceAppContent() {
       if (document.visibilityState !== 'visible') return;
       setAlertClockMs(Date.now());
       setNotificationPermission(getNativeNotificationPermission());
-      if (hasPendingCloudWrites || Date.now() - lastCrossDeviceSyncRef.current > 45 * 1000) {
+      if (
+        hasPendingCloudWrites ||
+        (googleSyncQueueCount > 0 && Boolean(getInMemoryGoogleAccessToken())) ||
+        Date.now() - lastCrossDeviceSyncRef.current > 45 * 1000
+      ) {
         void syncAllDevicesNow(false);
       }
     };
@@ -1391,7 +1810,7 @@ function FinanceAppContent() {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isUnlocked, isOnline, hasPendingCloudWrites, syncAllDevicesNow]);
+  }, [isUnlocked, isOnline, hasPendingCloudWrites, googleSyncQueueCount, syncAllDevicesNow]);
 
   useEffect(() => {
     if (!isUnlocked || typeof window === 'undefined') return;
@@ -1517,6 +1936,98 @@ function FinanceAppContent() {
     }
   }, []);
 
+  const handleCreateAgendaItem = useCallback(
+    async (input: AgendaItemInput): Promise<AgendaItem | null> => {
+      if (!user) return null;
+      const created = await runMutation(() =>
+        createAgendaItem(user.uid, {
+          ...input,
+          syncState: input.kind === 'note' ? 'synced' : 'pending_push',
+        })
+      );
+      queueOrPushAgendaGoogleOp('upsert', created);
+      return created;
+    },
+    [user, runMutation, queueOrPushAgendaGoogleOp]
+  );
+
+  const handleUpdateAgendaItem = useCallback(
+    async (id: string, patch: Partial<AgendaItemInput>, existing?: AgendaItem) => {
+      if (!user) return;
+      const base = existing || agendaItemsRef.current.find((i) => i.id === id);
+      const nextSyncState = (patch.kind || base?.kind) === 'note' ? 'synced' : 'pending_push';
+      await runMutation(() =>
+        updateAgendaItem(user.uid, id, {
+          ...patch,
+          syncState: nextSyncState,
+        }, base)
+      );
+      if (base) {
+        queueOrPushAgendaGoogleOp('upsert', {
+          ...base,
+          ...patch,
+          syncState: nextSyncState,
+          updatedAtMs: Date.now(),
+        });
+      }
+    },
+    [user, runMutation, queueOrPushAgendaGoogleOp]
+  );
+
+  const handleToggleAgendaItem = useCallback(
+    async (item: AgendaItem) => {
+      if (!user) return;
+      const nextCompleted = !item.completed;
+      const nextSyncState = item.kind === 'note' ? 'synced' : 'pending_push';
+      await runMutation(() =>
+        toggleAgendaItemComplete(user.uid, item.id, nextCompleted, nextSyncState)
+      );
+      queueOrPushAgendaGoogleOp('upsert', {
+        ...item,
+        completed: nextCompleted,
+        completedAt: nextCompleted ? new Date().toISOString() : '',
+        syncState: nextSyncState,
+        updatedAtMs: Date.now(),
+      });
+    },
+    [user, runMutation, queueOrPushAgendaGoogleOp]
+  );
+
+  const handleDeleteAgendaItem = useCallback(
+    async (item: AgendaItem) => {
+      if (!user) return;
+      await runMutation(() => removeAgendaItem(user.uid, item.id));
+      if (item.externalId) {
+        setCalendarEvents((prev) => {
+          const next = prev.filter((ev) => ev.id !== item.externalId);
+          if (next.length !== prev.length && calendarSyncedAt) {
+            writeCachedCalendarEvents(user.uid, next, calendarSyncedAt);
+          }
+          return next;
+        });
+      }
+      queueOrPushAgendaGoogleOp('delete', item);
+    },
+    [user, calendarSyncedAt, runMutation, queueOrPushAgendaGoogleOp]
+  );
+
+  const handleUndoActionCard = useCallback(
+    async (card: ClaraActionCard) => {
+      if (!user) return;
+      await runMutation(() => undoClaraActionCard(user.uid, card, queueOrPushAgendaGoogleOp));
+    },
+    [user, runMutation, queueOrPushAgendaGoogleOp]
+  );
+
+  const handleOpenAgendaItemFromChat = useCallback(
+    (itemId: string) => {
+      setFloatingChatOpen(false);
+      setFocusAgendaItemId(itemId);
+      navigateToSection('agenda');
+    },
+    [navigateToSection]
+  );
+
   const executeAutomationRule = useCallback(
     async (rule: AutomationRule, overrideAmount?: number) => {
       if (!user) return;
@@ -1599,6 +2110,7 @@ function FinanceAppContent() {
       reply: string;
       sources?: AssistantGroundingSource[];
       appliedChanges?: string[];
+      appliedCards?: ClaraActionCard[];
     }> => {
       let currentRates = ratesData;
       let currentBenchmarks = benchmarksData;
@@ -1731,7 +2243,19 @@ function FinanceAppContent() {
         memories: claraMemories,
       });
 
+      const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      const offlineAgendaParse = parseOfflineAgendaDirectives({
+        question: trimmedQuestion,
+        todayYmd: getTodayDateStr(),
+        agendaItems,
+        calendarEvents,
+        reminders: paymentReminders,
+      });
+
       const offlineActions: ClaraDataAction[] = [...(result.actionsToExecute || [])];
+      if ((!isOnline || !browserOnline || !idToken) && offlineAgendaParse.actions.length > 0) {
+        offlineActions.push(...offlineAgendaParse.actions);
+      }
       if (result.transactionToCreate) {
         offlineActions.push({
           actionType: 'create_transaction',
@@ -1813,9 +2337,11 @@ function FinanceAppContent() {
               serviceRates,
               servicePlans,
               automationRules,
+              agendaItems,
               settings,
               runPendingAutomations,
               onCelebration: (goalName) => setCelebratingGoalName(goalName),
+              onSyncAgendaToGoogle: queueOrPushAgendaGoogleOp,
             },
             runMutation,
           });
@@ -1823,14 +2349,19 @@ function FinanceAppContent() {
             ...execRes.appliedChanges,
             ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
           ];
+          const baseReply =
+            (!isOnline || !browserOnline || !idToken) && offlineAgendaParse.handled
+              ? offlineAgendaParse.reply
+              : result.reply;
           const finalReply =
             execRes.failedChanges.length > 0
-              ? `${result.reply}\n\n(No pude completar: ${execRes.failedChanges.join(', ')}.)`
-              : result.reply;
+              ? `${baseReply}\n\n(No pude completar: ${execRes.failedChanges.join(', ')}.)`
+              : baseReply;
           persistAssistantTurn(finalReply, appliedChanges.join(' · '));
           return {
             reply: finalReply,
             appliedChanges: appliedChanges.length > 0 ? appliedChanges : undefined,
+            appliedCards: execRes.appliedCards.length > 0 ? execRes.appliedCards : undefined,
           };
         } catch (err) {
           const errReply = `Entendí el cambio, pero no lo pude guardar todavía: ${
@@ -1846,7 +2377,6 @@ function FinanceAppContent() {
           trimmedQuestion
         );
 
-      const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       if (isOnline && browserOnline && idToken && !isTinyGreeting) {
         try {
           const payload = buildAssistantSummaryPayload({
@@ -1862,6 +2392,7 @@ function FinanceAppContent() {
             benchmarks: currentBenchmarks,
             paymentReminders,
             automationRules,
+            agendaItems,
             calendarEvents,
             calendarSyncedAt,
             calendarConnectedInSession,
@@ -1888,6 +2419,7 @@ function FinanceAppContent() {
             if (aiData && typeof aiData.reply === 'string' && aiData.reply.trim()) {
               let finalReply = aiData.reply.trim();
               let appliedChanges: string[] = [];
+              let appliedCards: ClaraActionCard[] = [];
               const aiActions = Array.isArray(aiData.actions) ? aiData.actions : [];
               const aiMemories = Array.isArray(aiData.memoriesToUpsert)
                 ? aiData.memoriesToUpsert
@@ -1910,9 +2442,11 @@ function FinanceAppContent() {
                       serviceRates,
                       servicePlans,
                       automationRules,
+                      agendaItems,
                       settings,
                       runPendingAutomations,
                       onCelebration: (goalName) => setCelebratingGoalName(goalName),
+                      onSyncAgendaToGoogle: queueOrPushAgendaGoogleOp,
                     },
                     runMutation,
                   });
@@ -1920,6 +2454,7 @@ function FinanceAppContent() {
                     ...execRes.appliedChanges,
                     ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
                   ];
+                  appliedCards = execRes.appliedCards;
                   if (execRes.failedChanges.length > 0) {
                     finalReply = `${finalReply}\n\n(No pude actualizar: ${execRes.failedChanges.join(
                       ', '
@@ -1938,12 +2473,54 @@ function FinanceAppContent() {
                     ? aiData.sources
                     : undefined,
                 appliedChanges: appliedChanges.length > 0 ? appliedChanges : undefined,
+                appliedCards: appliedCards.length > 0 ? appliedCards : undefined,
               };
             }
           }
         } catch {
           // Seamless offline / fallback to deterministic Clara advisor
         }
+      }
+
+      if (offlineAgendaParse.handled) {
+        if (user && offlineAgendaParse.actions.length > 0) {
+          try {
+            const execRes = await executeClaraDataActionsAndMemories({
+              uid: user.uid,
+              actions: offlineAgendaParse.actions,
+              memoriesToUpsert: [],
+              context: {
+                selectedPeriod,
+                defaultCurrency: settings.defaultCurrency,
+                transactions,
+                budgets,
+                goals,
+                invoices,
+                paymentReminders,
+                serviceRates,
+                servicePlans,
+                automationRules,
+                agendaItems,
+                settings,
+                runPendingAutomations,
+                onCelebration: (goalName) => setCelebratingGoalName(goalName),
+                onSyncAgendaToGoogle: queueOrPushAgendaGoogleOp,
+              },
+              runMutation,
+            });
+            persistAssistantTurn(offlineAgendaParse.reply, execRes.appliedChanges.join(' · '));
+            return {
+              reply: offlineAgendaParse.reply,
+              appliedChanges:
+                execRes.appliedChanges.length > 0 ? execRes.appliedChanges : undefined,
+              appliedCards: execRes.appliedCards.length > 0 ? execRes.appliedCards : undefined,
+            };
+          } catch {
+            // Fall through to plain reply
+          }
+        }
+        persistAssistantTurn(offlineAgendaParse.reply);
+        return { reply: offlineAgendaParse.reply };
       }
 
       persistAssistantTurn(result.reply);
@@ -1955,6 +2532,7 @@ function FinanceAppContent() {
       isOnline,
       runMutation,
       runPendingAutomations,
+      queueOrPushAgendaGoogleOp,
       selectedPeriod,
       transactions,
       budgets,
@@ -1963,6 +2541,7 @@ function FinanceAppContent() {
       invoices,
       paymentReminders,
       automationRules,
+      agendaItems,
       calendarEvents,
       calendarSyncedAt,
       calendarConnectedInSession,
@@ -2240,11 +2819,15 @@ function FinanceAppContent() {
       await signOut(auth);
       if (prevUid) {
         clearCachedCalendarEvents(prevUid);
+        clearGoogleSyncQueue(prevUid);
       }
       clearAllPrivateClientStorage(prevUid);
       markPendingCloudWrites(false);
       void clearWorkerAlertsSnapshot();
       setCalendarConnectedInSession(false);
+      setGoogleCalendarNeedsReconnect(false);
+      setGoogleSyncQueueCount(0);
+      setAgendaItems([]);
       setCalendarEvents([]);
       setCalendarSyncedAt(null);
       calendarFetchedThisSessionRef.current = false;
@@ -2731,6 +3314,7 @@ function FinanceAppContent() {
                 remindersOverview={remindersOverview}
                 automationOverview={automationOverview}
                 calendarOverview={calendarOverview}
+                agendaItems={agendaItems}
                 settings={settings}
                 ratesData={ratesData}
                 onNavigate={(s) => navigateToSection(s)}
@@ -2739,6 +3323,32 @@ function FinanceAppContent() {
                   setTxModalDraft(draft || null);
                   setTxModalType(type);
                   setTxModalOpen(true);
+                }}
+              />
+            )}
+
+            {activeSection === 'agenda' && (
+              <AgendaSection
+                items={agendaItems}
+                calendarEvents={calendarEvents}
+                paymentReminders={paymentReminders}
+                isOnline={isOnline}
+                googleConnected={calendarConnectedInSession}
+                googleSyncing={calendarLoading}
+                googleSyncQueueCount={googleSyncQueueCount}
+                googleCalendarNeedsReconnect={googleCalendarNeedsReconnect}
+                googleSyncError={calendarError}
+                googleLastSyncedAt={calendarSyncedAt}
+                focusItemId={focusAgendaItemId}
+                onClearFocusItem={() => setFocusAgendaItemId(null)}
+                onSyncGoogle={() => syncGoogleCalendar(true)}
+                onCreateItem={handleCreateAgendaItem}
+                onUpdateItem={handleUpdateAgendaItem}
+                onToggleComplete={handleToggleAgendaItem}
+                onDeleteItem={handleDeleteAgendaItem}
+                onAskClaraDay={(prompt) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: prompt });
                 }}
               />
             )}
@@ -2807,6 +3417,8 @@ function FinanceAppContent() {
                     Boolean(meta?.viaVoice)
                   );
                 }}
+                onEditAgendaItem={handleOpenAgendaItemFromChat}
+                onUndoActionCard={handleUndoActionCard}
                 isOnline={isOnline}
                 getAuthToken={getAuthToken}
                 onNavigate={(s) => navigateToSection(s)}
@@ -3252,6 +3864,8 @@ function FinanceAppContent() {
           onConsumePresetPrompt={() => setFloatingChatPrompt(null)}
           isOnline={isOnline}
           getAuthToken={getAuthToken}
+          onEditAgendaItem={handleOpenAgendaItemFromChat}
+          onUndoActionCard={handleUndoActionCard}
           onSendMessage={handleFloatingChatSend}
         />
       )}

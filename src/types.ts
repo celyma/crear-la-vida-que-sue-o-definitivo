@@ -2,6 +2,7 @@ export type CurrencyCode = 'ARS' | 'USD' | 'EUR';
 
 export type SectionId =
   | 'inicio'
+  | 'agenda'
   | 'avisos'
   | 'asistente'
   | 'movimientos'
@@ -19,6 +20,7 @@ export type GoalIllustrationKey =
   | 'mudarme_sola'
   | 'jubilacion'
   | 'gym'
+  | 'feriados'
   | 'autoregalo'
   | 'cumpleanos'
   | 'crear_meta'
@@ -463,6 +465,16 @@ export const ILLUSTRATIONS = {
   contadoraAvatar: '/assets/aistudio/image_731ad1e9_0f5f3455.jpg',
   avisos: '/assets/aistudio/avisos_campanita.jpg',
   gym: '/assets/aistudio/gym_70b672b2.jpg',
+  feriados: '/assets/aistudio/image_23a6b9f5_bc38d889.jpg',
+  descanso: '/assets/aistudio/image_3384e1b3_f308bef9.jpg',
+  agenda: '/assets/aistudio/agenda_icono.jpg',
+  agendaEvento: '/assets/aistudio/agenda_evento.jpg',
+  agendaTarea: '/assets/aistudio/agenda_tarea.jpg',
+  agendaReunion: '/assets/aistudio/agenda_reunion.jpg',
+  agendaCompras: '/assets/aistudio/agenda_compras.jpg',
+  agendaSalud: '/assets/aistudio/agenda_salud.jpg',
+  agendaCasa: '/assets/aistudio/agenda_casa.jpg',
+  agendaProyecto: '/assets/aistudio/agenda_proyecto.jpg',
 } as const;
 
 export const INVOICE_ACTIVITIES = [
@@ -510,6 +522,7 @@ export const GOAL_ILLUSTRATION_OPTIONS: {
   { key: 'mudarme_sola', label: 'Mudarme sola', src: ILLUSTRATIONS.mudarmeSola },
   { key: 'jubilacion', label: 'Jubilación', src: ILLUSTRATIONS.jubilacion },
   { key: 'gym', label: 'Gym', src: ILLUSTRATIONS.gym },
+  { key: 'feriados', label: 'Feriados', src: ILLUSTRATIONS.feriados },
   { key: 'autoregalo', label: 'Autoregalo', src: ILLUSTRATIONS.autoregalo },
   { key: 'cumpleanos', label: 'Cumpleaños', src: ILLUSTRATIONS.cumpleanos },
   { key: 'crear_meta', label: 'Proyecto / Meta', src: ILLUSTRATIONS.crearMeta },
@@ -520,7 +533,16 @@ export function resolveGoalIllustrationKey(
   goal: Pick<Goal, 'name' | 'description' | 'illustration'>
 ): GoalIllustrationKey {
   if (goal.illustration === 'gym') return 'gym';
+  if (goal.illustration === 'feriados') return 'feriados';
   const text = `${goal.name || ''} ${goal.description || ''}`;
+  if (
+    /\bferiad\w*\b/i.test(text) &&
+    (goal.illustration === 'autoregalo' ||
+      goal.illustration === 'metas' ||
+      goal.illustration === 'crear_meta')
+  ) {
+    return 'feriados';
+  }
   if (
     /\b(gym|gimnasio)\b/i.test(text) &&
     (goal.illustration === 'autoregalo' ||
@@ -661,7 +683,74 @@ export type ClaraDataActionType =
   | 'update_automation_rule'
   | 'delete_automation_rule'
   | 'execute_pending_automations'
-  | 'update_settings';
+  | 'update_settings'
+  | 'create_agenda_item'
+  | 'update_agenda_item'
+  | 'toggle_agenda_item'
+  | 'delete_agenda_item';
+
+export type AgendaItemKind = 'event' | 'task' | 'reminder' | 'note';
+export type AgendaCategory = 'trabajo' | 'personal' | 'bienestar' | 'proyectos';
+export type AgendaPriority = 'alta' | 'media' | 'baja';
+export type AgendaRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+export type AgendaSource = 'local' | 'google_calendar' | 'google_tasks' | 'clara';
+export type AgendaSyncState = 'synced' | 'pending_push' | 'pending_delete';
+
+export interface AgendaItem {
+  id: string;
+  ownerId: string;
+  kind: AgendaItemKind;
+  title: string;
+  description: string;
+  category: AgendaCategory;
+  priority: AgendaPriority;
+  date: string; // '' or YYYY-MM-DD
+  startTime: string; // '' or HH:mm
+  endTime: string; // '' or HH:mm
+  completed: boolean;
+  recurrence: AgendaRecurrence;
+  source: AgendaSource;
+  externalId: string;
+  externalCalendarId: string;
+  syncState: AgendaSyncState;
+  location: string;
+  parentTaskId: string;
+  completedAt: string;
+  updatedAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const AGENDA_CATEGORIES: { id: AgendaCategory; label: string; bg: string; text: string }[] = [
+  { id: 'trabajo', label: 'Trabajo', bg: 'bg-[#FCE79C]', text: 'text-[#4A2E1B]' },
+  { id: 'personal', label: 'Personal', bg: 'bg-[#FAD3CB]', text: 'text-[#7A2F22]' },
+  { id: 'bienestar', label: 'Bienestar', bg: 'bg-[#E8F2DF]', text: 'text-[#3C6E29]' },
+  { id: 'proyectos', label: 'Proyectos', bg: 'bg-[#E3EEF7]', text: 'text-[#285075]' },
+];
+
+export const AGENDA_PRIORITIES: { id: AgendaPriority; label: string; badge: string }[] = [
+  { id: 'alta', label: 'Alta', badge: 'bg-[#FAD3CB] text-[#A23220] border-[#C5422D]/40' },
+  { id: 'media', label: 'Media', badge: 'bg-[#FCE79C] text-[#7B4D00] border-[#B8860B]/35' },
+  { id: 'baja', label: 'Baja', badge: 'bg-[#E8F2DF] text-[#3C6E29] border-[#3C6E29]/30' },
+];
+
+export interface ClaraActionCard {
+  id: string;
+  operation: 'created' | 'updated' | 'toggled' | 'deleted';
+  entityType: 'agenda_item';
+  itemId: string;
+  kind: AgendaItemKind;
+  title: string;
+  subtitle: string;
+  category: AgendaCategory;
+  priority: AgendaPriority;
+  date: string;
+  startTime: string;
+  endTime: string;
+  completed: boolean;
+  previousSnapshot?: Omit<AgendaItem, 'createdAt' | 'updatedAt'>;
+  undone?: boolean;
+}
 
 export interface ClaraDataAction {
   actionType: ClaraDataActionType;
@@ -713,5 +802,18 @@ export interface ClaraDataAction {
   displayName?: string;
   defaultCurrency?: CurrencyCode;
   monthlyBudgetAlertPct?: number;
+  // Agenda / Task / Reminder / Note fields
+  agendaKind?: AgendaItemKind;
+  agendaTitle?: string;
+  agendaDescription?: string;
+  agendaCategory?: AgendaCategory;
+  agendaPriority?: AgendaPriority;
+  startTime?: string;
+  endTime?: string;
+  completed?: boolean;
+  recurrence?: AgendaRecurrence;
+  location?: string;
+  parentTaskId?: string;
 }
+
 

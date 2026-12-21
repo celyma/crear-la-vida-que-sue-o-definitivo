@@ -1490,6 +1490,25 @@ export interface AssistantSummaryPayload {
     monotributoProjectionWarning: boolean;
     briefingText: string;
   } | null;
+  agendaSummary?: {
+    todayDate: string;
+    dailyBriefing: string;
+    conflictsCount: number;
+    freeBlocks: { start: string; end: string; minutes: number }[];
+    items: {
+      id: string;
+      kind: string;
+      title: string;
+      category: string;
+      priority: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      completed: boolean;
+      recurrence: string;
+      location: string;
+    }[];
+  } | null;
 }
 
 export interface AssistantGroundingSource {
@@ -1556,6 +1575,10 @@ const VALID_ACTION_TYPES = new Set([
   'delete_automation_rule',
   'execute_pending_automations',
   'update_settings',
+  'create_agenda_item',
+  'update_agenda_item',
+  'toggle_agenda_item',
+  'delete_agenda_item',
 ]);
 
 async function extractClaraMemoriesAndActions(
@@ -1575,6 +1598,7 @@ async function extractClaraMemoriesAndActions(
     recentInvoices: AssistantSummaryPayload['recentInvoices'];
     reminders: NonNullable<AssistantSummaryPayload['paymentRemindersSummary']>['items'];
     rulesList: NonNullable<AssistantSummaryPayload['automationSummary']>['rulesList'];
+    agendaItems: NonNullable<AssistantSummaryPayload['agendaSummary']>['items'];
   }
 ): Promise<{ memoriesToUpsert: ClaraMemoryDraft[]; actions: ClaraDataAction[] }> {
   const q = input.question.trim();
@@ -1602,6 +1626,15 @@ async function extractClaraMemoriesAndActions(
     '- SOLO emití acciones cuando la usuaria pida explícitamente o informe un cambio/alta/edición/corrección/baja REAL en sus datos de la app (ej: "actualizá/editá/poné/dejá mi tarifa en...", "cambiá el presupuesto de super a...", "el frasco de Mercado Pago ahora tiene...", "registrame / anotame / guardame / borrá / eliminá / sacá / quitá / corregí / renombrá / marcá...", "modificá o borrá el recordatorio/meta/plan/factura...", "subí/bajá el plan de...", "ejecutá las automatizaciones").',
     '- NUNCA emitás acciones si solo está haciendo una pregunta hipotética o pidiendo consejo ("¿me conviene subir a 20 mil?", "¿qué pasa si cobro...?").',
     '- Si la usuaria dice que una o varias facturas (o "lo que facturé", "ninguna de las dos") TODAVÍA NO las cobró o están pendientes de cobro, NUNCA emitás `delete_invoice`: emití `set_invoice_collection_status` con `collected: false` (omití `targetId` si aplica a todas las facturas cobradas, o indicá `targetId` exacto de `facturasRecientes` si se refiere a una en particular) para quitar solo el ingreso del disponible y dejar intactas las facturas. Si dice que ya la cobró, emití `set_invoice_collection_status` con `collected: true`.',
+    '- AGENDA, TAREAS, RECORDATORIOS Y VACIADO MENTAL (múltiples directivas en un mismo audio o texto):',
+    '  * Usá `create_agenda_item` para cada evento (`agendaKind: "event"`), tarea (`"task"`), recordatorio (`"reminder"`) o nota (`"note"`). Podés emitir VARIAS acciones juntas si en un solo mensaje pide varias cosas (ej: "anotame mañana a las 10 reunión con cliente, agregá a mi lista comprar insumos y recordame el viernes pagar el alquiler").',
+    '  * Categorías válidas de agenda (`agendaCategory`): `trabajo`, `personal`, `bienestar`, `proyectos`. Prioridades (`agendaPriority`): `alta`, `media`, `baja`. Recurrencia (`recurrence`): `none`, `daily`, `weekly`, `monthly`.',
+    '  * Horarios `startTime` y `endTime` siempre en formato `HH:mm` de 24 horas (ej: `10:00`, `14:30`).',
+    '  * Para reprogramar/mover/editar un elemento existente usá `update_agenda_item` con su `targetId` exacto de `agendaYListaDeTareas`.',
+    '  * Para tildar/marcar como hecha o reabrir una tarea o evento usá `toggle_agenda_item` con `targetId` y `completed: true/false`.',
+    '  * Para cancelar/borrar un evento o tarea usá `delete_agenda_item` con `targetId`.',
+    '  * Si la usuaria hace un "vaciado mental" (ideas sueltas o pendientes desordenados), clasificá automáticamente cada ítem como `event`, `task`, `reminder` o `note` y crealos.',
+    '  * Si pide dividir o desglosar una meta grande en pasos simples, creá las tareas concretas con `create_agenda_item` (`agendaKind: "task"`).',
     '- Para modificar o borrar un registro existente, usá su `targetId` exacto de las listas provistas (o `targetName` si no hay ID).',
     '- Para `update_service_rates`, completá solo los campos de tarifa mencionados (`pilatesPresencialAmount/Currency`, `pilatesOnlineAmount/Currency`, `coachingOnlineAmount/Currency`).',
     '- Fechas en `YYYY-MM-DD` (hoy es `fechaActual`) y períodos en `YYYY-MM` (activo es `periodoActivo`). Monedas válidas: `ARS`, `USD`, `EUR`.',
@@ -1621,6 +1654,7 @@ async function extractClaraMemoriesAndActions(
     presupuestos: (input.budgets || []).slice(0, 12),
     recordatoriosPago: input.reminders.slice(0, 14),
     reglasAutomatizacion: (input.rulesList || []).slice(0, 16),
+    agendaYListaDeTareas: (input.agendaItems || []).slice(0, 35),
     movimientosRecientes: (input.recentTransactions || []).slice(0, 25),
     facturasRecientes: (input.recentInvoices || []).slice(0, 12),
     mensajeActual: q,
@@ -1719,6 +1753,20 @@ async function extractClaraMemoriesAndActions(
             displayName: { type: Type.STRING },
             defaultCurrency: { type: Type.STRING, enum: ['ARS', 'USD', 'EUR'] },
             monthlyBudgetAlertPct: { type: Type.NUMBER },
+            agendaKind: { type: Type.STRING, enum: ['event', 'task', 'reminder', 'note'] },
+            agendaTitle: { type: Type.STRING },
+            agendaDescription: { type: Type.STRING },
+            agendaCategory: {
+              type: Type.STRING,
+              enum: ['trabajo', 'personal', 'bienestar', 'proyectos'],
+            },
+            agendaPriority: { type: Type.STRING, enum: ['alta', 'media', 'baja'] },
+            startTime: { type: Type.STRING },
+            endTime: { type: Type.STRING },
+            completed: { type: Type.BOOLEAN },
+            recurrence: { type: Type.STRING, enum: ['none', 'daily', 'weekly', 'monthly'] },
+            location: { type: Type.STRING },
+            parentTaskId: { type: Type.STRING },
           },
           required: ['actionType'],
         },
@@ -1956,7 +2004,7 @@ export async function generateMonthlyAssistantAdvice(
     : [];
 
   const likelyNeedsPreExtraction =
-    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|edit|correg|borr|elimin|quit|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|baj[aá]|pon[eé]|dej[aá]|arm[aá]|cre[aá]|renombr|complet|marc[aá]|factur|ejecut|pas[aá]|record[aá]|olvid[aá]|tengo\s+\d+\s+a[ñn]os|cumpl|naci|me\s+llam|trabajo\s+en|estudio\s+|mi\s+web|mi\s+sitio|cliente\s+fijo|aportes?\s+en\s+mi\s+anses|frasc|ahora\s+(?:es|vale|sale|cuesta|tiene|son|cobra|sale)|vale\s+\$?\d|sale\s+\$?\d|cuesta\s+\$?\d|esta\s+en\s+\$?\d|en\s+\$?\d)/i.test(
+    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|edit|correg|borr|elimin|quit|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|baj[aá]|pon[eé]|dej[aá]|arm[aá]|cre[aá]|renombr|complet|marc[aá]|factur|ejecut|pas[aá]|record[aá]|olvid[aá]|agend|tarea|lista|reuni|reprogram|tild|cancel|vaciado\s+mental|mi\s+d[ií]a\s+de\s+hoy|bloques?\s+libres?|divid[ií]|desglos|ma[ñn]ana\s+a\s+las|tengo\s+\d+\s+a[ñn]os|cumpl|naci|me\s+llam|trabajo\s+en|estudio\s+|mi\s+web|mi\s+sitio|cliente\s+fijo|aportes?\s+en\s+mi\s+anses|frasc|ahora\s+(?:es|vale|sale|cuesta|tiene|son|cobra|sale)|vale\s+\$?\d|sale\s+\$?\d|cuesta\s+\$?\d|esta\s+en\s+\$?\d|en\s+\$?\d)/i.test(
       cleanQuestion
     );
 
@@ -1975,6 +2023,7 @@ export async function generateMonthlyAssistantAdvice(
     recentInvoices: payload.recentInvoices,
     reminders: payload.paymentRemindersSummary?.items || [],
     rulesList: payload.automationSummary?.rulesList || [],
+    agendaItems: payload.agendaSummary?.items || [],
   });
 
   const extracted = likelyNeedsPreExtraction
@@ -1995,11 +2044,11 @@ export async function generateMonthlyAssistantAdvice(
     '10) Diseño y desarrollo de negocios digitales (investigación y validación de problema/ICP, producto mínimo viable / MVP y preventa o beta antes de producir de más, arquitectura de oferta y escalera de valor, experiencia de compra y onboarding simple, UX clara, automatización de ventas/entrega/cobros, stack tecnológico liviano y sin sobreingeniería, y escalabilidad cuidando la energía).',
     '11) Community manager (pilares de contenido: educar, conectar, inspirar y vender; calendario editorial semanal/mensual realista; guiones cortos de Reels, TikToks, carruseles e historias con gancho-valor-llamado a la acción; gestión de DMs, comentarios y construcción de comunidad fiel; voz de marca coherente; métricas orgánicas clave como alcance, retención, guardados, compartidos y tasa de engagement).',
     '12) Publicidad digital (campañas en Meta Ads —Instagram/Facebook—, Google Ads y TikTok Ads; estructura de embudo frío/tibio/caliente y retargeting; ángulos creativos y copy de anuncios; presupuestos chicos de prueba sin poner en riesgo la caja ni el Monotributo; métricas CTR, CPC, CPL, CPA, frecuencia, ROAS y MER; criterios claros para pausar, iterar o escalar anuncios).',
-    'COMPLEMENTO DE ORGANIZACIÓN: también ayudás a ordenar la semana combinando múltiples actividades con time-blocking, batching, regla 80/20, Google Calendar y foco sostenible.',
+    'COMPLEMENTO DE SECRETARIA PERSONAL Y ORGANIZADORA EJECUTIVA: además de tus doce especialidades, actuás como secretaria personal ejecutiva por texto y por audio. Gestionás directamente su Agenda y Lista de Tareas (`agendaYListaDeTareas`, sincronizadas con Google Calendar y Google Tasks): podés agendar, reprogramar, consultar, tildar o cancelar eventos, tareas, recordatorios y notas (incluso varias directivas juntas en un solo audio), detectar superposiciones de horarios, sugerir bloques libres reales según `agendaYListaDeTareas.freeBlocks`, dar su resumen matutino "Mi día de hoy", clasificar un vaciado mental en Evento/Tarea/Recordatorio/Nota y dividir metas grandes en pasos simples.',
     'USO DE MEMORIA Y ACCIONES EN LA APP:',
     '- Revisá siempre `memoriasDeConversacionesPrevias` y `historialReciente` para recordar sus datos, estudios, webs, preferencias, años de aportes y acuerdos sin volver a preguntárselos.',
-    '- Si `actualizacionesEnCurso` tiene acciones ejecutadas (editar, borrar, actualizar, guardar, crear o registrar cualquier dato), confirmá en una línea exacta qué quedó hecho en la app.',
-    '- Consultá `recordatoriosDePagosYFacturas`, `facturacionYMonotributo`, `agendaGoogleCalendar`, `automatizacionesFinanzasYNegocios` y `perfilPrevisional` SOLO cuando la usuaria pregunte por esos temas. Si NO preguntó por esos temas, NO los menciones por tu cuenta.',
+    '- Si `actualizacionesEnCurso` tiene acciones ejecutadas (editar, borrar, actualizar, guardar, crear o registrar cualquier dato, evento o tarea), confirmá en una línea exacta qué quedó hecho en la app.',
+    '- Consultá `recordatoriosDePagosYFacturas`, `facturacionYMonotributo`, `agendaGoogleCalendar`, `agendaYListaDeTareas`, `automatizacionesFinanzasYNegocios` y `perfilPrevisional` SOLO cuando la usuaria pregunte por esos temas. Si NO preguntó por esos temas, NO los menciones por tu cuenta.',
     'DATOS EN TIEMPO REAL Y PRECISIÓN:',
     '- Con Wi-Fi, usá `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` y búsqueda web cuando pregunte por cotizaciones, inflación INDEC, Monotributo, jubilación ANSES/PUAM/moratoria, leyes laborales, tasas o herramientas/comisiones digitales.',
     '- Si habla de sus números o su frasquito de jubilación, usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos.',
@@ -2049,6 +2098,7 @@ export async function generateMonthlyAssistantAdvice(
     facturacionYMonotributo: payload.invoicing || null,
     recordatoriosDePagosYFacturas: payload.paymentRemindersSummary || null,
     agendaGoogleCalendar: payload.calendarSummary || null,
+    agendaYListaDeTareas: payload.agendaSummary || null,
     automatizacionesFinanzasYNegocios: payload.automationSummary || null,
     tarifasActuales: payload.serviceRates || null,
     planesSecretaria: Array.isArray(payload.servicePlans)

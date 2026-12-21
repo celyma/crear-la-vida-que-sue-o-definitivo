@@ -58,7 +58,7 @@ import {
   type UserSettings,
 } from '../../types.ts';
 import { AutomationCenter } from '../AutomationCenter.tsx';
-import { IllustrationImg } from '../DoodleChrome.tsx';
+import { IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 import { GoogleCalendarConnectButton } from '../GoogleCalendarConnectButton.tsx';
 import { PWAInstallButton } from '../PWAInstallButton.tsx';
 
@@ -1387,11 +1387,17 @@ export function ConfiguracionSection({
                         : 'border-[#4A2E1B]/15 bg-[#FBF5E6]'
                     }`}
                   >
-                    <div className="min-w-0 flex items-start gap-2">
-                      {ev.kind === 'birthday' ? (
-                        <Cake className="w-4 h-4 text-[#B85B14] mt-0.5 shrink-0" />
+                    <div className="min-w-0 flex items-center gap-2">
+                      {ev.kind === 'holiday' ? (
+                        <PhotoIllustrationImg
+                          src={ILLUSTRATIONS.feriados}
+                          alt="Feriado"
+                          className="w-8 h-8 rounded-xl shrink-0"
+                        />
+                      ) : ev.kind === 'birthday' ? (
+                        <Cake className="w-4 h-4 text-[#B85B14] shrink-0" />
                       ) : (
-                        <CalendarDays className="w-4 h-4 text-[#3C6E29] mt-0.5 shrink-0" />
+                        <CalendarDays className="w-4 h-4 text-[#3C6E29] shrink-0" />
                       )}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">

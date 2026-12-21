@@ -1,0 +1,768 @@
+import { getTodayDateStr } from './currency.ts';
+import type { CalendarEventItem } from './googleCalendar.ts';
+import type { PaymentReminder } from '../types.ts';
+import {
+  ILLUSTRATIONS,
+  type AgendaCategory,
+  type AgendaItem,
+  type AgendaItemKind,
+  type AgendaPriority,
+  type AgendaRecurrence,
+  type ClaraDataAction,
+} from '../types.ts';
+
+export function getAgendaKindIcon(kind: AgendaItemKind): string {
+  switch (kind) {
+    case 'event':
+      return ILLUSTRATIONS.agendaEvento;
+    case 'task':
+      return ILLUSTRATIONS.agendaTarea;
+    case 'reminder':
+      return ILLUSTRATIONS.avisos;
+    case 'note':
+    default:
+      return ILLUSTRATIONS.agenda;
+  }
+}
+
+export function getAgendaItemIcon(item: {
+  kind: AgendaItemKind;
+  title?: string;
+  description?: string;
+  category?: AgendaCategory;
+}): string {
+  const norm = normalizeAgendaText(`${item.title || ''} ${item.description || ''}`);
+
+  if (norm) {
+    if (/(feriado|vacacion|playa|viaje|escapada|descanso largo|vuelo|hotel|turismo)/.test(norm)) {
+      return ILLUSTRATIONS.feriados;
+    }
+    if (/(cumple|aniversario|festejo|fiesta|torta|regalo|celebracion)/.test(norm)) {
+      return ILLUSTRATIONS.cumpleanos;
+    }
+    if (/(gym|gimnasio|entrenar|entrenamiento|pesas|musculacion|cardio|correr|running|fitness|funcional)/.test(norm)) {
+      return ILLUSTRATIONS.gym;
+    }
+    if (/(pilates|reformer|colchoneta|cadillac|elongacion|stretching)/.test(norm)) {
+      return ILLUSTRATIONS.profePilates;
+    }
+    if (/(medico|medica|doctor|doctora|turno|dentista|odontolog|clinica|hospital|analisis|laboratorio|terapia|psicolog|kinesiolog|nutricion|salud|chequeo|oculista|ginecolog|dermatolog|vacuna|estudio medico|farmacia|remedio|pastilla)/.test(norm)) {
+      return ILLUSTRATIONS.agendaSalud;
+    }
+    if (/(super|supermercado|compra|comprar|insumo|mercado|verduleria|almacen|carniceria|panaderia|dietetica|pedido|envio|retirar|paquete|shopping|ropa)/.test(norm)) {
+      return ILLUSTRATIONS.agendaCompras;
+    }
+    if (/(casa|hogar|limpi|orden|lavar|planchar|cocin|planta|regar|arreglo|plomero|electricista|mudanza|depto|departamento|habitacion|placard)/.test(norm)) {
+      return ILLUSTRATIONS.agendaCasa;
+    }
+    if (/(factura|monotributo|arca|afip|impuesto|pagar|pago|alquiler|expensa|luz|gas|agua|internet|wifi|telefono|celular|vence|vencimiento|banco|transfer|cobro|cobrar|sueldo|honorario|tarjeta|resumen)/.test(norm)) {
+      return ILLUSTRATIONS.facturacion;
+    }
+    if (/(secretaria|correo|email|mail|responder mensaje|bandeja|administracion|planilla)/.test(norm)) {
+      return ILLUSTRATIONS.secretariaVirtual;
+    }
+    if (/(descanso|siesta|dormir|cafe|desayuno|merienda|te |mate|leer|libro|lectura|autocuidado|spa|relax|medit|yoga|pausa|libre|respiro|caminar|caminata)/.test(norm)) {
+      return ILLUSTRATIONS.descanso;
+    }
+    if (/(proyecto|idea|curso|ebook|web|pagina|membresia|instagram|reel|tiktok|contenido|marketing|diseno|disenar|estudiar|estudio|taller|seminario|publicar|anuncio|campana|lanzar|lanzamiento|newsletter|grabar|video|canva|guion)/.test(norm)) {
+      return ILLUSTRATIONS.agendaProyecto;
+    }
+    if (/(reunion|call|zoom|meet|cliente|entrevista|charla|oficina|trabajo|compu|laptop|notebook|presentacion|llamada|junta|equipo|consulta)/.test(norm)) {
+      return ILLUSTRATIONS.agendaReunion;
+    }
+  }
+
+  if (item.kind === 'reminder') {
+    return ILLUSTRATIONS.avisos;
+  }
+
+  if (item.category === 'bienestar') return ILLUSTRATIONS.descanso;
+  if (item.category === 'proyectos') return ILLUSTRATIONS.agendaProyecto;
+  if (item.category === 'trabajo') return ILLUSTRATIONS.agendaReunion;
+
+  return getAgendaKindIcon(item.kind);
+}
+
+export function getAgendaKindLabel(kind: AgendaItemKind): string {
+  switch (kind) {
+    case 'event':
+      return 'Evento';
+    case 'task':
+      return 'Tarea';
+    case 'reminder':
+      return 'Recordatorio';
+    case 'note':
+    default:
+      return 'Nota';
+  }
+}
+
+export function normalizeAgendaText(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export function parseYmdLocal(ymd: string): Date {
+  const [y, m, d] = (ymd || getTodayDateStr()).split('-').map(Number);
+  return new Date(y || new Date().getFullYear(), (m || 1) - 1, d || 1, 0, 0, 0, 0);
+}
+
+export function formatYmdLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysYmd(ymd: string, delta: number): string {
+  const d = parseYmdLocal(ymd);
+  d.setDate(d.getDate() + delta);
+  return formatYmdLocal(d);
+}
+
+export function addMonthsYmd(ymd: string, delta: number): string {
+  const d = parseYmdLocal(ymd);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + delta);
+  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, maxDay));
+  return formatYmdLocal(d);
+}
+
+export function getStartOfWeekYmd(ymd: string): string {
+  const d = parseYmdLocal(ymd);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon
+  const offset = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + offset);
+  return formatYmdLocal(d);
+}
+
+export function getWeekDates(ymd: string): string[] {
+  const start = getStartOfWeekYmd(ymd);
+  return Array.from({ length: 7 }, (_, i) => addDaysYmd(start, i));
+}
+
+export function getMonthGridDates(ymd: string): { date: string; inCurrentMonth: boolean }[] {
+  const d = parseYmdLocal(ymd);
+  const firstOfMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+  const startOffset = firstOfMonth.getDay() === 0 ? 6 : firstOfMonth.getDay() - 1;
+  const gridStart = new Date(firstOfMonth);
+  gridStart.setDate(firstOfMonth.getDate() - startOffset);
+
+  const cells: { date: string; inCurrentMonth: boolean }[] = [];
+  for (let i = 0; i < 42; i++) {
+    const cur = new Date(gridStart);
+    cur.setDate(gridStart.getDate() + i);
+    cells.push({
+      date: formatYmdLocal(cur),
+      inCurrentMonth: cur.getMonth() === d.getMonth(),
+    });
+  }
+  return cells;
+}
+
+export function formatAgendaDateEs(ymd: string, opts?: { long?: boolean }): string {
+  if (!ymd) return 'Sin fecha';
+  const d = parseYmdLocal(ymd);
+  if (opts?.long) {
+    return d.toLocaleDateString('es-AR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    });
+  }
+  return d.toLocaleDateString('es-AR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+export function formatMonthTitleEs(ymd: string): string {
+  const d = parseYmdLocal(ymd);
+  const str = d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+export function timeToMinutes(hhmm: string): number | null {
+  const match = (hhmm || '').match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function minutesToTime(totalMin: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMin)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function addHourToTime(hhmm: string, durationMin = 60): string {
+  const start = timeToMinutes(hhmm);
+  if (start === null) return '';
+  return minutesToTime(Math.min(23 * 60 + 45, start + durationMin));
+}
+
+export function detectTimeConflicts(
+  items: AgendaItem[],
+  candidate: { id?: string; date: string; startTime: string; endTime?: string }
+): AgendaItem[] {
+  if (!candidate.date || !candidate.startTime) return [];
+  const cStart = timeToMinutes(candidate.startTime);
+  if (cStart === null) return [];
+  const cEnd = timeToMinutes(candidate.endTime || '') ?? cStart + 60;
+
+  return items.filter((item) => {
+    if (item.id === candidate.id) return false;
+    if (item.completed || item.syncState === 'pending_delete') return false;
+    if (item.date !== candidate.date || !item.startTime) return false;
+    const iStart = timeToMinutes(item.startTime);
+    if (iStart === null) return false;
+    const iEnd = timeToMinutes(item.endTime || '') ?? iStart + 60;
+    return cStart < iEnd && cEnd > iStart;
+  });
+}
+
+export function findFreeTimeBlocks(
+  items: AgendaItem[],
+  date: string,
+  dayStartMin = 8 * 60,
+  dayEndMin = 21 * 60,
+  minBlockMin = 45
+): { start: string; end: string; minutes: number }[] {
+  const busy: [number, number][] = [];
+  for (const item of items) {
+    if (item.completed || item.syncState === 'pending_delete') continue;
+    if (item.date !== date || !item.startTime) continue;
+    const s = timeToMinutes(item.startTime);
+    if (s === null) continue;
+    const e = Math.max(s + 30, timeToMinutes(item.endTime || '') ?? s + 60);
+    busy.push([Math.max(dayStartMin, s), Math.min(dayEndMin, e)]);
+  }
+  busy.sort((a, b) => a[0] - b[0]);
+
+  const merged: [number, number][] = [];
+  for (const [s, e] of busy) {
+    if (e <= s) continue;
+    if (merged.length === 0 || s > merged[merged.length - 1][1]) {
+      merged.push([s, e]);
+    } else {
+      merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e);
+    }
+  }
+
+  const free: { start: string; end: string; minutes: number }[] = [];
+  let cursor = dayStartMin;
+  for (const [s, e] of merged) {
+    if (s - cursor >= minBlockMin) {
+      free.push({ start: minutesToTime(cursor), end: minutesToTime(s), minutes: s - cursor });
+    }
+    cursor = Math.max(cursor, e);
+  }
+  if (dayEndMin - cursor >= minBlockMin) {
+    free.push({
+      start: minutesToTime(cursor),
+      end: minutesToTime(dayEndMin),
+      minutes: dayEndMin - cursor,
+    });
+  }
+  return free;
+}
+
+export function buildDailyBriefing(params: {
+  date: string;
+  items: AgendaItem[];
+  calendarEvents?: CalendarEventItem[];
+  reminders?: PaymentReminder[];
+}): {
+  headline: string;
+  summaryText: string;
+  eventsCount: number;
+  tasksPendingCount: number;
+  remindersCount: number;
+  conflictsCount: number;
+  freeBlocks: { start: string; end: string; minutes: number }[];
+} {
+  const { date, items, calendarEvents = [], reminders = [] } = params;
+  const activeToday = items.filter(
+    (i) => i.syncState !== 'pending_delete' && i.date === date && !i.completed
+  );
+  const eventsToday = activeToday
+    .filter((i) => i.kind === 'event')
+    .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'));
+  const tasksToday = activeToday.filter((i) => i.kind === 'task');
+  const remindersToday = activeToday.filter((i) => i.kind === 'reminder');
+  const calToday = calendarEvents.filter((c) => c.startDate === date);
+  const dayNum = Number(date.slice(8, 10));
+  const payRemindersToday = reminders.filter((r) => r.enabled && r.dueDay === dayNum);
+
+  let conflictsCount = 0;
+  for (const ev of eventsToday) {
+    if (ev.startTime && detectTimeConflicts(eventsToday, ev).length > 0) {
+      conflictsCount += 1;
+    }
+  }
+  const freeBlocks = findFreeTimeBlocks(items, date);
+  const totalEvents = eventsToday.length + calToday.length;
+  const totalReminders = remindersToday.length + payRemindersToday.length;
+
+  const isToday = date === getTodayDateStr();
+  const headline = isToday ? 'Mi día de hoy' : formatAgendaDateEs(date, { long: true });
+
+  const parts: string[] = [];
+  if (totalEvents === 0 && tasksToday.length === 0 && totalReminders === 0) {
+    parts.push('Tenés el día liviano y despejado para avanzar en lo que elijas.');
+  } else {
+    if (totalEvents > 0) {
+      const first = eventsToday[0];
+      parts.push(
+        `${totalEvents} evento${totalEvents === 1 ? '' : 's'}${
+          first?.startTime ? ` (arrancás ${first.startTime} con "${first.title}")` : ''
+        }`
+      );
+    }
+    if (tasksToday.length > 0) {
+      parts.push(`${tasksToday.length} tarea${tasksToday.length === 1 ? '' : 's'} pendiente${tasksToday.length === 1 ? '' : 's'}`);
+    }
+    if (totalReminders > 0) {
+      parts.push(`${totalReminders} recordatorio${totalReminders === 1 ? '' : 's'}`);
+    }
+  }
+
+  let summaryText =
+    totalEvents === 0 && tasksToday.length === 0 && totalReminders === 0
+      ? parts[0]
+      : `Hoy tenés ${parts.join(', ')}.`;
+
+  if (conflictsCount > 0) {
+    summaryText += ' Ojo: detecté horarios superpuestos.';
+  } else if (freeBlocks.length > 0) {
+    summaryText += ` Bloque libre destacado: ${freeBlocks[0].start}–${freeBlocks[0].end}.`;
+  }
+
+  return {
+    headline,
+    summaryText,
+    eventsCount: totalEvents,
+    tasksPendingCount: tasksToday.length,
+    remindersCount: totalReminders,
+    conflictsCount,
+    freeBlocks,
+  };
+}
+
+function inferCategory(norm: string): AgendaCategory {
+  if (/(pilates|gym|gimnasio|yoga|medic|turno|dentista|descanso|caminar|agua|salud|terapia|entrenar)/.test(norm)) {
+    return 'bienestar';
+  }
+  if (/(web|membresia|curso|ebook|lanzamiento|reel|instagram|contenido|marketing|proyecto|producto digital|newsletter)/.test(norm)) {
+    return 'proyectos';
+  }
+  if (/(cliente|reunion|call|factura|monotributo|secretaria|presupuesto|alquiler|proveedor|trabajo|clase|estudio)/.test(norm)) {
+    return 'trabajo';
+  }
+  return 'personal';
+}
+
+function inferPriority(norm: string): AgendaPriority {
+  if (/(urgente|importante|prioridad|hoy mismo|vencimiento|vence|pagar|alquiler|monotributo|impuesto)/.test(norm)) {
+    return 'alta';
+  }
+  if (/(cuando pueda|sin apuro|despues|mas adelante|baja)/.test(norm)) {
+    return 'baja';
+  }
+  return 'media';
+}
+
+function inferRecurrence(norm: string): AgendaRecurrence {
+  if (/(todos los dias|diario|cada dia)/.test(norm)) return 'daily';
+  if (/(todas las semanas|semanal|cada semana|todos los (lunes|martes|miercoles|jueves|viernes|sabados|domingos))/.test(norm)) {
+    return 'weekly';
+  }
+  if (/(todos los meses|mensual|cada mes)/.test(norm)) return 'monthly';
+  return 'none';
+}
+
+const WEEKDAY_MAP: Record<string, number> = {
+  domingo: 0,
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+};
+
+function parseDateFromSegment(norm: string, todayYmd: string): string | null {
+  if (/\bpasado\s+manana\b/.test(norm)) return addDaysYmd(todayYmd, 2);
+  if (/\bmanana\b/.test(norm)) return addDaysYmd(todayYmd, 1);
+  if (/\bhoy\b/.test(norm)) return todayYmd;
+
+  const isoMatch = norm.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (isoMatch) return isoMatch[1];
+
+  const slashMatch = norm.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if (slashMatch) {
+    const dd = Number(slashMatch[1]);
+    const mm = Number(slashMatch[2]);
+    const yyyy = slashMatch[3]
+      ? slashMatch[3].length === 2
+        ? 2000 + Number(slashMatch[3])
+        : Number(slashMatch[3])
+      : parseYmdLocal(todayYmd).getFullYear();
+    if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
+      return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    }
+  }
+
+  const wdMatch = norm.match(/\b(?:el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/);
+  if (wdMatch) {
+    const targetDow = WEEKDAY_MAP[wdMatch[1]];
+    const base = parseYmdLocal(todayYmd);
+    let diff = targetDow - base.getDay();
+    if (diff <= 0) diff += 7;
+    return addDaysYmd(todayYmd, diff);
+  }
+
+  return null;
+}
+
+function parseTimeFromSegment(norm: string): string {
+  const m = norm.match(/\b(?:a\s+las?|hs|hora)\s+(\d{1,2})(?::(\d{2}))?\b/);
+  if (m) {
+    const h = Number(m[1]);
+    const min = m[2] ? Number(m[2]) : 0;
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    }
+  }
+  const m2 = norm.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (m2) {
+    const h = Number(m2[1]);
+    const min = Number(m2[2]);
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    }
+  }
+  return '';
+}
+
+function cleanDirectiveTitle(raw: string): string {
+  let t = raw
+    .replace(/^(?:che\s+)?(?:clara[,!\s]+)?/i, '')
+    .replace(
+      /^(?:por\s+favor\s+)?(?:y\s+|adem[aá]s\s+)?(?:anotame|agendame|agregame|agreg[aá]|sum[aá]|anot[aá]|recordame|haceme\s+acordar|guardame|creame|cre[aá]|poneme|programame|reprogramame|tildame|completame|marc[aá]\s+como\s+(?:hecha|lista|completada))\s+/i,
+      ''
+    )
+    .replace(/^(?:en\s+(?:la\s+|mi\s+)?(?:agenda|calendario|lista(?:\s+de\s+tareas)?)\s*[:,-]?\s*)/i, '')
+    .replace(/^(?:una?\s+(?:reuni[oó]n|tarea|evento|recordatorio|nota)\s+(?:de|para|con)?\s*)/i, (m) =>
+      /reuni/i.test(m) ? 'Reunión ' : ''
+    )
+    .replace(/\b(?:a\s+mi\s+lista(?:\s+de\s+tareas)?|en\s+mi\s+agenda|en\s+el\s+calendario)\b/gi, '')
+    .replace(/\b(?:pasado\s+ma[nñ]ana|ma[nñ]ana|hoy)\b/gi, '')
+    .replace(/\b(?:el\s+)?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b/gi, '')
+    .replace(/\b(?:a\s+las?\s+)?\d{1,2}(?::\d{2})?\s*(?:hs|hrs|horas)?\b/gi, '')
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, '')
+    .replace(/\b(?:todos?\s+los?\s+(?:d[ií]as|semanas|meses)|semanal|diario|mensual)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
+    .trim();
+
+  if (!t) return '';
+  return t.charAt(0).toUpperCase() + t.slice(1).slice(0, 115);
+}
+
+export function classifyBrainDumpLine(line: string, todayYmd = getTodayDateStr()): {
+  kind: AgendaItemKind;
+  title: string;
+  date: string;
+  startTime: string;
+  category: AgendaCategory;
+  priority: AgendaPriority;
+  recurrence: AgendaRecurrence;
+} {
+  const norm = normalizeAgendaText(line);
+  const startTime = parseTimeFromSegment(norm);
+  const date = parseDateFromSegment(norm, todayYmd) || '';
+  const category = inferCategory(norm);
+  const priority = inferPriority(norm);
+  const recurrence = inferRecurrence(norm);
+
+  let kind: AgendaItemKind = 'task';
+  if (/(recordame|recordatorio|haceme acordar|no olvidar|vence|pagar)/.test(norm)) {
+    kind = 'reminder';
+  } else if (startTime || /(reunion|turno|clase|call|cena|cita|entrevista|evento|agendame)/.test(norm)) {
+    kind = 'event';
+  } else if (/(idea|nota|pensar|quizas|tal vez|inspiracion|guardar nota)/.test(norm)) {
+    kind = 'note';
+  }
+
+  const title = cleanDirectiveTitle(line) || line.trim().slice(0, 110);
+  return {
+    kind,
+    title,
+    date: date || (kind === 'event' || kind === 'reminder' ? todayYmd : ''),
+    startTime,
+    category,
+    priority,
+    recurrence,
+  };
+}
+
+export function suggestStepsForGoal(goalTitle: string): string[] {
+  const clean = goalTitle.trim() || 'mi objetivo';
+  const norm = normalizeAgendaText(clean);
+  if (/(web|membresia|curso|producto digital|lanzar|ebook)/.test(norm)) {
+    return [
+      `Definir propuesta y precio de "${clean}"`,
+      `Armar versión mínima (MVP) o estructura básica`,
+      `Crear página de venta y link de cobro`,
+      `Publicar anuncio simple y probar con primeras clientas`,
+    ];
+  }
+  if (/(ordenar|finanzas|factura|monotributo|impuesto)/.test(norm)) {
+    return [
+      `Reunir comprobantes y saldos de "${clean}"`,
+      `Separar pendientes urgentes de los del mes`,
+      `Cargar y verificar los números en la app`,
+    ];
+  }
+  return [
+    `Anotar el primer paso chiquito (15 min) para "${clean}"`,
+    `Reservar un bloque fijo en la Agenda esta semana`,
+    `Completar el avance principal y tachar en tu lista`,
+    `Revisar resultado y definir el siguiente paso`,
+  ];
+}
+
+export interface OfflineAgendaParseResult {
+  reply: string;
+  actions: ClaraDataAction[];
+  handled: boolean;
+}
+
+export function parseOfflineAgendaDirectives(params: {
+  question: string;
+  todayYmd: string;
+  agendaItems: AgendaItem[];
+  calendarEvents?: CalendarEventItem[];
+  reminders?: PaymentReminder[];
+}): OfflineAgendaParseResult {
+  const { question, todayYmd, agendaItems, calendarEvents = [], reminders = [] } = params;
+  const trimmed = question.trim();
+  const norm = normalizeAgendaText(trimmed);
+
+  // 1) Daily briefing query ("Mi día de hoy", "¿qué tengo hoy?", "resumen del día")
+  if (
+    /\b(mi\s+dia\s+de\s+hoy|resumen\s+(?:de\s+hoy|matutino|del\s+dia)|que\s+tengo\s+(?:hoy|agendado\s+hoy|para\s+hoy)|como\s+tengo\s+hoy|que\s+bloques?\s+libres?\s+tengo)\b/.test(
+      norm
+    ) &&
+    !/\b(anot|agend|agreg|recorda|sum[aá]|cre[aá])\b/.test(norm)
+  ) {
+    const targetDate = /\bmanana\b/.test(norm) ? addDaysYmd(todayYmd, 1) : todayYmd;
+    const briefing = buildDailyBriefing({
+      date: targetDate,
+      items: agendaItems,
+      calendarEvents,
+      reminders,
+    });
+    return {
+      handled: true,
+      actions: [],
+      reply: briefing.summaryText,
+    };
+  }
+
+  // 2) Break big goal into steps ("dividime en pasos...", "pasos simples para...")
+  const splitMatch = trimmed.match(
+    /(?:divid[ií](?:me)?|desglos[aá](?:me)?|pasos\s+(?:simples\s+)?para|part[ií](?:me)?\s+en\s+pasos)\s+(.+)/i
+  );
+  if (splitMatch && /(tarea|paso|meta|objetivo|proyecto|lista)/i.test(trimmed)) {
+    const goalText = splitMatch[1].replace(/\s+en\s+(?:pasos|tareas).*$/i, '').trim();
+    const steps = suggestStepsForGoal(goalText);
+    const actions: ClaraDataAction[] = steps.map((step) => ({
+      actionType: 'create_agenda_item',
+      agendaKind: 'task',
+      agendaTitle: step,
+      agendaCategory: inferCategory(normalizeAgendaText(goalText)),
+      agendaPriority: 'media',
+      date: todayYmd,
+      summaryLabel: `Tarea: ${step}`,
+    }));
+    return {
+      handled: true,
+      actions,
+      reply: `Listo, te dividí "${goalText}" en ${steps.length} pasos simples y los sumé a tu lista de tareas para que arranques sin agobio.`,
+    };
+  }
+
+  // 3) Toggle/complete task or event ("tildá...", "completá...", "ya hice...")
+  const toggleMatch = trimmed.match(
+    /^(?:clara[,!\s]+)?(?:tild[aá](?:me)?|complet[aá](?:me)?|marc[aá]\s+como\s+(?:hech[ao]|list[ao]|completad[ao])|ya\s+hice|termin[eé])\s+(?:la\s+tarea\s+|el\s+evento\s+)?(.+?)[.!]?$/i
+  );
+  if (toggleMatch) {
+    const qName = normalizeAgendaText(toggleMatch[1]);
+    const matchItem = agendaItems.find(
+      (i) => i.syncState !== 'pending_delete' && normalizeAgendaText(i.title).includes(qName)
+    );
+    if (matchItem) {
+      return {
+        handled: true,
+        actions: [
+          {
+            actionType: 'toggle_agenda_item',
+            targetId: matchItem.id,
+            targetName: matchItem.title,
+            completed: true,
+            summaryLabel: `Completada: ${matchItem.title}`,
+          },
+        ],
+        reply: `Buenísimo, te marqué «${matchItem.title}» como completada en tu Agenda.`,
+      };
+    }
+  }
+
+  // 4) Delete/cancel event or task ("cancelá...", "borrá el evento/tarea...")
+  const deleteMatch = trimmed.match(
+    /^(?:clara[,!\s]+)?(?:cancel[aá](?:me)?|borr[aá](?:me)?|elimin[aá](?:me)?)\s+(?:el\s+evento|la\s+reuni[oó]n|la\s+tarea|el\s+recordatorio)\s+(.+?)[.!]?$/i
+  );
+  if (deleteMatch) {
+    const qName = normalizeAgendaText(deleteMatch[1]);
+    const matchItem = agendaItems.find(
+      (i) => i.syncState !== 'pending_delete' && normalizeAgendaText(i.title).includes(qName)
+    );
+    if (matchItem) {
+      return {
+        handled: true,
+        actions: [
+          {
+            actionType: 'delete_agenda_item',
+            targetId: matchItem.id,
+            targetName: matchItem.title,
+            summaryLabel: `Eliminada: ${matchItem.title}`,
+          },
+        ],
+        reply: `Listo, eliminé «${matchItem.title}» de tu Agenda.`,
+      };
+    }
+  }
+
+  // 5) Reschedule event or task ("pasame / moveme / reprogramame X para mañana a las 15")
+  const rescheduleMatch = trimmed.match(
+    /^(?:clara[,!\s]+)?(?:reprogram[aá](?:me)?|mov[eé](?:me)?|pas[aá](?:me)?|cambi[aá](?:me)?)\s+(?:el\s+evento\s+|la\s+tarea\s+|la\s+reuni[oó]n\s+)?(.+?)\s+(?:para|al)\s+(.+?)[.!]?$/i
+  );
+  if (rescheduleMatch && !/(tarifa|precio|presupuesto|frasco|factura)/i.test(trimmed)) {
+    const qName = normalizeAgendaText(rescheduleMatch[1]);
+    const whenNorm = normalizeAgendaText(rescheduleMatch[2]);
+    const newDate = parseDateFromSegment(whenNorm, todayYmd);
+    const newTime = parseTimeFromSegment(whenNorm);
+    const matchItem = agendaItems.find(
+      (i) => i.syncState !== 'pending_delete' && normalizeAgendaText(i.title).includes(qName)
+    );
+    if (matchItem && (newDate || newTime)) {
+      return {
+        handled: true,
+        actions: [
+          {
+            actionType: 'update_agenda_item',
+            targetId: matchItem.id,
+            targetName: matchItem.title,
+            date: newDate || matchItem.date,
+            startTime: newTime || matchItem.startTime,
+            endTime: newTime ? addHourToTime(newTime, 60) : matchItem.endTime,
+            summaryLabel: `Reprogramado: ${matchItem.title}`,
+          },
+        ],
+        reply: `Hecho, te pasé «${matchItem.title}» para ${formatAgendaDateEs(newDate || matchItem.date)}${
+          newTime ? ` a las ${newTime}` : ''
+        }.`,
+      };
+    }
+  }
+
+  // 6) Brain dump ("vaciado mental: ...") or explicit multi-directive create commands
+  const isBrainDump = /\bvaciado\s+mental\b|\bideas?\s+sueltas?\b/i.test(trimmed);
+  const hasExplicitAgendaVerb =
+    /\b(anotame|agendame|agregame|agreg[aá]\s+a\s+mi\s+lista|recordame|haceme\s+acordar|programame|guardame\s+(?:una?\s+)?nota|sum[aá]\s+a\s+mi\s+lista|en\s+mi\s+agenda|en\s+el\s+calendario|lista\s+de\s+tareas)\b/i.test(
+      trimmed
+    );
+
+  if (!isBrainDump && !hasExplicitAgendaVerb) {
+    return { handled: false, actions: [], reply: '' };
+  }
+
+  // Don't hijack explicit finance expense/income commands unless agenda verbs appear
+  if (
+    !isBrainDump &&
+    /\b(gast[eé]|pagu[eé]\s+\$|ingres[eé]|cobr[eé]|transfer[ií]|factura\s+[ce])\b/i.test(trimmed) &&
+    !/\b(recordame|agendame|reuni[oó]n|lista\s+de\s+tareas)\b/i.test(trimmed)
+  ) {
+    return { handled: false, actions: [], reply: '' };
+  }
+
+  const body = isBrainDump
+    ? trimmed.replace(/^.*?(?:vaciado\s+mental|ideas?\s+sueltas?)\s*[:,-]?\s*/i, '')
+    : trimmed;
+
+  const rawSegments = body
+    .split(/(?:\n+|;\s*|,\s*(?=(?:y\s+)?(?:agreg|anot|agend|record|sum|guard|program|compr|pag|llam|envi|mand|prepar))|\s+y\s+(?=(?:adem[aá]s\s+)?(?:agreg|anot|agend|record|sum|guard|program|haceme\s+acordar)))/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
+
+  const segments = rawSegments.length > 0 ? rawSegments : [body.trim()];
+  const actions: ClaraDataAction[] = [];
+  const conflictNotes: string[] = [];
+
+  for (const seg of segments) {
+    const parsed = classifyBrainDumpLine(seg, todayYmd);
+    if (!parsed.title || parsed.title.length < 2) continue;
+
+    if (parsed.kind === 'event' && parsed.date && parsed.startTime) {
+      const conflicts = detectTimeConflicts(agendaItems, {
+        date: parsed.date,
+        startTime: parsed.startTime,
+        endTime: addHourToTime(parsed.startTime, 60),
+      });
+      if (conflicts.length > 0) {
+        conflictNotes.push(
+          `«${parsed.title}» se superpone con «${conflicts[0].title}» (${conflicts[0].startTime})`
+        );
+      }
+    }
+
+    actions.push({
+      actionType: 'create_agenda_item',
+      agendaKind: parsed.kind,
+      agendaTitle: parsed.title,
+      agendaCategory: parsed.category,
+      agendaPriority: parsed.priority,
+      date: parsed.date,
+      startTime: parsed.startTime,
+      endTime: parsed.startTime ? addHourToTime(parsed.startTime, 60) : '',
+      recurrence: parsed.recurrence,
+      summaryLabel: `${getAgendaKindLabel(parsed.kind)}: ${parsed.title}`,
+    });
+  }
+
+  if (actions.length === 0) {
+    return { handled: false, actions: [], reply: '' };
+  }
+
+  const summaryParts = actions.map(
+    (a) => `${getAgendaKindLabel(a.agendaKind || 'task')}: «${a.agendaTitle}»`
+  );
+  let reply =
+    actions.length === 1
+      ? `Listo, te guardé ${summaryParts[0]} en tu Agenda.`
+      : `Listo, ya te organicé ${actions.length} cosas en tu Agenda: ${summaryParts.join(', ')}.`;
+
+  if (conflictNotes.length > 0) {
+    reply += ` Ojo: ${conflictNotes[0]}. Podés arrastrarlo o editarlo directo desde la tarjeta.`;
+  }
+
+  return { handled: true, actions, reply };
+}

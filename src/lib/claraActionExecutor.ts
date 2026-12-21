@@ -1,6 +1,13 @@
+import {
+  addHourToTime,
+  formatAgendaDateEs,
+  getAgendaKindLabel,
+  normalizeAgendaText,
+} from './agendaHelpers.ts';
 import { getTodayDateStr, roundMoney } from './currency.ts';
 import {
   contributeToGoal,
+  createAgendaItem,
   createAutomationRule,
   createBudget,
   createGoal,
@@ -8,6 +15,7 @@ import {
   createPaymentReminder,
   createServicePlan,
   createTransaction,
+  removeAgendaItem,
   removeAutomationRule,
   removeBudget,
   removeGoal,
@@ -15,6 +23,9 @@ import {
   removePaymentReminder,
   removeServicePlan,
   removeTransaction,
+  restoreAgendaItem,
+  toggleAgendaItemComplete,
+  updateAgendaItem,
   updateAutomationRule,
   updateBudget,
   updateGoal,
@@ -38,11 +49,17 @@ import {
   INVOICE_ACTIVITIES,
   INVOICE_VOUCHER_TYPES,
   parseGoalMeta,
+  type AgendaCategory,
+  type AgendaItem,
+  type AgendaItemKind,
+  type AgendaPriority,
+  type AgendaRecurrence,
   type AutomationCadence,
   type AutomationRule,
   type AutomationRuleKind,
   type AutomationStreamType,
   type Budget,
+  type ClaraActionCard,
   type ClaraDataAction,
   type ClaraMemoryDraft,
   type CurrencyCode,
@@ -69,13 +86,16 @@ export interface ClaraExecutionContext {
   serviceRates: UserServiceRates | null;
   servicePlans: ServicePlanRate[];
   automationRules: AutomationRule[];
+  agendaItems: AgendaItem[];
   settings: UserSettings;
   runPendingAutomations: () => Promise<void>;
   onCelebration: (goalName: string) => void;
+  onSyncAgendaToGoogle?: (op: 'upsert' | 'delete', item: AgendaItem) => void;
 }
 
 export interface ClaraExecutionResult {
   appliedChanges: string[];
+  appliedCards: ClaraActionCard[];
   memoryTopics: string[];
   failedChanges: string[];
 }
@@ -256,6 +276,7 @@ function inferGoalIllustration(name: string, isMercadoPago?: boolean): GoalIllus
   if (/(vacacion|viaj|escapada)/.test(n)) return 'vacaciones';
   if (/(mudar|mudanza|depto|casa)/.test(n)) return 'mudarme_sola';
   if (/(jubil|retiro|futuro)/.test(n)) return 'jubilacion';
+  if (/(feriad)/.test(n)) return 'feriados';
   if (/(gym|gimnasio)/.test(n)) return 'gym';
   if (/(cumple)/.test(n)) return 'cumpleanos';
   if (/(regalo|autoregalo|curso|compu|celu)/.test(n)) return 'autoregalo';
@@ -281,6 +302,82 @@ const VALID_KINDS = new Set<AutomationRuleKind>([
 
 const VALID_CADENCES = new Set<AutomationCadence>(['monthly', 'weekly', 'biweekly', 'per_sale']);
 
+const VALID_AGENDA_KINDS = new Set<AgendaItemKind>(['event', 'task', 'reminder', 'note']);
+const VALID_AGENDA_CATEGORIES = new Set<AgendaCategory>([
+  'trabajo',
+  'personal',
+  'bienestar',
+  'proyectos',
+]);
+const VALID_AGENDA_PRIORITIES = new Set<AgendaPriority>(['alta', 'media', 'baja']);
+const VALID_AGENDA_RECURRENCES = new Set<AgendaRecurrence>(['none', 'daily', 'weekly', 'monthly']);
+
+function snapshotAgendaItem(item: AgendaItem): Omit<AgendaItem, 'createdAt' | 'updatedAt'> {
+  return {
+    id: item.id,
+    ownerId: item.ownerId,
+    kind: item.kind,
+    title: item.title,
+    description: item.description,
+    category: item.category,
+    priority: item.priority,
+    date: item.date,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    completed: item.completed,
+    recurrence: item.recurrence,
+    source: item.source,
+    externalId: item.externalId,
+    externalCalendarId: item.externalCalendarId,
+    syncState: item.syncState,
+    location: item.location,
+    parentTaskId: item.parentTaskId,
+    completedAt: item.completedAt,
+    updatedAtMs: item.updatedAtMs,
+  };
+}
+
+function normalizeTimeHint(raw: string | undefined): string {
+  if (!raw) return '';
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '';
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return '';
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+function findAgendaMatch(
+  items: AgendaItem[],
+  targetId?: string,
+  targetName?: string
+): AgendaItem | undefined {
+  const active = items.filter((i) => i.syncState !== 'pending_delete');
+  if (targetId) {
+    const byId = active.find((i) => i.id === targetId);
+    if (byId) return byId;
+  }
+  const n = normalizeAgendaText(targetName || '');
+  if (!n) return undefined;
+  return (
+    active.find((i) => normalizeAgendaText(i.title) === n) ||
+    active.find(
+      (i) =>
+        normalizeAgendaText(i.title).includes(n) ||
+        (normalizeAgendaText(i.title).length >= 3 && n.includes(normalizeAgendaText(i.title)))
+    )
+  );
+}
+
+function buildAgendaCardSubtitle(item: Pick<AgendaItem, 'date' | 'startTime' | 'endTime' | 'category'>): string {
+  const parts: string[] = [];
+  if (item.date) parts.push(formatAgendaDateEs(item.date));
+  if (item.startTime) {
+    parts.push(item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime);
+  }
+  return parts.join(' · ');
+}
+
 export async function executeClaraDataActionsAndMemories(params: {
   uid: string;
   actions: ClaraDataAction[];
@@ -290,6 +387,7 @@ export async function executeClaraDataActionsAndMemories(params: {
 }): Promise<ClaraExecutionResult> {
   const { uid, actions, memoriesToUpsert, context, runMutation } = params;
   const appliedChanges: string[] = [];
+  const appliedCards: ClaraActionCard[] = [];
   const memoryTopics: string[] = [];
   const failedChanges: string[] = [];
 
@@ -301,6 +399,7 @@ export async function executeClaraDataActionsAndMemories(params: {
   let workingRates = context.serviceRates;
   const workingGoals = [...context.goals];
   const workingReminders = [...context.paymentReminders];
+  const workingAgendaItems = [...context.agendaItems];
 
   if (actions.length > 0) {
     await runMutation(async () => {
@@ -1041,6 +1140,271 @@ export async function executeClaraDataActionsAndMemories(params: {
               appliedChanges.push(act.summaryLabel || 'Preferencias actualizadas');
               break;
             }
+
+            case 'create_agenda_item': {
+              const title = clampStr(act.agendaTitle || act.name || act.description || act.targetName, 140);
+              if (!title) {
+                failedChanges.push(label || 'elemento de agenda sin título');
+                break;
+              }
+              const kind: AgendaItemKind =
+                act.agendaKind && VALID_AGENDA_KINDS.has(act.agendaKind)
+                  ? act.agendaKind
+                  : act.startTime
+                  ? 'event'
+                  : 'task';
+              const category: AgendaCategory =
+                act.agendaCategory && VALID_AGENDA_CATEGORIES.has(act.agendaCategory)
+                  ? act.agendaCategory
+                  : 'personal';
+              const priority: AgendaPriority =
+                act.agendaPriority && VALID_AGENDA_PRIORITIES.has(act.agendaPriority)
+                  ? act.agendaPriority
+                  : 'media';
+              const recurrence: AgendaRecurrence =
+                act.recurrence && VALID_AGENDA_RECURRENCES.has(act.recurrence)
+                  ? act.recurrence
+                  : 'none';
+              const date = act.date
+                ? sanitizeYmd(act.date, today)
+                : kind === 'event' || kind === 'reminder'
+                ? today
+                : '';
+              const startTime = normalizeTimeHint(act.startTime);
+              const endTime =
+                normalizeTimeHint(act.endTime) || (startTime && kind === 'event' ? addHourToTime(startTime, 60) : '');
+              const description = clampStr(act.agendaDescription || act.notes || '', 500);
+              const location = clampStr(act.location || '', 160);
+              const parentTaskId = clampStr(act.parentTaskId || '', 128);
+
+              const createdItem = await createAgendaItem(uid, {
+                kind,
+                title,
+                description,
+                category,
+                priority,
+                date,
+                startTime,
+                endTime,
+                completed: Boolean(act.completed),
+                recurrence,
+                source: 'clara',
+                externalId: '',
+                externalCalendarId: '',
+                syncState: 'pending_push',
+                location,
+                parentTaskId,
+                completedAt: act.completed ? new Date().toISOString() : '',
+              });
+
+              workingAgendaItems.unshift(createdItem);
+              context.onSyncAgendaToGoogle?.('upsert', createdItem);
+
+              appliedCards.push({
+                id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                operation: 'created',
+                entityType: 'agenda_item',
+                itemId: createdItem.id,
+                kind,
+                title,
+                subtitle: buildAgendaCardSubtitle(createdItem),
+                category,
+                priority,
+                date,
+                startTime,
+                endTime,
+                completed: createdItem.completed,
+              });
+              appliedChanges.push(
+                act.summaryLabel || `${getAgendaKindLabel(kind)}: ${title}`
+              );
+              break;
+            }
+
+            case 'update_agenda_item': {
+              const existing = findAgendaMatch(
+                workingAgendaItems,
+                act.targetId,
+                act.targetName || act.agendaTitle || act.name
+              );
+              if (!existing) {
+                failedChanges.push(label || 'elemento de agenda no encontrado');
+                break;
+              }
+              const prevSnap = snapshotAgendaItem(existing);
+              const nextKind: AgendaItemKind =
+                act.agendaKind && VALID_AGENDA_KINDS.has(act.agendaKind)
+                  ? act.agendaKind
+                  : existing.kind;
+              const nextTitle =
+                clampStr(act.agendaTitle || act.name || existing.title, 140) || existing.title;
+              const nextCategory: AgendaCategory =
+                act.agendaCategory && VALID_AGENDA_CATEGORIES.has(act.agendaCategory)
+                  ? act.agendaCategory
+                  : existing.category;
+              const nextPriority: AgendaPriority =
+                act.agendaPriority && VALID_AGENDA_PRIORITIES.has(act.agendaPriority)
+                  ? act.agendaPriority
+                  : existing.priority;
+              const nextRecurrence: AgendaRecurrence =
+                act.recurrence && VALID_AGENDA_RECURRENCES.has(act.recurrence)
+                  ? act.recurrence
+                  : existing.recurrence;
+              const nextDate = act.date ? sanitizeYmd(act.date, existing.date || today) : existing.date;
+              const nextStart = act.startTime !== undefined ? normalizeTimeHint(act.startTime) : existing.startTime;
+              const nextEnd =
+                act.endTime !== undefined
+                  ? normalizeTimeHint(act.endTime)
+                  : act.startTime !== undefined && nextStart && nextKind === 'event'
+                  ? addHourToTime(nextStart, 60)
+                  : existing.endTime;
+              const nextCompleted =
+                typeof act.completed === 'boolean' ? act.completed : existing.completed;
+              const nextDescription =
+                act.agendaDescription !== undefined
+                  ? clampStr(act.agendaDescription, 500)
+                  : act.notes !== undefined
+                  ? clampStr(act.notes, 500)
+                  : existing.description;
+              const nextLocation =
+                act.location !== undefined ? clampStr(act.location, 160) : existing.location;
+              const updatedAtMs = Date.now();
+              const nextCompletedAt = nextCompleted
+                ? existing.completedAt || new Date().toISOString()
+                : '';
+
+              const patch = {
+                kind: nextKind,
+                title: nextTitle,
+                description: nextDescription,
+                category: nextCategory,
+                priority: nextPriority,
+                date: nextDate,
+                startTime: nextStart,
+                endTime: nextEnd,
+                completed: nextCompleted,
+                recurrence: nextRecurrence,
+                source: existing.source,
+                externalId: existing.externalId,
+                externalCalendarId: existing.externalCalendarId,
+                syncState: 'pending_push' as const,
+                location: nextLocation,
+                parentTaskId: existing.parentTaskId,
+                completedAt: nextCompletedAt,
+                updatedAtMs,
+              };
+              await updateAgendaItem(uid, existing.id, patch);
+
+              const updatedItem: AgendaItem = { ...existing, ...patch };
+              const idx = workingAgendaItems.findIndex((i) => i.id === existing.id);
+              if (idx >= 0) workingAgendaItems[idx] = updatedItem;
+              context.onSyncAgendaToGoogle?.('upsert', updatedItem);
+
+              appliedCards.push({
+                id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                operation: 'updated',
+                entityType: 'agenda_item',
+                itemId: existing.id,
+                kind: nextKind,
+                title: nextTitle,
+                subtitle: buildAgendaCardSubtitle(updatedItem),
+                category: nextCategory,
+                priority: nextPriority,
+                date: nextDate,
+                startTime: nextStart,
+                endTime: nextEnd,
+                completed: nextCompleted,
+                previousSnapshot: prevSnap,
+              });
+              appliedChanges.push(
+                act.summaryLabel || `Actualizado: ${nextTitle}`
+              );
+              break;
+            }
+
+            case 'toggle_agenda_item': {
+              const existing = findAgendaMatch(
+                workingAgendaItems,
+                act.targetId,
+                act.targetName || act.agendaTitle || act.name
+              );
+              if (!existing) {
+                failedChanges.push(label || 'tarea o evento no encontrado');
+                break;
+              }
+              const prevSnap = snapshotAgendaItem(existing);
+              const nextCompleted =
+                typeof act.completed === 'boolean' ? act.completed : !existing.completed;
+              await toggleAgendaItemComplete(uid, existing.id, nextCompleted, 'pending_push');
+              const updatedItem: AgendaItem = {
+                ...existing,
+                completed: nextCompleted,
+                completedAt: nextCompleted ? new Date().toISOString() : '',
+                syncState: 'pending_push',
+                updatedAtMs: Date.now(),
+              };
+              const idx = workingAgendaItems.findIndex((i) => i.id === existing.id);
+              if (idx >= 0) workingAgendaItems[idx] = updatedItem;
+              context.onSyncAgendaToGoogle?.('upsert', updatedItem);
+
+              appliedCards.push({
+                id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                operation: 'toggled',
+                entityType: 'agenda_item',
+                itemId: existing.id,
+                kind: existing.kind,
+                title: existing.title,
+                subtitle: buildAgendaCardSubtitle(updatedItem),
+                category: existing.category,
+                priority: existing.priority,
+                date: existing.date,
+                startTime: existing.startTime,
+                endTime: existing.endTime,
+                completed: nextCompleted,
+                previousSnapshot: prevSnap,
+              });
+              appliedChanges.push(
+                act.summaryLabel ||
+                  `${nextCompleted ? 'Completado' : 'Reabierto'}: ${existing.title}`
+              );
+              break;
+            }
+
+            case 'delete_agenda_item': {
+              const existing = findAgendaMatch(
+                workingAgendaItems,
+                act.targetId,
+                act.targetName || act.agendaTitle || act.name
+              );
+              if (!existing) {
+                failedChanges.push(label || 'elemento de agenda no encontrado');
+                break;
+              }
+              const prevSnap = snapshotAgendaItem(existing);
+              await removeAgendaItem(uid, existing.id);
+              const idx = workingAgendaItems.findIndex((i) => i.id === existing.id);
+              if (idx >= 0) workingAgendaItems.splice(idx, 1);
+              context.onSyncAgendaToGoogle?.('delete', existing);
+
+              appliedCards.push({
+                id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                operation: 'deleted',
+                entityType: 'agenda_item',
+                itemId: existing.id,
+                kind: existing.kind,
+                title: existing.title,
+                subtitle: buildAgendaCardSubtitle(existing),
+                category: existing.category,
+                priority: existing.priority,
+                date: existing.date,
+                startTime: existing.startTime,
+                endTime: existing.endTime,
+                completed: existing.completed,
+                previousSnapshot: prevSnap,
+              });
+              appliedChanges.push(act.summaryLabel || `Eliminado: ${existing.title}`);
+              break;
+            }
           }
         } catch {
           failedChanges.push(label || act.actionType);
@@ -1063,7 +1427,87 @@ export async function executeClaraDataActionsAndMemories(params: {
 
   return {
     appliedChanges,
+    appliedCards,
     memoryTopics,
     failedChanges,
   };
+}
+
+export async function undoClaraActionCard(
+  uid: string,
+  card: ClaraActionCard,
+  onSyncAgendaToGoogle?: (op: 'upsert' | 'delete', item: AgendaItem) => void
+): Promise<boolean> {
+  if (card.undone || card.entityType !== 'agenda_item') return false;
+
+  if (card.operation === 'created') {
+    await removeAgendaItem(uid, card.itemId);
+    onSyncAgendaToGoogle?.('delete', {
+      id: card.itemId,
+      ownerId: uid,
+      kind: card.kind,
+      title: card.title,
+      description: '',
+      category: card.category,
+      priority: card.priority,
+      date: card.date,
+      startTime: card.startTime,
+      endTime: card.endTime,
+      completed: card.completed,
+      recurrence: 'none',
+      source: 'clara',
+      externalId: '',
+      externalCalendarId: '',
+      syncState: 'pending_delete',
+      location: '',
+      parentTaskId: '',
+      completedAt: '',
+      updatedAtMs: Date.now(),
+    });
+    return true;
+  }
+
+  if ((card.operation === 'updated' || card.operation === 'toggled') && card.previousSnapshot) {
+    const prev = card.previousSnapshot;
+    const restored: AgendaItem = {
+      ...prev,
+      syncState: 'pending_push',
+      updatedAtMs: Date.now(),
+    };
+    await updateAgendaItem(uid, prev.id, {
+      kind: restored.kind,
+      title: restored.title,
+      description: restored.description,
+      category: restored.category,
+      priority: restored.priority,
+      date: restored.date,
+      startTime: restored.startTime,
+      endTime: restored.endTime,
+      completed: restored.completed,
+      recurrence: restored.recurrence,
+      source: restored.source,
+      externalId: restored.externalId,
+      externalCalendarId: restored.externalCalendarId,
+      syncState: 'pending_push',
+      location: restored.location,
+      parentTaskId: restored.parentTaskId,
+      completedAt: restored.completedAt,
+    });
+    onSyncAgendaToGoogle?.('upsert', restored);
+    return true;
+  }
+
+  if (card.operation === 'deleted' && card.previousSnapshot) {
+    const prev = card.previousSnapshot;
+    const restored: AgendaItem = {
+      ...prev,
+      syncState: 'pending_push',
+      updatedAtMs: Date.now(),
+    };
+    await restoreAgendaItem(uid, restored);
+    onSyncAgendaToGoogle?.('upsert', restored);
+    return true;
+  }
+
+  return false;
 }

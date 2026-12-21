@@ -119,7 +119,11 @@ export async function isAuthorizedOwnerUser(user: User | null | undefined): Prom
   return isAuthorizedOwnerEmail(user.email);
 }
 
-export const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.readonly'] as const;
+export const CALENDAR_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/tasks',
+] as const;
 
 const firestoreDatabaseId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
@@ -191,7 +195,7 @@ export function formatGoogleAuthError(err: unknown): string {
         return 'No se pudo conectar con Gmail. Revisá tu internet o entrá offline con tu PIN o Huella si tenés la sesión guardada.';
       }
       if (/access_denied|403/i.test(msg)) {
-        return 'Google rechazó el permiso de acceso. Intentá de nuevo eligiendo tu cuenta autorizada.';
+        return 'Google bloqueó el permiso de Calendar/Tareas. Si estás usando tu app privada, agregá tu Gmail en Google Cloud Console → Pantalla de consentimiento de OAuth → Usuarios de prueba (Test users), o en la pantalla de aviso tocá «Configuración avanzada» → «Ir a … (no seguro)» → «Continuar».';
       }
       return msg || 'No se pudo completar el inicio de sesión con Gmail.';
   }

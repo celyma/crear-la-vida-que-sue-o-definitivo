@@ -46,6 +46,13 @@ import type {
   UserSecurity,
   UserServiceRates,
   UserSettings,
+  AgendaCategory,
+  AgendaItem,
+  AgendaItemKind,
+  AgendaPriority,
+  AgendaRecurrence,
+  AgendaSource,
+  AgendaSyncState,
 } from '../types.ts';
 import { deleteInvoiceFileBlob, saveInvoiceFileBlob } from './invoiceFileStore.ts';
 import { roundMoney } from './currency.ts';
@@ -1948,5 +1955,295 @@ export async function removeAlertState(uid: string, rawAlertKey: string): Promis
     path
   );
 }
+
+const ALLOWED_AGENDA_KINDS = new Set<AgendaItemKind>(['event', 'task', 'reminder', 'note']);
+const ALLOWED_AGENDA_CATEGORIES = new Set<AgendaCategory>([
+  'trabajo',
+  'personal',
+  'bienestar',
+  'proyectos',
+]);
+const ALLOWED_AGENDA_PRIORITIES = new Set<AgendaPriority>(['alta', 'media', 'baja']);
+const ALLOWED_AGENDA_RECURRENCES = new Set<AgendaRecurrence>([
+  'none',
+  'daily',
+  'weekly',
+  'monthly',
+]);
+const ALLOWED_AGENDA_SOURCES = new Set<AgendaSource>([
+  'local',
+  'google_calendar',
+  'google_tasks',
+  'clara',
+]);
+const ALLOWED_AGENDA_SYNC_STATES = new Set<AgendaSyncState>([
+  'synced',
+  'pending_push',
+  'pending_delete',
+]);
+
+function normalizeDateOrEmpty(val?: string): string {
+  const raw = (val || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+}
+
+function normalizeTimeOrEmpty(val?: string): string {
+  const raw = (val || '').trim();
+  const match = raw.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!match) return '';
+  return `${String(Number(match[1])).padStart(2, '0')}:${match[2]}`;
+}
+
+function normalizeSafeIdOrEmpty(val?: string): string {
+  const raw = (val || '').trim().slice(0, 128);
+  return /^[a-zA-Z0-9_-]+$/.test(raw) ? raw : '';
+}
+
+export interface AgendaItemInput {
+  kind: AgendaItemKind;
+  title: string;
+  description?: string;
+  category?: AgendaCategory;
+  priority?: AgendaPriority;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  completed?: boolean;
+  recurrence?: AgendaRecurrence;
+  source?: AgendaSource;
+  externalId?: string;
+  externalCalendarId?: string;
+  syncState?: AgendaSyncState;
+  location?: string;
+  parentTaskId?: string;
+  completedAt?: string;
+}
+
+export function subscribeAgendaItems(
+  uid: string,
+  onData: (items: AgendaItem[]) => void,
+  onErrorMsg: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/agendaItems`;
+  const q = query(
+    collection(db, 'users', uid, 'agendaItems'),
+    where('ownerId', '==', uid),
+    limit(400)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<AgendaItem, 'id'>),
+      }));
+      list.sort((a, b) => {
+        const da = a.date || '9999-99-99';
+        const dbDate = b.date || '9999-99-99';
+        if (da !== dbDate) return da.localeCompare(dbDate);
+        const ta = a.startTime || '99:99';
+        const tb = b.startTime || '99:99';
+        if (ta !== tb) return ta.localeCompare(tb);
+        return (a.title || '').localeCompare(b.title || '');
+      });
+      onData(list);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      onErrorMsg('Error al cargar tu Agenda. Tus datos guardados en el dispositivo siguen seguros.');
+      console.error('Firestore listener error:', path, err);
+    }
+  );
+}
+
+export async function createAgendaItem(
+  uid: string,
+  input: AgendaItemInput,
+  explicitId?: string
+): Promise<AgendaItem> {
+  const safeExplicit = explicitId && /^[a-zA-Z0-9_-]{1,64}$/.test(explicitId) ? explicitId : '';
+  const id = safeExplicit || assertSafeId('ag');
+  const path = `users/${uid}/agendaItems/${id}`;
+  const title = clampStr(input.title || '', 120);
+  if (!title) {
+    throw new Error('Escribí un título antes de guardar en la Agenda.');
+  }
+
+  const kind: AgendaItemKind = ALLOWED_AGENDA_KINDS.has(input.kind) ? input.kind : 'task';
+  const category: AgendaCategory =
+    input.category && ALLOWED_AGENDA_CATEGORIES.has(input.category) ? input.category : 'personal';
+  const priority: AgendaPriority =
+    input.priority && ALLOWED_AGENDA_PRIORITIES.has(input.priority) ? input.priority : 'media';
+  const recurrence: AgendaRecurrence =
+    input.recurrence && ALLOWED_AGENDA_RECURRENCES.has(input.recurrence) ? input.recurrence : 'none';
+  const source: AgendaSource =
+    input.source && ALLOWED_AGENDA_SOURCES.has(input.source) ? input.source : 'local';
+  const syncState: AgendaSyncState =
+    input.syncState && ALLOWED_AGENDA_SYNC_STATES.has(input.syncState)
+      ? input.syncState
+      : 'pending_push';
+  const completed = Boolean(input.completed);
+  const nowMs = Date.now();
+  const payload = {
+    ownerId: uid,
+    kind,
+    title,
+    description: clampStr(input.description || '', 600),
+    category,
+    priority,
+    date: normalizeDateOrEmpty(input.date),
+    startTime: normalizeTimeOrEmpty(input.startTime),
+    endTime: normalizeTimeOrEmpty(input.endTime),
+    completed,
+    recurrence,
+    source,
+    externalId: clampStr(input.externalId || '', 240),
+    externalCalendarId: clampStr(input.externalCalendarId || '', 240),
+    syncState,
+    location: clampStr(input.location || '', 200),
+    parentTaskId: normalizeSafeIdOrEmpty(input.parentTaskId),
+    completedAt: clampStr(completed ? input.completedAt || new Date().toISOString() : '', 64),
+    updatedAtMs: nowMs,
+  };
+
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'agendaItems', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    OperationType.CREATE,
+    path
+  );
+
+  return { id, ...payload };
+}
+
+export async function updateAgendaItem(
+  uid: string,
+  id: string,
+  patch: Partial<AgendaItemInput>,
+  existing?: AgendaItem
+): Promise<void> {
+  const path = `users/${uid}/agendaItems/${id}`;
+  const updateData: Record<string, unknown> = {
+    updatedAtMs: Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (patch.kind !== undefined && ALLOWED_AGENDA_KINDS.has(patch.kind)) {
+    updateData.kind = patch.kind;
+  }
+  if (patch.title !== undefined) {
+    const cleanTitle = clampStr(patch.title, 120);
+    if (!cleanTitle) throw new Error('El título no puede quedar vacío.');
+    updateData.title = cleanTitle;
+  }
+  if (patch.description !== undefined) {
+    updateData.description = clampStr(patch.description, 600);
+  }
+  if (patch.category !== undefined && ALLOWED_AGENDA_CATEGORIES.has(patch.category)) {
+    updateData.category = patch.category;
+  }
+  if (patch.priority !== undefined && ALLOWED_AGENDA_PRIORITIES.has(patch.priority)) {
+    updateData.priority = patch.priority;
+  }
+  if (patch.date !== undefined) {
+    updateData.date = normalizeDateOrEmpty(patch.date);
+  }
+  if (patch.startTime !== undefined) {
+    updateData.startTime = normalizeTimeOrEmpty(patch.startTime);
+  }
+  if (patch.endTime !== undefined) {
+    updateData.endTime = normalizeTimeOrEmpty(patch.endTime);
+  }
+  if (patch.completed !== undefined) {
+    updateData.completed = Boolean(patch.completed);
+    updateData.completedAt = patch.completed
+      ? clampStr(patch.completedAt || existing?.completedAt || new Date().toISOString(), 64)
+      : '';
+  } else if (patch.completedAt !== undefined) {
+    updateData.completedAt = clampStr(patch.completedAt, 64);
+  }
+  if (patch.recurrence !== undefined && ALLOWED_AGENDA_RECURRENCES.has(patch.recurrence)) {
+    updateData.recurrence = patch.recurrence;
+  }
+  if (patch.source !== undefined && ALLOWED_AGENDA_SOURCES.has(patch.source)) {
+    updateData.source = patch.source;
+  }
+  if (patch.externalId !== undefined) {
+    updateData.externalId = clampStr(patch.externalId, 240);
+  }
+  if (patch.externalCalendarId !== undefined) {
+    updateData.externalCalendarId = clampStr(patch.externalCalendarId, 240);
+  }
+  if (patch.syncState !== undefined && ALLOWED_AGENDA_SYNC_STATES.has(patch.syncState)) {
+    updateData.syncState = patch.syncState;
+  }
+  if (patch.location !== undefined) {
+    updateData.location = clampStr(patch.location, 200);
+  }
+  if (patch.parentTaskId !== undefined) {
+    updateData.parentTaskId = normalizeSafeIdOrEmpty(patch.parentTaskId);
+  }
+
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'agendaItems', id), updateData),
+    OperationType.UPDATE,
+    path
+  );
+}
+
+export async function toggleAgendaItemComplete(
+  uid: string,
+  id: string,
+  completed: boolean,
+  syncState: AgendaSyncState = 'pending_push'
+): Promise<void> {
+  await updateAgendaItem(uid, id, {
+    completed,
+    completedAt: completed ? new Date().toISOString() : '',
+    syncState,
+  });
+}
+
+export async function removeAgendaItem(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/agendaItems/${id}`;
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'agendaItems', id)),
+    OperationType.DELETE,
+    path
+  );
+}
+
+export async function restoreAgendaItem(
+  uid: string,
+  snapshot: Omit<AgendaItem, 'createdAt' | 'updatedAt'>
+): Promise<AgendaItem> {
+  return createAgendaItem(
+    uid,
+    {
+      kind: snapshot.kind,
+      title: snapshot.title,
+      description: snapshot.description,
+      category: snapshot.category,
+      priority: snapshot.priority,
+      date: snapshot.date,
+      startTime: snapshot.startTime,
+      endTime: snapshot.endTime,
+      completed: snapshot.completed,
+      recurrence: snapshot.recurrence,
+      source: snapshot.source,
+      externalId: snapshot.externalId,
+      externalCalendarId: snapshot.externalCalendarId,
+      syncState: snapshot.syncState,
+      location: snapshot.location,
+      parentTaskId: snapshot.parentTaskId,
+      completedAt: snapshot.completedAt,
+    },
+    snapshot.id
+  );
+}
+
 
 

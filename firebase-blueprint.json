@@ -90,7 +90,7 @@
         "savedAmount": { "type": "number" },
         "currency": { "type": "string", "enum": ["ARS", "USD", "EUR"] },
         "targetDate": { "type": "string", "maxLength": 10 },
-        "illustration": { "type": "string", "enum": ["vacaciones", "mudarme_sola", "jubilacion", "gym", "autoregalo", "cumpleanos", "crear_meta", "metas"] },
+        "illustration": { "type": "string", "enum": ["vacaciones", "mudarme_sola", "jubilacion", "gym", "feriados", "autoregalo", "cumpleanos", "crear_meta", "metas"] },
         "status": { "type": "string", "enum": ["active", "completed"] },
         "completedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -360,6 +360,35 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "alertKey", "status", "snoozeUntilMs", "period", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "AgendaItem": {
+      "title": "AgendaItem",
+      "description": "Unified calendar event, task, reminder, or brain-dump note synchronized offline-first with Firestore and Google Calendar/Tasks",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["event", "task", "reminder", "note"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "enum": ["trabajo", "personal", "bienestar", "proyectos"] },
+        "priority": { "type": "string", "enum": ["alta", "media", "baja"] },
+        "date": { "type": "string", "maxLength": 10 },
+        "startTime": { "type": "string", "maxLength": 5 },
+        "endTime": { "type": "string", "maxLength": 5 },
+        "completed": { "type": "boolean" },
+        "recurrence": { "type": "string", "enum": ["none", "daily", "weekly", "monthly"] },
+        "source": { "type": "string", "enum": ["local", "google_calendar", "google_tasks", "clara"] },
+        "externalId": { "type": "string", "maxLength": 240 },
+        "externalCalendarId": { "type": "string", "maxLength": 240 },
+        "syncState": { "type": "string", "enum": ["synced", "pending_push", "pending_delete"] },
+        "location": { "type": "string", "maxLength": 200 },
+        "parentTaskId": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "title", "description", "category", "priority", "date", "startTime", "endTime", "completed", "recurrence", "source", "externalId", "externalCalendarId", "syncState", "location", "parentTaskId", "completedAt", "updatedAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -422,6 +451,10 @@
     "/users/{userId}/alertStates/{alertKey}": {
       "schema": { "$ref": "#/entities/AlertState" },
       "description": "Done, dismissed, and snoozed states for reminders and tasks across devices"
+    },
+    "/users/{userId}/agendaItems/{itemId}": {
+      "schema": { "$ref": "#/entities/AgendaItem" },
+      "description": "Unified calendar events, tasks, reminders, and notes with offline-first sync"
     }
   }
 }

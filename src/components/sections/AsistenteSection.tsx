@@ -35,6 +35,7 @@ import {
   resolveGoalIllustrationSrc,
   INCOME_CATEGORY_ICONS,
   parseGoalMeta,
+  type ClaraActionCard,
   type CurrencyCode,
   type Goal,
   type GoalContribution,
@@ -44,6 +45,7 @@ import {
   type TransactionType,
   type UserSettings,
 } from '../../types.ts';
+import { ClaraActionCardView } from '../ClaraActionCardView.tsx';
 import { IllustratedProgressBar, IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 
 interface AssistantRequestSummary {
@@ -109,7 +111,10 @@ interface AsistenteSectionProps {
     reply: string;
     sources?: unknown[];
     appliedChanges?: string[];
+    appliedCards?: ClaraActionCard[];
   }>;
+  onEditAgendaItem?: (itemId: string) => void;
+  onUndoActionCard?: (card: ClaraActionCard) => Promise<void>;
   isOnline: boolean;
   getAuthToken: () => Promise<string | null>;
   onNavigate: (section: SectionId) => void;
@@ -255,6 +260,8 @@ export function AsistenteSection({
   onContributeGoal,
   onCelebration,
   onAskAssistant,
+  onEditAgendaItem,
+  onUndoActionCard,
   isOnline,
   getAuthToken,
   onNavigate,
@@ -293,6 +300,7 @@ export function AsistenteSection({
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiAppliedChanges, setAiAppliedChanges] = useState<string[]>([]);
+  const [aiAppliedCards, setAiAppliedCards] = useState<ClaraActionCard[]>([]);
   const [aiHistory, setAiHistory] = useState<AssistantChatHistoryItem[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -339,6 +347,7 @@ export function AsistenteSection({
     setRecentMessages([]);
     setAiReply(null);
     setAiAppliedChanges([]);
+    setAiAppliedCards([]);
     setAiHistory([]);
     setAiError(null);
   }, [selectedPeriod]);
@@ -760,6 +769,7 @@ export function AsistenteSection({
     setAiLoading(true);
     setAiError(null);
     setAiAppliedChanges([]);
+    setAiAppliedCards([]);
     if (questionText) {
       pushChat('user', questionText);
     }
@@ -799,6 +809,7 @@ export function AsistenteSection({
       );
       setAiReply(result.reply);
       setAiAppliedChanges(result.appliedChanges || []);
+      setAiAppliedCards(result.appliedCards || []);
       if (questionText) {
         const nextIdx = aiHistory.slice(-4).length + 1;
         voice.speakIfAutoEnabled(`asistente-msg-${nextIdx}`, result.reply);
@@ -1532,18 +1543,43 @@ export function AsistenteSection({
                           }`}
                         >
                           <p className="whitespace-pre-line">{renderBoldText(item.text)}</p>
-                          {isLastAssistant && aiAppliedChanges.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {aiAppliedChanges.map((change, cIdx) => (
-                                <span
-                                  key={`${change}-${cIdx}`}
-                                  className="inline-flex items-center rounded-full border border-[#3C6E29]/35 bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-bold text-[#3C6E29]"
-                                >
-                                  {change}
-                                </span>
+                          {isLastAssistant && aiAppliedCards.length > 0 && (
+                            <div className="space-y-1.5 pt-1">
+                              {aiAppliedCards.map((card) => (
+                                <ClaraActionCardView
+                                  key={card.id}
+                                  card={card}
+                                  onEditAgendaItem={onEditAgendaItem}
+                                  onUndoActionCard={
+                                    onUndoActionCard
+                                      ? async (targetCard) => {
+                                          await onUndoActionCard(targetCard);
+                                          setAiAppliedCards((prev) =>
+                                            prev.map((c) =>
+                                              c.id === targetCard.id ? { ...c, undone: true } : c
+                                            )
+                                          );
+                                        }
+                                      : undefined
+                                  }
+                                />
                               ))}
                             </div>
                           )}
+                          {isLastAssistant &&
+                            aiAppliedChanges.length > 0 &&
+                            aiAppliedCards.length === 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {aiAppliedChanges.map((change, cIdx) => (
+                                  <span
+                                    key={`${change}-${cIdx}`}
+                                    className="inline-flex items-center rounded-full border border-[#3C6E29]/35 bg-[#E8F2DF] px-2 py-0.5 text-[10px] font-bold text-[#3C6E29]"
+                                  >
+                                    {change}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           {item.sender === 'assistant' && (
                             <div className="flex justify-end">
                               <button

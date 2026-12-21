@@ -1,0 +1,1763 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Clock,
+  CloudOff,
+  ListChecks,
+  Loader2,
+  MapPin,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Repeat,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  AGENDA_CATEGORIES,
+  AGENDA_PRIORITIES,
+  ILLUSTRATIONS,
+  type AgendaCategory,
+  type AgendaItem,
+  type AgendaItemKind,
+  type AgendaPriority,
+  type AgendaRecurrence,
+  type PaymentReminder,
+} from '../../types.ts';
+import type { AgendaItemInput } from '../../lib/firestoreService.ts';
+import type { CalendarEventItem } from '../../lib/googleCalendar.ts';
+import {
+  addDaysYmd,
+  addHourToTime,
+  addMonthsYmd,
+  buildDailyBriefing,
+  classifyBrainDumpLine,
+  detectTimeConflicts,
+  formatAgendaDateEs,
+  formatMonthTitleEs,
+  getAgendaItemIcon,
+  getAgendaKindLabel,
+  getMonthGridDates,
+  getWeekDates,
+  suggestStepsForGoal,
+} from '../../lib/agendaHelpers.ts';
+import { getTodayDateStr } from '../../lib/currency.ts';
+import { ConfirmModal, EmptyStateCard, PhotoIllustrationImg } from '../DoodleChrome.tsx';
+
+type AgendaViewMode = 'month' | 'week' | 'day' | 'tasks';
+
+const WEEKDAY_HEADERS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const DAY_HOURS = Array.from({ length: 16 }, (_, i) => `${String(i + 7).padStart(2, '0')}:00`);
+
+const RECURRENCE_LABELS: Record<AgendaRecurrence, string> = {
+  none: 'Sin repetir',
+  daily: 'Todos los días',
+  weekly: 'Cada semana',
+  monthly: 'Cada mes',
+};
+
+interface AgendaSectionProps {
+  items: AgendaItem[];
+  calendarEvents: CalendarEventItem[];
+  paymentReminders: PaymentReminder[];
+  isOnline: boolean;
+  googleConnected: boolean;
+  googleSyncing: boolean;
+  googleSyncQueueCount: number;
+  googleCalendarNeedsReconnect?: boolean;
+  googleSyncError?: string | null;
+  googleLastSyncedAt: string | null;
+  focusItemId?: string | null;
+  onClearFocusItem?: () => void;
+  onSyncGoogle: () => Promise<void>;
+  onCreateItem: (input: AgendaItemInput) => Promise<AgendaItem | null>;
+  onUpdateItem: (id: string, patch: Partial<AgendaItemInput>, existing?: AgendaItem) => Promise<void>;
+  onToggleComplete: (item: AgendaItem) => Promise<void>;
+  onDeleteItem: (item: AgendaItem) => Promise<void>;
+  onAskClaraDay?: (prompt: string) => void;
+}
+
+function getCategoryMeta(cat: AgendaCategory) {
+  return AGENDA_CATEGORIES.find((c) => c.id === cat) || AGENDA_CATEGORIES[1];
+}
+
+function getPriorityMeta(prio: AgendaPriority) {
+  return AGENDA_PRIORITIES.find((p) => p.id === prio) || AGENDA_PRIORITIES[1];
+}
+
+function getCalendarEventIcon(ev: CalendarEventItem): string {
+  if (ev.kind === 'holiday') return ILLUSTRATIONS.feriados;
+  if (ev.kind === 'birthday') return ILLUSTRATIONS.cumpleanos;
+  return getAgendaItemIcon({
+    kind: 'event',
+    title: ev.title,
+    description: ev.description,
+  });
+}
+
+function isSameGoogleEvent(localItems: AgendaItem[], ev: CalendarEventItem): boolean {
+  return localItems.some(
+    (item) =>
+      item.syncState !== 'pending_delete' &&
+      item.externalId &&
+      item.externalId === ev.id
+  );
+}
+
+export function AgendaSection({
+  items,
+  calendarEvents,
+  paymentReminders,
+  isOnline,
+  googleConnected,
+  googleSyncing,
+  googleSyncQueueCount,
+  googleCalendarNeedsReconnect = false,
+  googleSyncError = null,
+  googleLastSyncedAt,
+  focusItemId,
+  onClearFocusItem,
+  onSyncGoogle,
+  onCreateItem,
+  onUpdateItem,
+  onToggleComplete,
+  onDeleteItem,
+  onAskClaraDay,
+}: AgendaSectionProps) {
+  const todayStr = getTodayDateStr();
+  const [viewMode, setViewMode] = useState<AgendaViewMode>('month');
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [taskCategoryFilter, setTaskCategoryFilter] = useState<'all' | AgendaCategory>('all');
+  const [showCompletedTasks, setShowCompletedTasks] = useState(false);
+
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<AgendaItem | null>(null);
+  const [draft, setDraft] = useState<AgendaItemInput>({
+    kind: 'event',
+    title: '',
+    description: '',
+    category: 'personal',
+    priority: 'media',
+    date: todayStr,
+    startTime: '',
+    endTime: '',
+    completed: false,
+    recurrence: 'none',
+    location: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AgendaItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const [brainDumpText, setBrainDumpText] = useState('');
+  const [brainDumpBusy, setBrainDumpBusy] = useState(false);
+  const [brainDumpFeedback, setBrainDumpFeedback] = useState<string | null>(null);
+
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
+  const [splittingId, setSplittingId] = useState<string | null>(null);
+
+  const visibleItems = useMemo(
+    () => items.filter((i) => i.syncState !== 'pending_delete'),
+    [items]
+  );
+
+  const readOnlyCalendarEvents = useMemo(
+    () => calendarEvents.filter((ev) => !isSameGoogleEvent(visibleItems, ev)),
+    [calendarEvents, visibleItems]
+  );
+
+  useEffect(() => {
+    if (!focusItemId) return;
+    const found = visibleItems.find((i) => i.id === focusItemId);
+    if (found) {
+      if (found.date) setSelectedDate(found.date);
+      openEditModal(found);
+      onClearFocusItem?.();
+    } else {
+      onClearFocusItem?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusItemId]);
+
+  const dailyBriefing = useMemo(
+    () =>
+      buildDailyBriefing({
+        date: selectedDate,
+        items: visibleItems,
+        calendarEvents: readOnlyCalendarEvents,
+        reminders: paymentReminders,
+      }),
+    [selectedDate, visibleItems, readOnlyCalendarEvents, paymentReminders]
+  );
+
+  const itemsByDate = useMemo(() => {
+    const map = new Map<string, AgendaItem[]>();
+    for (const item of visibleItems) {
+      if (!item.date) continue;
+      const list = map.get(item.date) || [];
+      list.push(item);
+      map.set(item.date, list);
+    }
+    for (const [, list] of map.entries()) {
+      list.sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        const ta = a.startTime || '99:99';
+        const tb = b.startTime || '99:99';
+        if (ta !== tb) return ta.localeCompare(tb);
+        return a.title.localeCompare(b.title);
+      });
+    }
+    return map;
+  }, [visibleItems]);
+
+  const calEventsByDate = useMemo(() => {
+    const map = new Map<string, CalendarEventItem[]>();
+    for (const ev of readOnlyCalendarEvents) {
+      if (!ev.startDate) continue;
+      const list = map.get(ev.startDate) || [];
+      list.push(ev);
+      map.set(ev.startDate, list);
+    }
+    return map;
+  }, [readOnlyCalendarEvents]);
+
+  const payRemindersByDay = useMemo(() => {
+    const map = new Map<number, PaymentReminder[]>();
+    for (const r of paymentReminders) {
+      if (!r.enabled) continue;
+      const list = map.get(r.dueDay) || [];
+      list.push(r);
+      map.set(r.dueDay, list);
+    }
+    return map;
+  }, [paymentReminders]);
+
+  const monthCells = useMemo(() => getMonthGridDates(selectedDate), [selectedDate]);
+  const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
+
+  const selectedDayItems = useMemo(() => itemsByDate.get(selectedDate) || [], [itemsByDate, selectedDate]);
+  const selectedDayCalEvents = useMemo(
+    () => calEventsByDate.get(selectedDate) || [],
+    [calEventsByDate, selectedDate]
+  );
+  const selectedDayPayReminders = useMemo(
+    () => payRemindersByDay.get(Number(selectedDate.slice(8, 10))) || [],
+    [payRemindersByDay, selectedDate]
+  );
+
+  const subStepsByParent = useMemo(() => {
+    const map = new Map<string, AgendaItem[]>();
+    for (const item of visibleItems) {
+      if (!item.parentTaskId) continue;
+      const list = map.get(item.parentTaskId) || [];
+      list.push(item);
+      map.set(item.parentTaskId, list);
+    }
+    return map;
+  }, [visibleItems]);
+
+  const filteredTasks = useMemo(() => {
+    const prioOrder: Record<AgendaPriority, number> = { alta: 0, media: 1, baja: 2 };
+    return visibleItems
+      .filter((item) => !item.parentTaskId)
+      .filter((item) => item.kind === 'task' || item.kind === 'reminder' || item.kind === 'note')
+      .filter((item) => taskCategoryFilter === 'all' || item.category === taskCategoryFilter)
+      .filter((item) => showCompletedTasks || !item.completed)
+      .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        if (prioOrder[a.priority] !== prioOrder[b.priority]) {
+          return prioOrder[a.priority] - prioOrder[b.priority];
+        }
+        const da = a.date || '9999-99-99';
+        const db = b.date || '9999-99-99';
+        return da.localeCompare(db);
+      });
+  }, [visibleItems, taskCategoryFilter, showCompletedTasks]);
+
+  const draftConflicts = useMemo(() => {
+    if (!modalOpen || !draft.date || !draft.startTime) return [];
+    return detectTimeConflicts(visibleItems, {
+      id: editingItem?.id,
+      date: draft.date,
+      startTime: draft.startTime,
+      endTime: draft.endTime,
+    });
+  }, [modalOpen, draft.date, draft.startTime, draft.endTime, visibleItems, editingItem?.id]);
+
+  const openCreateModal = (opts?: { kind?: AgendaItemKind; date?: string; startTime?: string }) => {
+    setEditingItem(null);
+    setFormError(null);
+    const startTime = opts?.startTime || '';
+    setDraft({
+      kind: opts?.kind || (startTime ? 'event' : 'task'),
+      title: '',
+      description: '',
+      category: 'personal',
+      priority: 'media',
+      date: opts?.date ?? selectedDate,
+      startTime,
+      endTime: startTime ? addHourToTime(startTime, 60) : '',
+      completed: false,
+      recurrence: 'none',
+      location: '',
+      parentTaskId: '',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item: AgendaItem) => {
+    setEditingItem(item);
+    setFormError(null);
+    setDraft({
+      kind: item.kind,
+      title: item.title,
+      description: item.description,
+      category: item.category,
+      priority: item.priority,
+      date: item.date,
+      startTime: item.startTime,
+      endTime: item.endTime,
+      completed: item.completed,
+      recurrence: item.recurrence,
+      location: item.location,
+      parentTaskId: item.parentTaskId,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSaveModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.title.trim()) {
+      setFormError('Escribí un título corto para guardarlo en tu Agenda.');
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      const normalizedEnd =
+        draft.startTime && (!draft.endTime || draft.endTime <= draft.startTime)
+          ? addHourToTime(draft.startTime, 60)
+          : draft.endTime || '';
+      if (editingItem) {
+        await onUpdateItem(editingItem.id, { ...draft, endTime: normalizedEnd }, editingItem);
+      } else {
+        await onCreateItem({ ...draft, endTime: normalizedEnd });
+      }
+      setModalOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo guardar en la Agenda.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await onDeleteItem(deleteTarget);
+      setDeleteTarget(null);
+      if (editingItem?.id === deleteTarget.id) {
+        setModalOpen(false);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleShiftPeriod = (dir: -1 | 1) => {
+    if (viewMode === 'month') {
+      setSelectedDate((prev) => addMonthsYmd(prev, dir));
+    } else if (viewMode === 'week') {
+      setSelectedDate((prev) => addDaysYmd(prev, dir * 7));
+    } else {
+      setSelectedDate((prev) => addDaysYmd(prev, dir));
+    }
+  };
+
+  const periodTitle = useMemo(() => {
+    if (viewMode === 'month') return formatMonthTitleEs(selectedDate);
+    if (viewMode === 'week') {
+      const first = weekDates[0];
+      const last = weekDates[6];
+      return `${formatAgendaDateEs(first)} – ${formatAgendaDateEs(last)}`;
+    }
+    return formatAgendaDateEs(selectedDate, { long: true });
+  }, [viewMode, selectedDate, weekDates]);
+
+  const handleDragStart = (e: React.DragEvent, itemId: string) => {
+    setDraggingId(itemId);
+    e.dataTransfer.setData('text/plain', itemId);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDropOnDate = async (e: React.DragEvent, targetDate: string, targetTime?: string) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain') || draggingId;
+    setDraggingId(null);
+    setDropTargetKey(null);
+    if (!id) return;
+    const item = visibleItems.find((i) => i.id === id);
+    if (!item) return;
+    if (item.date === targetDate && (!targetTime || item.startTime === targetTime)) return;
+
+    const patch: Partial<AgendaItemInput> = { date: targetDate };
+    if (targetTime) {
+      patch.startTime = targetTime;
+      patch.endTime = addHourToTime(targetTime, 60);
+    }
+    await onUpdateItem(item.id, patch, item);
+  };
+
+  const handleBrainDumpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = brainDumpText.trim();
+    if (!raw) return;
+    setBrainDumpBusy(true);
+    setBrainDumpFeedback(null);
+    try {
+      const lines = raw
+        .split(/(?:\n+|;\s*)/)
+        .map((l) => l.replace(/^[-*•]\s*/, '').trim())
+        .filter((l) => l.length >= 3);
+      let createdCount = 0;
+      for (const line of lines) {
+        const parsed = classifyBrainDumpLine(line, todayStr);
+        if (!parsed.title) continue;
+        await onCreateItem({
+          kind: parsed.kind,
+          title: parsed.title,
+          date: parsed.date,
+          startTime: parsed.startTime,
+          endTime: parsed.startTime ? addHourToTime(parsed.startTime, 60) : '',
+          category: parsed.category,
+          priority: parsed.priority,
+          recurrence: parsed.recurrence,
+          source: 'clara',
+        });
+        createdCount += 1;
+      }
+      setBrainDumpText('');
+      setBrainDumpFeedback(
+        createdCount > 0
+          ? `Listo: Clara clasificó y guardó ${createdCount} elemento${createdCount === 1 ? '' : 's'} en tu Agenda.`
+          : 'No detecté ideas válidas para sumar.'
+      );
+    } finally {
+      setBrainDumpBusy(false);
+    }
+  };
+
+  const handleSplitIntoSteps = async (item: AgendaItem) => {
+    setSplittingId(item.id);
+    try {
+      const steps = suggestStepsForGoal(item.title);
+      for (const step of steps) {
+        await onCreateItem({
+          kind: 'task',
+          title: step,
+          category: item.category,
+          priority: item.priority,
+          date: item.date || selectedDate,
+          parentTaskId: item.id,
+          source: 'clara',
+        });
+      }
+      setExpandedTaskIds((prev) => ({ ...prev, [item.id]: true }));
+    } finally {
+      setSplittingId(null);
+    }
+  };
+
+  const renderItemChip = (item: AgendaItem, compact = false) => {
+    const cat = getCategoryMeta(item.category);
+    const isTask = item.kind === 'task';
+    return (
+      <div
+        key={item.id}
+        draggable
+        onDragStart={(e) => handleDragStart(e, item.id)}
+        onDragEnd={() => {
+          setDraggingId(null);
+          setDropTargetKey(null);
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          openEditModal(item);
+        }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            openEditModal(item);
+          }
+        }}
+        title={`${getAgendaKindLabel(item.kind)}: ${item.title} (arrastrá para reprogramar)`}
+        className={`group flex items-center gap-1 rounded-lg border px-1.5 py-0.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 ${
+          item.completed
+            ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 text-[#7B583E] line-through opacity-70'
+            : isTask
+            ? 'bg-[#FFFDF7] border-dashed border-[#4A2E1B]/45 text-[#4A2E1B]'
+            : item.kind === 'reminder'
+            ? 'bg-[#FAD3CB]/65 border-[#C5422D]/40 text-[#4A2E1B]'
+            : `${cat.bg} border-[#4A2E1B]/35 ${cat.text}`
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            void onToggleComplete(item);
+          }}
+          aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
+          className="shrink-0 cursor-pointer hover:scale-110 transition-transform"
+        >
+          {item.completed ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#3C6E29]" />
+          ) : isTask ? (
+            <Circle className="w-3.5 h-3.5 text-[#7B583E]" />
+          ) : item.kind === 'reminder' ? (
+            <Bell className="w-3 h-3 text-[#C5422D]" />
+          ) : (
+            <Clock className="w-3 h-3 opacity-80" />
+          )}
+        </button>
+        <img
+          src={getAgendaItemIcon(item)}
+          alt=""
+          className="w-4 h-4 rounded-full border border-[#4A2E1B]/25 bg-[#FAF4E4] object-cover shrink-0 select-none pointer-events-none"
+          draggable={false}
+        />
+        {!compact && item.startTime && (
+          <span className="text-[10px] font-bold shrink-0 opacity-80">{item.startTime}</span>
+        )}
+        <span className="text-[11px] font-semibold truncate flex-1">{item.title}</span>
+        {item.syncState !== 'synced' && (
+          <span
+            title="Pendiente de sincronizar con Google Calendar"
+            className="w-1.5 h-1.5 rounded-full bg-[#F58E3C] shrink-0"
+          />
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="h-full min-h-0 overflow-y-auto overscroll-contain pr-0.5 space-y-4 sm:space-y-5 pb-6">
+      {/* HEADER */}
+      <header className="doodle-card p-4 sm:p-5 flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <PhotoIllustrationImg
+            src={ILLUSTRATIONS.agenda}
+            alt="Agenda y tareas"
+            framed
+            className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
+          />
+          <div className="min-w-0">
+            <h1 className="font-display font-bold text-xl sm:text-2xl text-[#4A2E1B] leading-tight">
+              Agenda y tareas
+            </h1>
+            <p className="text-xs sm:text-sm text-[#7B583E] mt-0.5">
+              Calendario, eventos, tareas, recordatorios y sincronización doble offline-first con tu Google Calendar.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={googleSyncing || !isOnline}
+            onClick={() => void onSyncGoogle()}
+            className={`doodle-pill-btn px-3.5 py-2 text-xs sm:text-sm font-display font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 min-h-[42px] ${
+              googleCalendarNeedsReconnect
+                ? 'bg-[#FAD3CB] hover:bg-[#F5B5A8]'
+                : googleConnected
+                ? 'bg-[#E8F2DF] hover:bg-[#D8EAC8]'
+                : 'bg-[#FFFDF7] hover:bg-[#FBF5E6]'
+            }`}
+          >
+            {googleSyncing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : !isOnline ? (
+              <CloudOff className="w-4 h-4 text-[#B85B14]" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
+            )}
+            <span>
+              {googleCalendarNeedsReconnect
+                ? 'Reconectar Google'
+                : googleConnected
+                ? 'Sincronizar'
+                : 'Conectar Google'}
+            </span>
+            {googleSyncQueueCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 text-[10px] rounded-full bg-[#F58E3C] text-[#FFFDF7] font-bold">
+                {googleSyncQueueCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openCreateModal({ date: selectedDate, kind: viewMode === 'tasks' ? 'task' : 'event' })}
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-2 text-xs sm:text-sm font-display font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[42px]"
+          >
+            <Plus className="w-4 h-4 stroke-[2.6]" />
+            <span>Agregar</span>
+          </button>
+        </div>
+      </header>
+
+      {/* BRIEFING STRIP ("Mi día de hoy") */}
+      <section className="doodle-card p-3.5 sm:p-4 bg-[#FFF8E3] flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-3 min-w-0">
+          <PhotoIllustrationImg
+            src={ILLUSTRATIONS.contadoraAvatar}
+            alt="Clara"
+            framed
+            className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+          />
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] capitalize">
+                {dailyBriefing.headline}
+              </p>
+              {googleSyncQueueCount > 0 && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FCE79C] border border-[#4A2E1B]/30 text-[#4A2E1B]">
+                  {googleSyncQueueCount} pendiente{googleSyncQueueCount === 1 ? '' : 's'} de subir
+                </span>
+              )}
+              {!isOnline && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FAD3CB] border border-[#4A2E1B]/30 text-[#4A2E1B]">
+                  Modo offline activo
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm text-[#63442F] leading-snug">
+              {dailyBriefing.summaryText}
+            </p>
+            {googleSyncError && (
+              <p className="text-[11px] font-bold text-[#A23220]">
+                {googleSyncError}
+              </p>
+            )}
+            {googleLastSyncedAt && (
+              <p className="text-[11px] text-[#7B583E]">
+                {googleConnected ? 'Sincronización doble activa (Calendar + Tareas) · ' : ''}
+                Última sincronización Google:{' '}
+                {new Date(googleLastSyncedAt).toLocaleString('es-AR', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            )}
+            {!googleConnected && (
+              <p className="text-[11px] text-[#7B583E] leading-snug">
+                ¿Te sale «Google no ha verificado esta aplicación»? Es normal en tu app privada: tocá{' '}
+                <strong className="text-[#4A2E1B]">Configuración avanzada → Ir a … (no seguro) → Continuar</strong>.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#4A2E1B]">
+            <span className="px-2.5 py-1 rounded-full bg-[#FFFDF7] border border-[#4A2E1B]/25">
+              {dailyBriefing.eventsCount} evento{dailyBriefing.eventsCount === 1 ? '' : 's'}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-[#FFFDF7] border border-[#4A2E1B]/25">
+              {dailyBriefing.tasksPendingCount} tarea{dailyBriefing.tasksPendingCount === 1 ? '' : 's'}
+            </span>
+            {dailyBriefing.conflictsCount > 0 && (
+              <span className="px-2.5 py-1 rounded-full bg-[#FAD3CB] border border-[#C5422D]/50 text-[#A23220] inline-flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Superposición
+              </span>
+            )}
+          </div>
+          {onAskClaraDay && (
+            <button
+              type="button"
+              onClick={() =>
+                onAskClaraDay(
+                  selectedDate === todayStr
+                    ? 'Clara, dame mi resumen matutino de Mi día de hoy con prioridades y bloques libres.'
+                    : `Clara, revisame qué tengo el ${formatAgendaDateEs(selectedDate, { long: true })} y sugerime bloques libres.`
+                )
+              }
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C]/60 px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[36px]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#F58E3C]" />
+              <span>Resumir con Clara</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* VIEW SWITCHER & PERIOD CONTROLS */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div
+          role="tablist"
+          aria-label="Vistas de agenda"
+          className="inline-flex items-center gap-1 p-1 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] w-full sm:w-auto overflow-x-auto"
+        >
+          {(
+            [
+              { id: 'month', label: 'Mensual', icon: CalendarDays },
+              { id: 'week', label: 'Semanal', icon: CalendarDays },
+              { id: 'day', label: 'Diaria', icon: Clock },
+              { id: 'tasks', label: 'Tareas', icon: ListChecks },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = viewMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setViewMode(tab.id)}
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[38px] ${
+                  active
+                    ? 'bg-[#FCE79C] text-[#4A2E1B] border border-[#4A2E1B]/40'
+                    : 'text-[#7B583E] hover:bg-[#FBF5E6]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {viewMode !== 'tasks' && (
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => handleShiftPeriod(-1)}
+              aria-label="Período anterior"
+              className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4 text-[#4A2E1B]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedDate(todayStr)}
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1.5 text-xs font-display font-bold cursor-pointer min-h-[36px]"
+            >
+              Hoy
+            </button>
+            <span className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] px-1 capitalize text-center min-w-[140px]">
+              {periodTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleShiftPeriod(1)}
+              aria-label="Período siguiente"
+              className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4 text-[#4A2E1B]" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* MONTH VIEW */}
+      {viewMode === 'month' && (
+        <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4">
+          <div className="doodle-card p-2 sm:p-3.5 overflow-hidden">
+            <div className="grid grid-cols-7 gap-1 mb-1.5">
+              {WEEKDAY_HEADERS.map((wd) => (
+                <div
+                  key={wd}
+                  className="text-center text-[11px] sm:text-xs font-display font-bold text-[#7B583E] py-1"
+                >
+                  {wd}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {monthCells.map((cell) => {
+                const isToday = cell.date === todayStr;
+                const isSelected = cell.date === selectedDate;
+                const dayItems = itemsByDate.get(cell.date) || [];
+                const dayCal = calEventsByDate.get(cell.date) || [];
+                const dayNum = Number(cell.date.slice(8, 10));
+                const dayPay = cell.inCurrentMonth ? payRemindersByDay.get(dayNum) || [] : [];
+                const isDropTarget = dropTargetKey === `day:${cell.date}`;
+                const totalEntries = dayItems.length + dayCal.length + dayPay.length;
+
+                return (
+                  <div
+                    key={cell.date}
+                    onClick={() => setSelectedDate(cell.date)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDropTargetKey(`day:${cell.date}`);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetKey === `day:${cell.date}`) setDropTargetKey(null);
+                    }}
+                    onDrop={(e) => void handleDropOnDate(e, cell.date)}
+                    className={`min-h-[68px] sm:min-h-[96px] rounded-xl border p-1 sm:p-1.5 flex flex-col gap-1 transition-colors cursor-pointer min-w-0 ${
+                      isDropTarget
+                        ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] border-dashed'
+                        : isSelected
+                        ? 'bg-[#FFF5D1] border-2 border-[#4A2E1B]'
+                        : isToday
+                        ? 'bg-[#E8F2DF]/70 border-2 border-[#3C6E29]/60'
+                        : cell.inCurrentMonth
+                        ? 'bg-[#FFFDF7] border-[#4A2E1B]/15 hover:border-[#4A2E1B]/45'
+                        : 'bg-[#F5EFE0]/60 border-[#4A2E1B]/10 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-xs sm:text-[13px] font-display font-bold leading-none ${
+                          isToday
+                            ? 'px-1.5 py-0.5 rounded-full bg-[#3C6E29] text-[#FFFDF7]'
+                            : 'text-[#4A2E1B]'
+                        }`}
+                      >
+                        {dayNum}
+                      </span>
+                      {dayCal.some((e) => e.kind === 'holiday') && (
+                        <PhotoIllustrationImg
+                          src={ILLUSTRATIONS.feriados}
+                          alt="Feriado"
+                          className="w-5 h-5"
+                        />
+                      )}
+                      {dayCal.some((e) => e.kind === 'birthday') && (
+                        <PhotoIllustrationImg
+                          src={ILLUSTRATIONS.cumpleanos}
+                          alt="Cumpleaños"
+                          className="w-5 h-5"
+                        />
+                      )}
+                    </div>
+
+                    {/* Desktop/Tablet chips */}
+                    <div className="hidden sm:flex flex-col gap-0.5 min-w-0">
+                      {dayItems.slice(0, 2).map((item) => renderItemChip(item, true))}
+                      {dayItems.length < 2 &&
+                        dayCal.slice(0, 2 - dayItems.length).map((ev) => (
+                          <div
+                            key={ev.id}
+                            className={`flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10.5px] font-semibold truncate border ${
+                              ev.kind === 'holiday'
+                                ? 'bg-[#E3EEF7] border-[#285075]/30 text-[#285075]'
+                                : ev.kind === 'birthday'
+                                ? 'bg-[#FAD3CB]/70 border-[#A23220]/30 text-[#7A2F22]'
+                                : 'bg-[#FBF5E6] border-[#4A2E1B]/20 text-[#4A2E1B]'
+                            }`}
+                          >
+                            <span className="truncate">{ev.title}</span>
+                          </div>
+                        ))}
+                      {totalEntries > 2 && (
+                        <span className="text-[10px] font-bold text-[#7B583E] px-1">
+                          +{totalEntries - 2} más
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Mobile count dots */}
+                    {totalEntries > 0 && (
+                      <div className="flex sm:hidden flex-wrap items-center gap-1 mt-auto">
+                        {dayItems.slice(0, 3).map((i) => (
+                          <span
+                            key={i.id}
+                            className={`w-2 h-2 rounded-full ${
+                              i.completed
+                                ? 'bg-[#A5C48D]'
+                                : i.kind === 'event'
+                                ? 'bg-[#F58E3C]'
+                                : i.kind === 'reminder'
+                                ? 'bg-[#C5422D]'
+                                : 'bg-[#4A2E1B]'
+                            }`}
+                          />
+                        ))}
+                        {dayCal.length > 0 && (
+                          <span className="w-2 h-2 rounded-full bg-[#3B7CA8]" />
+                        )}
+                        {totalEntries > 3 && (
+                          <span className="text-[9px] font-bold text-[#7B583E]">+{totalEntries - 3}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Selected Day Detail Panel */}
+          <aside className="doodle-card p-4 space-y-3 h-fit">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#7B583E]">
+                  Día seleccionado
+                </p>
+                <h2 className="font-display font-bold text-lg text-[#4A2E1B] capitalize">
+                  {formatAgendaDateEs(selectedDate, { long: true })}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => openCreateModal({ date: selectedDate, kind: 'event' })}
+                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1.5 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 min-h-[36px]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Sumar
+              </button>
+            </div>
+
+            {selectedDayItems.length === 0 &&
+            selectedDayCalEvents.length === 0 &&
+            selectedDayPayReminders.length === 0 ? (
+              <div className="py-5 text-center space-y-2 border-2 border-dashed border-[#4A2E1B]/15 rounded-2xl bg-[#FBF5E6]/60 px-3">
+                <PhotoIllustrationImg
+                  src={ILLUSTRATIONS.agendaEvento}
+                  alt=""
+                  className="w-12 h-12 mx-auto"
+                />
+                <p className="text-xs font-semibold text-[#7B583E]">
+                  No tenés nada cargado este día. Tocá &ldquo;Sumar&rdquo; o arrastrá un elemento desde otro día.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {selectedDayItems.map((item) => {
+                  const cat = getCategoryMeta(item.category);
+                  const prio = getPriorityMeta(item.priority);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-2.5 rounded-2xl border-2 flex items-start gap-2.5 transition-colors ${
+                        item.completed
+                          ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 opacity-75'
+                          : 'bg-[#FFFDF7] border-[#4A2E1B]/25'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void onToggleComplete(item)}
+                        aria-label={item.completed ? 'Marcar pendiente' : 'Marcar completado'}
+                        className="mt-0.5 shrink-0 cursor-pointer"
+                      >
+                        {item.completed ? (
+                          <CheckCircle2 className="w-5 h-5 text-[#3C6E29]" />
+                        ) : (
+                          <Circle className="w-5 h-5 text-[#7B583E]" />
+                        )}
+                      </button>
+                      <PhotoIllustrationImg
+                        src={getAgendaItemIcon(item)}
+                        alt=""
+                        framed
+                        className="w-10 h-10 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p
+                          className={`text-sm font-display font-bold text-[#4A2E1B] leading-snug ${
+                            item.completed ? 'line-through' : ''
+                          }`}
+                        >
+                          {item.title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {item.startTime && (
+                            <span className="text-[11px] font-bold text-[#63442F] inline-flex items-center gap-0.5">
+                              <Clock className="w-3 h-3" />
+                              {item.startTime}
+                              {item.endTime ? `–${item.endTime}` : ''}
+                            </span>
+                          )}
+                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${cat.bg} ${cat.text}`}>
+                            {cat.label}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${prio.badge}`}>
+                            {prio.label}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(item)}
+                        aria-label="Editar"
+                        className="p-1.5 rounded-full hover:bg-[#FCE79C] cursor-pointer shrink-0"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {selectedDayCalEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="p-2.5 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-start gap-2.5"
+                  >
+                    <PhotoIllustrationImg
+                      src={getCalendarEventIcon(ev)}
+                      alt=""
+                      framed
+                      className="w-9 h-9 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-display font-bold text-[#4A2E1B] leading-snug">
+                        {ev.title}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#7B583E]">
+                        Google Calendar {ev.startTimeLabel ? `· ${ev.startTimeLabel}` : '· Todo el día'}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+
+                {selectedDayPayReminders.map((r) => (
+                  <div
+                    key={r.id}
+                    className="p-2.5 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex items-start gap-2.5"
+                  >
+                    <PhotoIllustrationImg
+                      src={ILLUSTRATIONS.avisos}
+                      alt=""
+                      className="w-9 h-9 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-display font-bold text-[#4A2E1B]">{r.name}</p>
+                      <p className="text-[11px] font-semibold text-[#7A2F22]">
+                        Vencimiento mensual · {r.category}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {dailyBriefing.freeBlocks.length > 0 && (
+              <div className="pt-2 border-t border-[#4A2E1B]/10 space-y-1.5">
+                <p className="text-[11px] font-display font-bold text-[#3C6E29]">
+                  Bloques libres sugeridos
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {dailyBriefing.freeBlocks.slice(0, 3).map((b) => (
+                    <button
+                      key={`${b.start}-${b.end}`}
+                      type="button"
+                      onClick={() => openCreateModal({ date: selectedDate, startTime: b.start, kind: 'event' })}
+                      className="px-2.5 py-1 rounded-full bg-[#E8F2DF] hover:bg-[#D8EAC8] border border-[#3C6E29]/30 text-[11px] font-bold text-[#3C6E29] cursor-pointer"
+                    >
+                      + {b.start}–{b.end}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* WEEK VIEW */}
+      {viewMode === 'week' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 gap-2.5">
+          {weekDates.map((d) => {
+            const isToday = d === todayStr;
+            const isSelected = d === selectedDate;
+            const dayItems = itemsByDate.get(d) || [];
+            const dayCal = calEventsByDate.get(d) || [];
+            const isDrop = dropTargetKey === `week:${d}`;
+
+            return (
+              <div
+                key={d}
+                onClick={() => setSelectedDate(d)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDropTargetKey(`week:${d}`);
+                }}
+                onDragLeave={() => {
+                  if (dropTargetKey === `week:${d}`) setDropTargetKey(null);
+                }}
+                onDrop={(e) => void handleDropOnDate(e, d)}
+                className={`doodle-card p-2.5 min-h-[170px] flex flex-col gap-2 cursor-pointer transition-colors ${
+                  isDrop
+                    ? 'bg-[#FCE79C] border-dashed'
+                    : isSelected
+                    ? 'bg-[#FFF5D1]'
+                    : isToday
+                    ? 'bg-[#E8F2DF]/65'
+                    : 'bg-[#FFFDF7]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 pb-1 border-b border-[#4A2E1B]/10">
+                  <span className="font-display font-bold text-xs capitalize text-[#4A2E1B]">
+                    {formatAgendaDateEs(d)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openCreateModal({ date: d, kind: 'task' });
+                    }}
+                    aria-label={`Agregar el ${d}`}
+                    className="w-6 h-6 rounded-full bg-[#FCE79C] hover:bg-[#F6D55C] border border-[#4A2E1B]/40 flex items-center justify-center cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 flex-1">
+                  {dayItems.map((item) => renderItemChip(item))}
+                  {dayCal.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex items-center gap-1.5 rounded-lg bg-[#FBF5E6] border border-[#4A2E1B]/20 px-1.5 py-1 text-[11px] font-semibold text-[#4A2E1B]"
+                    >
+                      <PhotoIllustrationImg
+                        src={getCalendarEventIcon(ev)}
+                        alt=""
+                        className="w-4 h-4 shrink-0"
+                      />
+                      <span className="truncate">{ev.title}</span>
+                    </div>
+                  ))}
+                  {dayItems.length === 0 && dayCal.length === 0 && (
+                    <p className="text-[11px] text-[#7B583E]/70 italic pt-2">Libre</p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* DAY VIEW */}
+      {viewMode === 'day' && (
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+          <div className="doodle-card p-3 sm:p-4 space-y-1">
+            <h2 className="font-display font-bold text-base text-[#4A2E1B] mb-2">
+              Bloques horarios · Tocá una hora para agendar o arrastrá un evento
+            </h2>
+            <div className="divide-y divide-[#4A2E1B]/10">
+              {DAY_HOURS.map((hour) => {
+                const hourPrefix = hour.slice(0, 2);
+                const slotItems = selectedDayItems.filter((i) => i.startTime?.startsWith(hourPrefix));
+                const isDrop = dropTargetKey === `hour:${hour}`;
+                return (
+                  <div
+                    key={hour}
+                    onClick={() => openCreateModal({ date: selectedDate, startTime: hour, kind: 'event' })}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDropTargetKey(`hour:${hour}`);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetKey === `hour:${hour}`) setDropTargetKey(null);
+                    }}
+                    onDrop={(e) => void handleDropOnDate(e, selectedDate, hour)}
+                    className={`flex items-start gap-3 py-2 px-2 rounded-xl cursor-pointer transition-colors min-h-[52px] ${
+                      isDrop ? 'bg-[#FCE79C] ring-2 ring-[#4A2E1B] ring-inset' : 'hover:bg-[#FBF5E6]/80'
+                    }`}
+                  >
+                    <span className="w-12 shrink-0 text-xs font-display font-bold text-[#7B583E] pt-1">
+                      {hour}
+                    </span>
+                    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                      {slotItems.map((item) => renderItemChip(item))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <aside className="space-y-4">
+            <div className="doodle-card p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display font-bold text-sm text-[#4A2E1B]">
+                  Sin horario / Tareas del día
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => openCreateModal({ date: selectedDate, kind: 'task' })}
+                  className="text-xs font-bold text-[#B85B14] hover:underline cursor-pointer"
+                >
+                  + Tarea
+                </button>
+              </div>
+              {selectedDayItems.filter((i) => !i.startTime).length === 0 ? (
+                <p className="text-xs text-[#7B583E]">No hay tareas sin horario para hoy.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {selectedDayItems
+                    .filter((i) => !i.startTime)
+                    .map((item) => renderItemChip(item))}
+                </div>
+              )}
+            </div>
+
+            {selectedDayCalEvents.length > 0 && (
+              <div className="doodle-card p-4 space-y-2">
+                <h3 className="font-display font-bold text-sm text-[#4A2E1B]">Google Calendar</h3>
+                <div className="space-y-2">
+                  {selectedDayCalEvents.map((ev) => (
+                    <div key={ev.id} className="flex items-center gap-2.5">
+                      <PhotoIllustrationImg
+                        src={getCalendarEventIcon(ev)}
+                        alt=""
+                        framed
+                        className="w-8 h-8 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#4A2E1B] truncate">{ev.title}</p>
+                        <p className="text-[11px] text-[#7B583E]">
+                          {ev.startTimeLabel || 'Todo el día'}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="doodle-card p-4 space-y-2 bg-[#E8F2DF]/55">
+              <h3 className="font-display font-bold text-sm text-[#3C6E29]">Bloques libres</h3>
+              {dailyBriefing.freeBlocks.length === 0 ? (
+                <p className="text-xs text-[#3C6E29]/80">Día completo ocupado.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {dailyBriefing.freeBlocks.map((b) => (
+                    <button
+                      key={`${b.start}-${b.end}`}
+                      type="button"
+                      onClick={() => openCreateModal({ date: selectedDate, startTime: b.start, kind: 'event' })}
+                      className="w-full text-left px-3 py-2 rounded-xl bg-[#FFFDF7] border border-[#3C6E29]/30 text-xs font-bold text-[#3C6E29] hover:bg-[#FCE79C]/50 cursor-pointer flex items-center justify-between"
+                    >
+                      <span>
+                        {b.start} – {b.end}
+                      </span>
+                      <span className="text-[11px] opacity-80">{b.minutes} min</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* TASKS / BRAIN DUMP VIEW */}
+      {viewMode === 'tasks' && (
+        <div className="space-y-4">
+          {/* Vaciado Mental */}
+          <form onSubmit={handleBrainDumpSubmit} className="doodle-card p-4 bg-[#FFF8E3] space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <PhotoIllustrationImg
+                src={ILLUSTRATIONS.agendaTarea}
+                alt=""
+                framed
+                className="w-10 h-10 shrink-0"
+              />
+              <div>
+                <h2 className="font-display font-bold text-base text-[#4A2E1B]">
+                  Vaciado mental rápido
+                </h2>
+                <p className="text-xs text-[#7B583E]">
+                  Escribí ideas sueltas o pendientes (uno por línea). Se clasifican solos en evento, tarea, recordatorio o nota.
+                </p>
+              </div>
+            </div>
+            <textarea
+              value={brainDumpText}
+              onChange={(e) => setBrainDumpText(e.target.value)}
+              rows={3}
+              placeholder={'Ej:\nMañana a las 10 reunión con alumna\nComprar insumos de Pilates\nRecordame el viernes pagar el alquiler\nIdea: mini curso de espalda sana'}
+              className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2.5 text-sm text-[#4A2E1B] focus:outline-none focus:border-[#4A2E1B]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#3C6E29]">
+                {brainDumpFeedback || ''}
+              </span>
+              <button
+                type="submit"
+                disabled={brainDumpBusy || !brainDumpText.trim()}
+                className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-2 text-xs sm:text-sm font-display font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 min-h-[40px]"
+              >
+                {brainDumpBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-[#F58E3C]" />
+                )}
+                <span>Clasificar y guardar</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Category Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTaskCategoryFilter('all')}
+                className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer ${
+                  taskCategoryFilter === 'all'
+                    ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                    : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
+                }`}
+              >
+                Todas
+              </button>
+              {AGENDA_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setTaskCategoryFilter(cat.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer ${
+                    taskCategoryFilter === cat.id
+                      ? `${cat.bg} border-[#4A2E1B] ${cat.text}`
+                      : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-[#7B583E] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showCompletedTasks}
+                onChange={(e) => setShowCompletedTasks(e.target.checked)}
+                className="w-4 h-4 accent-[#4A2E1B]"
+              />
+              Ver completadas
+            </label>
+          </div>
+
+          {filteredTasks.length === 0 ? (
+            <EmptyStateCard
+              illustration={ILLUSTRATIONS.agendaTarea}
+              title="Tu lista está despejada"
+              description="Agregá una tarea nueva o usá el vaciado mental de arriba para ordenar tus pendientes."
+              actionLabel="+ Agregar tarea"
+              onAction={() => openCreateModal({ kind: 'task', date: todayStr })}
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {filteredTasks.map((task) => {
+                const cat = getCategoryMeta(task.category);
+                const prio = getPriorityMeta(task.priority);
+                const subSteps = subStepsByParent.get(task.id) || [];
+                const isExpanded = Boolean(expandedTaskIds[task.id]);
+
+                return (
+                  <div
+                    key={task.id}
+                    className={`doodle-card p-3.5 space-y-2.5 ${
+                      task.completed ? 'opacity-70 bg-[#F5EFE0]' : 'bg-[#FFFDF7]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void onToggleComplete(task)}
+                        aria-label={task.completed ? 'Marcar pendiente' : 'Marcar completada'}
+                        className="mt-0.5 shrink-0 cursor-pointer"
+                      >
+                        {task.completed ? (
+                          <CheckCircle2 className="w-6 h-6 text-[#3C6E29]" />
+                        ) : (
+                          <Circle className="w-6 h-6 text-[#7B583E]" />
+                        )}
+                      </button>
+
+                      <PhotoIllustrationImg
+                        src={getAgendaItemIcon(task)}
+                        alt=""
+                        framed
+                        className="w-11 h-11 shrink-0"
+                      />
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p
+                          className={`font-display font-bold text-sm sm:text-base text-[#4A2E1B] ${
+                            task.completed ? 'line-through' : ''
+                          }`}
+                        >
+                          {task.title}
+                        </p>
+                        {task.description && (
+                          <p className="text-xs text-[#7B583E]">{task.description}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${cat.bg} ${cat.text}`}>
+                            {cat.label}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${prio.badge}`}>
+                            {prio.label}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#7B583E]">
+                            {getAgendaKindLabel(task.kind)}
+                          </span>
+                          {task.date && (
+                            <span className="text-[11px] font-semibold text-[#63442F]">
+                              · {formatAgendaDateEs(task.date)}
+                            </span>
+                          )}
+                          {task.recurrence !== 'none' && (
+                            <span className="text-[11px] font-semibold text-[#63442F] inline-flex items-center gap-0.5">
+                              <Repeat className="w-3 h-3" />
+                              {RECURRENCE_LABELS[task.recurrence]}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {task.kind === 'task' && !task.completed && subSteps.length === 0 && (
+                          <button
+                            type="button"
+                            disabled={splittingId === task.id}
+                            onClick={() => void handleSplitIntoSteps(task)}
+                            title="Dividir esta meta en pasos simples"
+                            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1.5 text-[11px] font-display font-bold cursor-pointer hidden sm:inline-flex items-center gap-1"
+                          >
+                            {splittingId === task.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3.5 h-3.5 text-[#3C6E29]" />
+                            )}
+                            <span>Pasos</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(task)}
+                          aria-label="Editar"
+                          className="p-2 rounded-full hover:bg-[#FCE79C] cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4 text-[#4A2E1B]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(task)}
+                          aria-label="Eliminar"
+                          className="p-2 rounded-full hover:bg-[#FAD3CB] cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4 text-[#C5422D]" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {subSteps.length > 0 && (
+                      <div className="pl-9 space-y-1.5 border-t border-[#4A2E1B]/10 pt-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedTaskIds((prev) => ({ ...prev, [task.id]: !isExpanded }))
+                          }
+                          className="text-xs font-display font-bold text-[#7B583E] hover:text-[#4A2E1B] cursor-pointer"
+                        >
+                          {subSteps.filter((s) => s.completed).length}/{subSteps.length} pasos completados{' '}
+                          {isExpanded ? '▴' : '▾'}
+                        </button>
+                        {isExpanded && (
+                          <div className="space-y-1">
+                            {subSteps.map((step) => (
+                              <button
+                                key={step.id}
+                                type="button"
+                                onClick={() => void onToggleComplete(step)}
+                                className="w-full flex items-center gap-2 text-left text-xs py-1 px-2 rounded-xl hover:bg-[#FBF5E6] cursor-pointer"
+                              >
+                                {step.completed ? (
+                                  <Check className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                                ) : (
+                                  <Circle className="w-4 h-4 text-[#7B583E] shrink-0" />
+                                )}
+                                <span
+                                  className={
+                                    step.completed
+                                      ? 'line-through text-[#7B583E]'
+                                      : 'text-[#4A2E1B] font-semibold'
+                                  }
+                                >
+                                  {step.title}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* CREATE / EDIT MODAL */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !saving) setModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSaveModal}
+            className="doodle-card w-full max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <PhotoIllustrationImg
+                  src={getAgendaItemIcon({
+                    kind: draft.kind,
+                    title: draft.title,
+                    description: draft.description,
+                    category: draft.category,
+                  })}
+                  alt=""
+                  framed
+                  className="w-12 h-12 shrink-0"
+                />
+                <h2 className="font-display font-bold text-lg text-[#4A2E1B]">
+                  {editingItem ? 'Editar en tu Agenda' : 'Nuevo en tu Agenda'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4 text-[#4A2E1B]" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['event', 'task', 'reminder', 'note'] as AgendaItemKind[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setDraft((prev) => ({ ...prev, kind: k }))}
+                  className={`py-2 px-1 rounded-xl border-2 text-xs font-display font-bold cursor-pointer ${
+                    draft.kind === k
+                      ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
+                      : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
+                  }`}
+                >
+                  {getAgendaKindLabel(k)}
+                </button>
+              ))}
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-display font-bold text-[#4A2E1B]">Título *</span>
+              <input
+                type="text"
+                required
+                value={draft.title}
+                onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+                placeholder="Ej: Reunión con clienta / Pagar alquiler"
+                className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2.5 text-sm text-[#4A2E1B] focus:outline-none focus:border-[#4A2E1B]"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Fecha</span>
+                <input
+                  type="date"
+                  value={draft.date || ''}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, date: e.target.value }))}
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Inicio</span>
+                <input
+                  type="time"
+                  value={draft.startTime || ''}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      startTime: e.target.value,
+                      endTime: e.target.value ? addHourToTime(e.target.value, 60) : '',
+                    }))
+                  }
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Fin</span>
+                <input
+                  type="time"
+                  value={draft.endTime || ''}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, endTime: e.target.value }))}
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                />
+              </label>
+            </div>
+
+            {draftConflicts.length > 0 && (
+              <div className="p-2.5 rounded-2xl bg-[#FAD3CB]/70 border border-[#C5422D]/50 text-xs font-bold text-[#A23220] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  Superposición detectada con «{draftConflicts[0].title}» ({draftConflicts[0].startTime}).
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Categoría</span>
+                <select
+                  value={draft.category || 'personal'}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, category: e.target.value as AgendaCategory }))
+                  }
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                >
+                  {AGENDA_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Prioridad</span>
+                <select
+                  value={draft.priority || 'media'}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, priority: e.target.value as AgendaPriority }))
+                  }
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                >
+                  {AGENDA_PRIORITIES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Repetición</span>
+                <select
+                  value={draft.recurrence || 'none'}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, recurrence: e.target.value as AgendaRecurrence }))
+                  }
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                >
+                  {(Object.keys(RECURRENCE_LABELS) as AgendaRecurrence[]).map((r) => (
+                    <option key={r} value={r}>
+                      {RECURRENCE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-display font-bold text-[#4A2E1B] inline-flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5" /> Lugar / Link (opcional)
+              </span>
+              <input
+                type="text"
+                value={draft.location || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, location: e.target.value }))}
+                placeholder="Estudio, Meet o dirección"
+                className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2 text-sm text-[#4A2E1B]"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-display font-bold text-[#4A2E1B]">Notas</span>
+              <textarea
+                rows={2}
+                value={draft.description || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
+                placeholder="Detalles, materiales o recordatorios extra..."
+                className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2 text-sm text-[#4A2E1B]"
+              />
+            </label>
+
+            {formError && (
+              <p className="text-xs font-bold text-[#C5422D]">{formError}</p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#4A2E1B]/10">
+              {editingItem ? (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(editingItem)}
+                  className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-3.5 py-2 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 py-2 text-xs font-display font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? 'Guardando...' : editingItem ? 'Guardar cambios' : 'Agregar'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="¿Eliminar de tu Agenda?"
+        message={`Se quitará "${deleteTarget?.title || ''}" de tu calendario local${
+          deleteTarget?.externalId ? ' y también de Google Calendar/Tasks al sincronizar' : ''
+        }.`}
+        confirmLabel="Sí, eliminar"
+        danger
+        busy={deleting}
+        illustration={ILLUSTRATIONS.agenda}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}

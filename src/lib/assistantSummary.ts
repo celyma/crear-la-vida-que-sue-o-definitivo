@@ -1,6 +1,7 @@
 import {
   CURRENCIES,
   parseGoalMeta,
+  type AgendaItem,
   type ArgentinaBenchmarksData,
   type AutomationRule,
   type Budget,
@@ -14,8 +15,9 @@ import {
   type Transaction,
   type UserServiceRates,
 } from '../types.ts';
+import { buildDailyBriefing } from './agendaHelpers.ts';
 import { evaluateAutomations } from './automationEngine.ts';
-import { convertAmount, getMonthLabelEs, roundMoney, sumMoney } from './currency.ts';
+import { convertAmount, getMonthLabelEs, getTodayDateStr, roundMoney, sumMoney } from './currency.ts';
 import { evaluateUpcomingCalendarEvents, type CalendarEventItem } from './googleCalendar.ts';
 import { mapInvoicesToIncomeTransactions } from './invoiceCollection.ts';
 import { evaluatePaymentReminders } from './paymentReminders.ts';
@@ -290,6 +292,25 @@ export interface ClientAssistantRequestPayload {
     monotributoProjectionWarning: boolean;
     briefingText: string;
   };
+  agendaSummary?: {
+    todayDate: string;
+    dailyBriefing: string;
+    conflictsCount: number;
+    freeBlocks: { start: string; end: string; minutes: number }[];
+    items: {
+      id: string;
+      kind: string;
+      title: string;
+      category: string;
+      priority: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      completed: boolean;
+      recurrence: string;
+      location: string;
+    }[];
+  };
 }
 
 export const OWNER_BASELINE_AGE = 44;
@@ -341,6 +362,7 @@ export function buildAssistantSummaryPayload(params: {
   servicePlans?: ServicePlanRate[];
   paymentReminders?: PaymentReminder[];
   automationRules?: AutomationRule[];
+  agendaItems?: AgendaItem[];
   memories?: ClaraMemory[];
   calendarEvents?: CalendarEventItem[];
   calendarSyncedAt?: string | null;
@@ -361,6 +383,7 @@ export function buildAssistantSummaryPayload(params: {
     servicePlans = [],
     paymentReminders = [],
     automationRules = [],
+    agendaItems = [],
     memories = [],
     calendarEvents = [],
     calendarSyncedAt = null,
@@ -841,5 +864,44 @@ export function buildAssistantSummaryPayload(params: {
       monotributoProjectionWarning: automationEval.monotributoProjectionWarning,
       briefingText: automationEval.briefingText,
     },
+    agendaSummary: (() => {
+      const todayDate = getTodayDateStr();
+      const activeItems = agendaItems.filter((i) => i.syncState !== 'pending_delete');
+      const briefing = buildDailyBriefing({
+        date: todayDate,
+        items: activeItems,
+        calendarEvents,
+        reminders: paymentReminders,
+      });
+      const prioritized = [...activeItems]
+        .sort((a, b) => {
+          if (a.completed !== b.completed) return a.completed ? 1 : -1;
+          if (a.date && b.date) return a.date.localeCompare(b.date);
+          if (a.date) return -1;
+          if (b.date) return 1;
+          return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
+        })
+        .slice(0, 40)
+        .map((i) => ({
+          id: i.id,
+          kind: i.kind,
+          title: i.title,
+          category: i.category,
+          priority: i.priority,
+          date: i.date,
+          startTime: i.startTime,
+          endTime: i.endTime,
+          completed: i.completed,
+          recurrence: i.recurrence,
+          location: i.location,
+        }));
+      return {
+        todayDate,
+        dailyBriefing: briefing.summaryText,
+        conflictsCount: briefing.conflictsCount,
+        freeBlocks: briefing.freeBlocks,
+        items: prioritized,
+      };
+    })(),
   };
 }

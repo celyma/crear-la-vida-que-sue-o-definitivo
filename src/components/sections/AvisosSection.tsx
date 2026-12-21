@@ -306,6 +306,31 @@ export function AvisosSection({
         </div>
       </div>
 
+      {/* Acceso directo a Agenda y tareas */}
+      <button
+        type="button"
+        onClick={() => onNavigate('agenda')}
+        className="shrink-0 w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFF3CF] hover:bg-[#FCE79C] active:scale-[0.99] transition-all px-3 py-2.5 flex items-center justify-between gap-2.5 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <PhotoIllustrationImg
+            src={ILLUSTRATIONS.agenda}
+            alt=""
+            framed
+            className="w-10 h-10 shrink-0"
+          />
+          <div className="min-w-0">
+            <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
+              Agenda y tareas (Calendario + Google)
+            </p>
+            <p className="text-[11px] text-[#7B583E] truncate">
+              Tocá para ver tu mes, semana, día y lista de tareas sincronizadas
+            </p>
+          </div>
+        </div>
+        <span className="text-xs font-display font-bold text-[#4A2E1B] shrink-0">Abrir ›</span>
+      </button>
+
       {/* 0) Notificaciones nativas (dentro y fuera de la app) */}
       <section
         aria-labelledby="avisos-native-notif-heading"
@@ -538,34 +563,55 @@ export function AvisosSection({
           <div className="space-y-2">
             {activeCalEvents.map((ev) => {
               const isGiftEvent = ev.kind === 'birthday' || ev.kind === 'celebration';
+              const isHoliday = ev.kind === 'holiday';
               const alertKey = makeCalendarAlertKey(ev.id, ev.startDate);
               return (
                 <div
                   key={ev.id}
                   className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="font-display font-bold text-xs sm:text-[13px] text-[#4A2E1B]">
-                      {ev.anticipateHeadline}
-                    </p>
-                    <p className="text-[11px] sm:text-xs text-[#7B583E]">{ev.proactiveQuestion}</p>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {isHoliday && (
+                      <PhotoIllustrationImg
+                        src={ILLUSTRATIONS.feriados}
+                        alt="Feriado"
+                        framed
+                        className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-display font-bold text-xs sm:text-[13px] text-[#4A2E1B]">
+                        {ev.anticipateHeadline}
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-[#7B583E]">{ev.proactiveQuestion}</p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onQuickAddTransaction('expense', {
-                          type: 'expense',
-                          category: isGiftEvent ? 'Ropa y compras' : 'Café y salidas',
-                          description: isGiftEvent ? `Regalo ${ev.title}` : ev.title,
-                          currency: settings.defaultCurrency,
-                          notes: `Evento Calendar (${ev.dateLabelEs})`,
-                        })
-                      }
-                      className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[30px] whitespace-nowrap"
-                    >
-                      {isGiftEvent ? '+ Regalo' : '+ Gasto'}
-                    </button>
+                    {isHoliday ? (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('metas')}
+                        className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[30px] whitespace-nowrap"
+                      >
+                        Ver frascos
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onQuickAddTransaction('expense', {
+                            type: 'expense',
+                            category: isGiftEvent ? 'Ropa y compras' : 'Café y salidas',
+                            description: isGiftEvent ? `Regalo ${ev.title}` : ev.title,
+                            currency: settings.defaultCurrency,
+                            notes: `Evento Calendar (${ev.dateLabelEs})`,
+                          })
+                        }
+                        className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold cursor-pointer min-h-[30px] whitespace-nowrap"
+                      >
+                        {isGiftEvent ? '+ Regalo' : '+ Gasto'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onAskClara(ev.claraChatPrompt)}
@@ -586,14 +632,28 @@ export function AvisosSection({
             })}
           </div>
         ) : calendarOverview.connectedInSession ? (
-          <p className="text-xs text-[#7B583E]">
-            {calLaterEvents.length > 0
-              ? `No tenés eventos pendientes dentro de los próximos 7 días. Próximo: ${calLaterEvents[0].title} (${calLaterEvents[0].dateLabelEs}).`
-              : 'Sin eventos ni cumpleaños pendientes en tu calendario.'}
-          </p>
+          calLaterEvents.length > 0 ? (
+            <div className="flex items-center gap-2 text-xs text-[#7B583E]">
+              {calLaterEvents[0].kind === 'holiday' && (
+                <PhotoIllustrationImg
+                  src={ILLUSTRATIONS.feriados}
+                  alt="Feriado"
+                  className="w-8 h-8 rounded-xl shrink-0"
+                />
+              )}
+              <p className="min-w-0">
+                No tenés eventos pendientes dentro de los próximos 7 días. Próximo:{' '}
+                {calLaterEvents[0].title} ({calLaterEvents[0].dateLabelEs}).
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-[#7B583E]">
+              Sin eventos, feriados ni cumpleaños pendientes en tu calendario.
+            </p>
+          )
         ) : (
           <p className="text-xs text-[#7B583E]">
-            Conectá Google Calendar para que Clara te anticipe cumpleaños y eventos 7 días antes.
+            Conectá Google Calendar para que Clara te anticipe cumpleaños, feriados y eventos 7 días antes.
           </p>
         )}
       </section>
@@ -744,13 +804,22 @@ export function AvisosSection({
                     key={key}
                     className="rounded-xl border border-[#4A2E1B]/15 bg-[#FBF5E6]/70 px-3 py-1.5 flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#4A2E1B] truncate">
-                        {ev.anticipateHeadline}
-                      </p>
-                      {st && (
-                        <p className="text-[10.5px] text-[#7B583E]">{formatStateBadge(st)}</p>
+                    <div className="flex items-center gap-2 min-w-0">
+                      {ev.kind === 'holiday' && (
+                        <PhotoIllustrationImg
+                          src={ILLUSTRATIONS.feriados}
+                          alt="Feriado"
+                          className="w-7 h-7 rounded-lg shrink-0"
+                        />
                       )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#4A2E1B] truncate">
+                          {ev.anticipateHeadline}
+                        </p>
+                        {st && (
+                          <p className="text-[10.5px] text-[#7B583E]">{formatStateBadge(st)}</p>
+                        )}
+                      </div>
                     </div>
                     <button
                       type="button"

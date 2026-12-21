@@ -6,6 +6,7 @@ import {
   formatMoney,
   getCurrentPeriod,
   getMonthLabelEs,
+  getTodayDateStr,
   roundMoney,
   sumMoney,
 } from '../../lib/currency.ts';
@@ -14,6 +15,7 @@ import type { PaymentRemindersOverview } from '../../lib/paymentReminders.ts';
 import {
   CURRENCIES,
   ILLUSTRATIONS,
+  type AgendaItem,
   type Budget,
   type CurrencyCode,
   type ExchangeRatesData,
@@ -40,6 +42,7 @@ interface InicioSectionProps {
   remindersOverview?: PaymentRemindersOverview;
   automationOverview?: AutomationOverview;
   calendarOverview?: CalendarEventsOverview;
+  agendaItems?: AgendaItem[];
   settings: UserSettings;
   ratesData: ExchangeRatesData | null;
   onNavigate: (section: SectionId) => void;
@@ -69,6 +72,7 @@ export function InicioSection({
   remindersOverview,
   automationOverview,
   calendarOverview,
+  agendaItems = [],
   settings,
   ratesData,
   onNavigate,
@@ -222,6 +226,18 @@ export function InicioSection({
     (remindersOverview?.hasMonotributoInvoiceWarning ? 1 : 0) +
     (calendarOverview?.anticipationEvents.length || 0) +
     (automationOverview?.pendingExecutableRules.length || 0);
+
+  const todayYmd = getTodayDateStr();
+  const agendaTodayStats = useMemo(() => {
+    const active = agendaItems.filter((item) => item.syncState !== 'pending_delete');
+    const pendingToday = active.filter((item) => item.date === todayYmd && !item.completed);
+    const pendingTasks = active.filter((item) => item.kind === 'task' && !item.completed);
+    return {
+      totalActive: active.length,
+      pendingTodayCount: pendingToday.length,
+      pendingTasksCount: pendingTasks.length,
+    };
+  }, [agendaItems, todayYmd]);
 
   const sectionTiles: SectionTile[] = useMemo(
     () => [
@@ -524,7 +540,7 @@ export function InicioSection({
         </section>
       )}
 
-      {/* Organized App Sections: 4 (Día a día) + 4 (Planificación y metas) + 1 wide card (Cuenta y tarifas) */}
+      {/* Organized App Sections: Featured Agenda y tareas + 4 (Día a día) + 4 (Planificación y metas) + 1 wide card (Cuenta y tarifas) */}
       <section aria-label="Secciones de la app" className="shrink-0 space-y-3.5 sm:space-y-4">
         {groupedSections.map((group) => {
           const isSingleRow = group.items.length === 1;
@@ -535,6 +551,49 @@ export function InicioSection({
                   {group.label}
                 </h2>
               </div>
+
+              {group.key === 'daily' && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('agenda')}
+                  className="w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3.5 text-left bg-[#FFF3CF] hover:bg-[#FCE79C]"
+                >
+                  <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                    <div className="relative shrink-0">
+                      <PhotoIllustrationImg
+                        src={ILLUSTRATIONS.agenda}
+                        alt=""
+                        framed
+                        className="w-14 h-14 sm:w-16 sm:h-16"
+                      />
+                      {agendaTodayStats.pendingTodayCount > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-[#F58E3C] text-[#FFFDF7] border-2 border-[#4A2E1B] text-[10px] font-display font-bold flex items-center justify-center"
+                        >
+                          {agendaTodayStats.pendingTodayCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-display font-bold text-sm sm:text-base lg:text-lg text-[#4A2E1B] truncate">
+                        Agenda y tareas
+                      </p>
+                      <p className="text-xs sm:text-[13px] text-[#7B583E] truncate">
+                        {agendaTodayStats.pendingTodayCount > 0
+                          ? `${agendaTodayStats.pendingTodayCount} pendiente${agendaTodayStats.pendingTodayCount === 1 ? '' : 's'} hoy · ${agendaTodayStats.pendingTasksCount} tarea${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'} abierta${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'}`
+                          : agendaTodayStats.pendingTasksCount > 0
+                          ? `${agendaTodayStats.pendingTasksCount} tarea${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'} pendiente${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'} · Calendario y Google`
+                          : 'Calendario, eventos, tareas y sincronización con Google'}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="w-5 h-5 sm:w-6 sm:h-6 text-[#7B583E] shrink-0"
+                  />
+                </button>
+              )}
 
               {isSingleRow ? (
                 group.items.map((tile) => (

@@ -29,6 +29,14 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { id: 'inicio', label: 'Inicio', shortLabel: 'Inicio', iconSrc: ILLUSTRATIONS.inicio, group: 'main' },
   {
+    id: 'agenda',
+    label: 'Agenda y tareas',
+    shortLabel: 'Agenda',
+    iconSrc: ILLUSTRATIONS.agenda,
+    isPhotoIcon: true,
+    group: 'main',
+  },
+  {
     id: 'avisos',
     label: 'Avisos y tareas',
     shortLabel: 'Avisos',
@@ -97,7 +105,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-const MOBILE_LEFT_TAB_IDS: SectionId[] = ['inicio', 'asistente'];
+const MOBILE_LEFT_TAB_IDS: SectionId[] = ['inicio', 'agenda'];
 const MOBILE_RIGHT_TAB_IDS: SectionId[] = ['movimientos'];
 
 interface NavigationProps {

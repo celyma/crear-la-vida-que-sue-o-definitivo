@@ -88,7 +88,7 @@ const REAL_MERCADOPAGO_JARS: {
     name: 'FERIADOS PILATES',
     savedAmount: 263328.62,
     currency: 'ARS',
-    illustration: 'metas',
+    illustration: 'feriados',
     description: 'Frasco Mercado Pago · Respaldo para feriados de Pilates',
   },
   {
@@ -464,6 +464,8 @@ export function MetasSection({
                       ? 'Jubilación'
                       : opt.key === 'gym'
                       ? 'Gym'
+                      : opt.key === 'feriados'
+                      ? 'Feriados'
                       : opt.key === 'autoregalo'
                       ? 'Autoregalo'
                       : opt.key === 'cumpleanos'
@@ -750,7 +752,7 @@ export function MetasSection({
 
               <div className="space-y-1">
                 <span className="block text-xs font-bold text-[#7B583E]">Ilustración</span>
-                <div className="grid grid-cols-3 min-[380px]:grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {GOAL_ILLUSTRATION_OPTIONS.map((opt) => (
                     <button
                       key={opt.key}

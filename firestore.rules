@@ -197,7 +197,7 @@ service cloud.firestore {
         && data.savedAmount is number && data.savedAmount >= 0 && data.savedAmount <= 999999999999
         && isValidCurrency(data.currency)
         && data.targetDate is string && (data.targetDate == '' || isValidDateStr(data.targetDate))
-        && data.illustration is string && data.illustration in ['vacaciones', 'mudarme_sola', 'jubilacion', 'gym', 'autoregalo', 'cumpleanos', 'crear_meta', 'metas']
+        && data.illustration is string && data.illustration in ['vacaciones', 'mudarme_sola', 'jubilacion', 'gym', 'feriados', 'autoregalo', 'cumpleanos', 'crear_meta', 'metas']
         && data.status is string && data.status in ['active', 'completed']
         && data.completedAt is string && data.completedAt.size() <= 64
         && data.createdAt is timestamp
@@ -419,6 +419,80 @@ service cloud.firestore {
         && data.actionSummary is string && data.actionSummary.size() <= 240
         && data.createdAtMs is number && data.createdAtMs >= 0
         && data.createdAt is timestamp;
+    }
+
+    function isValidTimeStr(val) {
+      return val is string && (val == '' || val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'));
+    }
+
+    function isValidAgendaItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'kind',
+          'title',
+          'description',
+          'category',
+          'priority',
+          'date',
+          'startTime',
+          'endTime',
+          'completed',
+          'recurrence',
+          'source',
+          'externalId',
+          'externalCalendarId',
+          'syncState',
+          'location',
+          'parentTaskId',
+          'completedAt',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'kind',
+          'title',
+          'description',
+          'category',
+          'priority',
+          'date',
+          'startTime',
+          'endTime',
+          'completed',
+          'recurrence',
+          'source',
+          'externalId',
+          'externalCalendarId',
+          'syncState',
+          'location',
+          'parentTaskId',
+          'completedAt',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.kind is string && data.kind in ['event', 'task', 'reminder', 'note']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 600
+        && data.category is string && data.category in ['trabajo', 'personal', 'bienestar', 'proyectos']
+        && data.priority is string && data.priority in ['alta', 'media', 'baja']
+        && data.date is string && (data.date == '' || isValidDateStr(data.date))
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.completed is bool
+        && data.recurrence is string && data.recurrence in ['none', 'daily', 'weekly', 'monthly']
+        && data.source is string && data.source in ['local', 'google_calendar', 'google_tasks', 'clara']
+        && data.externalId is string && data.externalId.size() <= 240
+        && data.externalCalendarId is string && data.externalCalendarId.size() <= 240
+        && data.syncState is string && data.syncState in ['synced', 'pending_push', 'pending_delete']
+        && data.location is string && data.location.size() <= 200
+        && data.parentTaskId is string && (data.parentTaskId == '' || isValidId(data.parentTaskId))
+        && data.completedAt is string && data.completedAt.size() <= 64
+        && data.updatedAtMs is number && data.updatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidAlertState(data, userId, alertKey) {
@@ -861,6 +935,52 @@ service cloud.firestore {
           && ownerExists(userId);
         allow delete: if isValidId(userId)
           && isValidId(alertKey)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /agendaItems/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(itemId)
+          && isAuthorizedOwner(userId)
+          && isValidAgendaItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(itemId)
+          && isAuthorizedOwner(userId)
+          && isValidAgendaItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind',
+            'title',
+            'description',
+            'category',
+            'priority',
+            'date',
+            'startTime',
+            'endTime',
+            'completed',
+            'recurrence',
+            'source',
+            'externalId',
+            'externalCalendarId',
+            'syncState',
+            'location',
+            'parentTaskId',
+            'completedAt',
+            'updatedAtMs',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(itemId)
           && isAuthorizedOwner(userId)
           && existing().ownerId == request.auth.uid
           && ownerExists(userId);
