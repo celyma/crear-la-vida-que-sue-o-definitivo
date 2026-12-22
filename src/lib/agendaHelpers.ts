@@ -31,10 +31,54 @@ export function getAgendaItemIcon(item: {
   description?: string;
   category?: AgendaCategory;
 }): string {
+  // Explicit specific calendar categories always show their dedicated doodle icon first
+  switch (item.category) {
+    case 'feriado':
+      return ILLUSTRATIONS.feriados;
+    case 'reemplazo':
+      return ILLUSTRATIONS.agendaReemplazo;
+    case 'navidad':
+      return ILLUSTRATIONS.agendaNavidad;
+    case 'pascuas':
+      return ILLUSTRATIONS.agendaPascuas;
+    case 'cumpleanos':
+      return ILLUSTRATIONS.cumpleanos;
+    case 'medico':
+      return ILLUSTRATIONS.agendaSalud;
+    case 'entrevista':
+      return ILLUSTRATIONS.agendaEntrevista;
+    case 'meet':
+      return ILLUSTRATIONS.agendaMeet;
+    case 'cancelacion':
+      return ILLUSTRATIONS.agendaCancelacion;
+    case 'pago':
+      return ILLUSTRATIONS.facturacion;
+    default:
+      break;
+  }
+
   const norm = normalizeAgendaText(`${item.title || ''} ${item.description || ''}`);
 
   if (norm) {
-    if (/(feriado|vacacion|playa|viaje|escapada|descanso largo|vuelo|hotel|turismo)/.test(norm)) {
+    if (/(cancelad[oa]|cancelacion|suspendid[oa]|anulado|anulada|se cancela)/.test(norm)) {
+      return ILLUSTRATIONS.agendaCancelacion;
+    }
+    if (/(navidad|nochebuena|pap[aá] noel|arbolito|fin de ano|ano nuevo|nochevieja|reyes)/.test(norm)) {
+      return ILLUSTRATIONS.agendaNavidad;
+    }
+    if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua|conejo de pascua)/.test(norm)) {
+      return ILLUSTRATIONS.agendaPascuas;
+    }
+    if (/(reemplazo|reemplazar|suplencia|cubrir clase|cubrir turno|cambio de turno|cambio de clase)/.test(norm)) {
+      return ILLUSTRATIONS.agendaReemplazo;
+    }
+    if (/(entrevista|seleccion|rrhh|reclutamiento|postulacion|audicion)/.test(norm)) {
+      return ILLUSTRATIONS.agendaEntrevista;
+    }
+    if (/(google meet|\bmeet\b|videollamada|video llamada|zoom|teams|call online|sesion online|clase online)/.test(norm)) {
+      return ILLUSTRATIONS.agendaMeet;
+    }
+    if (/(feriado|vacacion|playa|viaje|escapada|descanso largo|vuelo|hotel|turismo|puente)/.test(norm)) {
       return ILLUSTRATIONS.feriados;
     }
     if (/(cumple|aniversario|festejo|fiesta|torta|regalo|celebracion)/.test(norm)) {
@@ -67,7 +111,7 @@ export function getAgendaItemIcon(item: {
     if (/(proyecto|idea|curso|ebook|web|pagina|membresia|instagram|reel|tiktok|contenido|marketing|diseno|disenar|estudiar|estudio|taller|seminario|publicar|anuncio|campana|lanzar|lanzamiento|newsletter|grabar|video|canva|guion)/.test(norm)) {
       return ILLUSTRATIONS.agendaProyecto;
     }
-    if (/(reunion|call|zoom|meet|cliente|entrevista|charla|oficina|trabajo|compu|laptop|notebook|presentacion|llamada|junta|equipo|consulta)/.test(norm)) {
+    if (/(reunion|call|cliente|charla|oficina|trabajo|compu|laptop|notebook|presentacion|llamada|junta|equipo|consulta)/.test(norm)) {
       return ILLUSTRATIONS.agendaReunion;
     }
   }
@@ -355,17 +399,52 @@ export function buildDailyBriefing(params: {
   };
 }
 
-function inferCategory(norm: string): AgendaCategory {
-  if (/(pilates|gym|gimnasio|yoga|medic|turno|dentista|descanso|caminar|agua|salud|terapia|entrenar)/.test(norm)) {
+export function inferAgendaCategory(rawText: string): AgendaCategory {
+  const norm = normalizeAgendaText(rawText);
+  if (/(cancelad[oa]|cancelacion|suspendid[oa]|se cancela|anulado|anulada)/.test(norm)) {
+    return 'cancelacion';
+  }
+  if (/(navidad|nochebuena|pap[aá] noel|arbolito)/.test(norm)) {
+    return 'navidad';
+  }
+  if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua)/.test(norm)) {
+    return 'pascuas';
+  }
+  if (/(reemplazo|reemplazar|suplencia|cubrir clase|cubrir turno|cambio de turno|cambio de clase)/.test(norm)) {
+    return 'reemplazo';
+  }
+  if (/(entrevista|seleccion|rrhh|reclutamiento|postulacion|audicion)/.test(norm)) {
+    return 'entrevista';
+  }
+  if (/(google meet|\bmeet\b|videollamada|video llamada|zoom|teams|call online|sesion online|clase online)/.test(norm)) {
+    return 'meet';
+  }
+  if (/(cumple|aniversario|festejo|fiesta|torta)/.test(norm)) {
+    return 'cumpleanos';
+  }
+  if (/(feriado|dia no laborable|puente turistico|vacacion)/.test(norm)) {
+    return 'feriado';
+  }
+  if (/(medico|medica|doctor|doctora|turno|dentista|odontolog|clinica|hospital|analisis|laboratorio|terapia|psicolog|kinesiolog|nutricion|chequeo|oculista|ginecolog|dermatolog|vacuna|farmacia)/.test(norm)) {
+    return 'medico';
+  }
+  if (/(pagar|pago|factura|monotributo|arca|afip|alquiler|expensa|impuesto|vencimiento|vence|luz|gas|internet|wifi|tarjeta|resumen|transferencia|cobrar|cobro)/.test(norm)) {
+    return 'pago';
+  }
+  if (/(pilates|gym|gimnasio|yoga|descanso|caminar|agua|salud|entrenar|autocuidado)/.test(norm)) {
     return 'bienestar';
   }
   if (/(web|membresia|curso|ebook|lanzamiento|reel|instagram|contenido|marketing|proyecto|producto digital|newsletter)/.test(norm)) {
     return 'proyectos';
   }
-  if (/(cliente|reunion|call|factura|monotributo|secretaria|presupuesto|alquiler|proveedor|trabajo|clase|estudio)/.test(norm)) {
+  if (/(cliente|reunion|call|secretaria|presupuesto|proveedor|trabajo|clase|estudio)/.test(norm)) {
     return 'trabajo';
   }
   return 'personal';
+}
+
+function inferCategory(norm: string): AgendaCategory {
+  return inferAgendaCategory(norm);
 }
 
 function inferPriority(norm: string): AgendaPriority {

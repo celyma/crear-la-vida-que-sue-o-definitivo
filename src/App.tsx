@@ -38,7 +38,7 @@ import { MetasSection } from './components/sections/MetasSection.tsx';
 import { MovimientosSection } from './components/sections/MovimientosSection.tsx';
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
-import { parseOfflineAgendaDirectives } from './lib/agendaHelpers.ts';
+import { inferAgendaCategory, parseOfflineAgendaDirectives } from './lib/agendaHelpers.ts';
 import {
   clearGoogleSyncQueue,
   enqueueGoogleSyncOp,
@@ -1483,7 +1483,7 @@ function FinanceAppContent() {
               kind: 'event',
               title: ev.title,
               description: nextDescription,
-              category: 'personal',
+              category: inferAgendaCategory(`${ev.title} ${nextDescription}`),
               priority: 'media',
               date: ev.startDate,
               startTime: nextStartTime,
@@ -1553,7 +1553,7 @@ function FinanceAppContent() {
                 kind: 'task',
                 title: remoteTask.title,
                 description: remoteTask.notes,
-                category: 'personal',
+                category: inferAgendaCategory(`${remoteTask.title} ${remoteTask.notes}`),
                 priority: 'media',
                 date: remoteTask.dueDate,
                 startTime: '',

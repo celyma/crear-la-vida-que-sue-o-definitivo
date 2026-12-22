@@ -510,6 +510,8 @@ export function AgendaSection({
         className={`group flex items-center gap-1 rounded-lg border px-1.5 py-0.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 ${
           item.completed
             ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 text-[#7B583E] line-through opacity-70'
+            : item.category === 'cancelacion'
+            ? 'bg-[#F5E2DF]/80 border-[#C5422D]/35 text-[#8C3226] line-through opacity-85'
             : isTask
             ? 'bg-[#FFFDF7] border-dashed border-[#4A2E1B]/45 text-[#4A2E1B]'
             : item.kind === 'reminder'
@@ -1315,12 +1317,12 @@ export function AgendaSection({
           </form>
 
           {/* Category Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 min-w-0">
               <button
                 type="button"
                 onClick={() => setTaskCategoryFilter('all')}
-                className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer shrink-0 ${
                   taskCategoryFilter === 'all'
                     ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
                     : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
@@ -1333,13 +1335,19 @@ export function AgendaSection({
                   key={cat.id}
                   type="button"
                   onClick={() => setTaskCategoryFilter(cat.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full text-xs font-display font-bold border-2 cursor-pointer shrink-0 ${
                     taskCategoryFilter === cat.id
                       ? `${cat.bg} border-[#4A2E1B] ${cat.text}`
                       : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
                   }`}
                 >
-                  {cat.label}
+                  <img
+                    src={cat.icon}
+                    alt=""
+                    className="w-5 h-5 rounded-full border border-[#4A2E1B]/25 bg-[#FAF4E4] object-cover shrink-0 select-none pointer-events-none"
+                    draggable={false}
+                  />
+                  <span>{cat.label}</span>
                 </button>
               ))}
             </div>
@@ -1632,23 +1640,40 @@ export function AgendaSection({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="block space-y-1">
-                <span className="text-xs font-display font-bold text-[#4A2E1B]">Categoría</span>
-                <select
-                  value={draft.category || 'personal'}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, category: e.target.value as AgendaCategory }))
-                  }
-                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
-                >
-                  {AGENDA_CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="space-y-2">
+              <span className="block text-xs font-display font-bold text-[#4A2E1B]">
+                Categoría e ícono
+              </span>
+              <div className="grid grid-cols-3 min-[420px]:grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-[196px] overflow-y-auto p-1 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]/60">
+                {AGENDA_CATEGORIES.map((c) => {
+                  const selected = (draft.category || 'personal') === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, category: c.id }))}
+                      className={`flex flex-col items-center gap-1 p-1.5 rounded-2xl border-2 cursor-pointer transition-all active:scale-95 ${
+                        selected
+                          ? `${c.bg} border-[#4A2E1B] shadow-[0_2px_0_rgba(74,46,27,0.2)]`
+                          : 'bg-[#FFFDF7] border-[#4A2E1B]/15 hover:border-[#4A2E1B]/45'
+                      }`}
+                    >
+                      <img
+                        src={c.icon}
+                        alt=""
+                        className="w-9 h-9 rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4] object-cover shrink-0 select-none pointer-events-none"
+                        draggable={false}
+                      />
+                      <span className="text-[10.5px] font-display font-bold text-[#4A2E1B] leading-tight text-center truncate max-w-full">
+                        {c.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="block space-y-1">
                 <span className="text-xs font-display font-bold text-[#4A2E1B]">Prioridad</span>
                 <select

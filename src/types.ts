@@ -475,6 +475,12 @@ export const ILLUSTRATIONS = {
   agendaSalud: '/assets/aistudio/agenda_salud.jpg',
   agendaCasa: '/assets/aistudio/agenda_casa.jpg',
   agendaProyecto: '/assets/aistudio/agenda_proyecto.jpg',
+  agendaNavidad: '/assets/aistudio/agenda_navidad.jpg',
+  agendaPascuas: '/assets/aistudio/agenda_pascuas.jpg',
+  agendaReemplazo: '/assets/aistudio/agenda_reemplazo.jpg',
+  agendaEntrevista: '/assets/aistudio/agenda_entrevista.jpg',
+  agendaMeet: '/assets/aistudio/agenda_meet.jpg',
+  agendaCancelacion: '/assets/aistudio/agenda_cancelacion.jpg',
 } as const;
 
 export const INVOICE_ACTIVITIES = [
@@ -690,7 +696,21 @@ export type ClaraDataActionType =
   | 'delete_agenda_item';
 
 export type AgendaItemKind = 'event' | 'task' | 'reminder' | 'note';
-export type AgendaCategory = 'trabajo' | 'personal' | 'bienestar' | 'proyectos';
+export type AgendaCategory =
+  | 'trabajo'
+  | 'personal'
+  | 'bienestar'
+  | 'proyectos'
+  | 'feriado'
+  | 'reemplazo'
+  | 'navidad'
+  | 'pascuas'
+  | 'cumpleanos'
+  | 'medico'
+  | 'entrevista'
+  | 'meet'
+  | 'cancelacion'
+  | 'pago';
 export type AgendaPriority = 'alta' | 'media' | 'baja';
 export type AgendaRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
 export type AgendaSource = 'local' | 'google_calendar' | 'google_tasks' | 'clara';
@@ -721,11 +741,27 @@ export interface AgendaItem {
   updatedAt?: unknown;
 }
 
-export const AGENDA_CATEGORIES: { id: AgendaCategory; label: string; bg: string; text: string }[] = [
-  { id: 'trabajo', label: 'Trabajo', bg: 'bg-[#FCE79C]', text: 'text-[#4A2E1B]' },
-  { id: 'personal', label: 'Personal', bg: 'bg-[#FAD3CB]', text: 'text-[#7A2F22]' },
-  { id: 'bienestar', label: 'Bienestar', bg: 'bg-[#E8F2DF]', text: 'text-[#3C6E29]' },
-  { id: 'proyectos', label: 'Proyectos', bg: 'bg-[#E3EEF7]', text: 'text-[#285075]' },
+export const AGENDA_CATEGORIES: {
+  id: AgendaCategory;
+  label: string;
+  bg: string;
+  text: string;
+  icon: string;
+}[] = [
+  { id: 'trabajo', label: 'Trabajo', bg: 'bg-[#FCE79C]', text: 'text-[#4A2E1B]', icon: ILLUSTRATIONS.agendaReunion },
+  { id: 'personal', label: 'Personal', bg: 'bg-[#FAD3CB]', text: 'text-[#7A2F22]', icon: ILLUSTRATIONS.agendaEvento },
+  { id: 'bienestar', label: 'Bienestar', bg: 'bg-[#E8F2DF]', text: 'text-[#3C6E29]', icon: ILLUSTRATIONS.descanso },
+  { id: 'proyectos', label: 'Proyectos', bg: 'bg-[#E3EEF7]', text: 'text-[#285075]', icon: ILLUSTRATIONS.agendaProyecto },
+  { id: 'feriado', label: 'Feriado', bg: 'bg-[#FFF3CF]', text: 'text-[#7B4D00]', icon: ILLUSTRATIONS.feriados },
+  { id: 'reemplazo', label: 'Reemplazo', bg: 'bg-[#FCEAD2]', text: 'text-[#7D4916]', icon: ILLUSTRATIONS.agendaReemplazo },
+  { id: 'navidad', label: 'Navidad', bg: 'bg-[#E6F0DF]', text: 'text-[#2F5B22]', icon: ILLUSTRATIONS.agendaNavidad },
+  { id: 'pascuas', label: 'Pascuas', bg: 'bg-[#FBE4DF]', text: 'text-[#7E3A2B]', icon: ILLUSTRATIONS.agendaPascuas },
+  { id: 'cumpleanos', label: 'Cumpleaños', bg: 'bg-[#FCE1E4]', text: 'text-[#7E2D40]', icon: ILLUSTRATIONS.cumpleanos },
+  { id: 'medico', label: 'Médico', bg: 'bg-[#E6F2EF]', text: 'text-[#265B50]', icon: ILLUSTRATIONS.agendaSalud },
+  { id: 'entrevista', label: 'Entrevista', bg: 'bg-[#E9E6F7]', text: 'text-[#453874]', icon: ILLUSTRATIONS.agendaEntrevista },
+  { id: 'meet', label: 'Meet', bg: 'bg-[#E2EFE8]', text: 'text-[#245A41]', icon: ILLUSTRATIONS.agendaMeet },
+  { id: 'cancelacion', label: 'Cancelación', bg: 'bg-[#F5E2DF]', text: 'text-[#8C3226]', icon: ILLUSTRATIONS.agendaCancelacion },
+  { id: 'pago', label: 'Pago', bg: 'bg-[#F9EDCC]', text: 'text-[#6A4A0B]', icon: ILLUSTRATIONS.facturacion },
 ];
 
 export const AGENDA_PRIORITIES: { id: AgendaPriority; label: string; badge: string }[] = [

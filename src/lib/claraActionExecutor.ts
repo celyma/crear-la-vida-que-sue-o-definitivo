@@ -308,6 +308,16 @@ const VALID_AGENDA_CATEGORIES = new Set<AgendaCategory>([
   'personal',
   'bienestar',
   'proyectos',
+  'feriado',
+  'reemplazo',
+  'navidad',
+  'pascuas',
+  'cumpleanos',
+  'medico',
+  'entrevista',
+  'meet',
+  'cancelacion',
+  'pago',
 ]);
 const VALID_AGENDA_PRIORITIES = new Set<AgendaPriority>(['alta', 'media', 'baja']);
 const VALID_AGENDA_RECURRENCES = new Set<AgendaRecurrence>(['none', 'daily', 'weekly', 'monthly']);

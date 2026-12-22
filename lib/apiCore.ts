@@ -1628,7 +1628,7 @@ async function extractClaraMemoriesAndActions(
     '- Si la usuaria dice que una o varias facturas (o "lo que facturé", "ninguna de las dos") TODAVÍA NO las cobró o están pendientes de cobro, NUNCA emitás `delete_invoice`: emití `set_invoice_collection_status` con `collected: false` (omití `targetId` si aplica a todas las facturas cobradas, o indicá `targetId` exacto de `facturasRecientes` si se refiere a una en particular) para quitar solo el ingreso del disponible y dejar intactas las facturas. Si dice que ya la cobró, emití `set_invoice_collection_status` con `collected: true`.',
     '- AGENDA, TAREAS, RECORDATORIOS Y VACIADO MENTAL (múltiples directivas en un mismo audio o texto):',
     '  * Usá `create_agenda_item` para cada evento (`agendaKind: "event"`), tarea (`"task"`), recordatorio (`"reminder"`) o nota (`"note"`). Podés emitir VARIAS acciones juntas si en un solo mensaje pide varias cosas (ej: "anotame mañana a las 10 reunión con cliente, agregá a mi lista comprar insumos y recordame el viernes pagar el alquiler").',
-    '  * Categorías válidas de agenda (`agendaCategory`): `trabajo`, `personal`, `bienestar`, `proyectos`. Prioridades (`agendaPriority`): `alta`, `media`, `baja`. Recurrencia (`recurrence`): `none`, `daily`, `weekly`, `monthly`.',
+    '  * Categorías válidas de agenda (`agendaCategory`): `trabajo`, `personal`, `bienestar`, `proyectos`, `feriado`, `reemplazo`, `navidad`, `pascuas`, `cumpleanos`, `medico`, `entrevista`, `meet`, `cancelacion`, `pago`. Prioridades (`agendaPriority`): `alta`, `media`, `baja`. Recurrencia (`recurrence`): `none`, `daily`, `weekly`, `monthly`.',
     '  * Horarios `startTime` y `endTime` siempre en formato `HH:mm` de 24 horas (ej: `10:00`, `14:30`).',
     '  * Para reprogramar/mover/editar un elemento existente usá `update_agenda_item` con su `targetId` exacto de `agendaYListaDeTareas`.',
     '  * Para tildar/marcar como hecha o reabrir una tarea o evento usá `toggle_agenda_item` con `targetId` y `completed: true/false`.',
@@ -1758,7 +1758,7 @@ async function extractClaraMemoriesAndActions(
             agendaDescription: { type: Type.STRING },
             agendaCategory: {
               type: Type.STRING,
-              enum: ['trabajo', 'personal', 'bienestar', 'proyectos'],
+              enum: ['trabajo', 'personal', 'bienestar', 'proyectos', 'feriado', 'reemplazo', 'navidad', 'pascuas', 'cumpleanos', 'medico', 'entrevista', 'meet', 'cancelacion', 'pago'],
             },
             agendaPriority: { type: Type.STRING, enum: ['alta', 'media', 'baja'] },
             startTime: { type: Type.STRING },

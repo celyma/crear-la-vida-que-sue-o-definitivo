@@ -1962,6 +1962,16 @@ const ALLOWED_AGENDA_CATEGORIES = new Set<AgendaCategory>([
   'personal',
   'bienestar',
   'proyectos',
+  'feriado',
+  'reemplazo',
+  'navidad',
+  'pascuas',
+  'cumpleanos',
+  'medico',
+  'entrevista',
+  'meet',
+  'cancelacion',
+  'pago',
 ]);
 const ALLOWED_AGENDA_PRIORITIES = new Set<AgendaPriority>(['alta', 'media', 'baja']);
 const ALLOWED_AGENDA_RECURRENCES = new Set<AgendaRecurrence>([
