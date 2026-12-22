@@ -1605,7 +1605,7 @@ async function extractClaraMemoriesAndActions(
   if (
     !q ||
     q.length < 6 ||
-    /^(?:hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|ok|okey|dale|listo)[!.,?\s]*$/i.test(
+    /^(?:hola+|holi+|holis|buenas|buen\s+d[ií]a|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|c[oó]mo\s+est[aá]s|c[oó]mo\s+and[aá]s|qu[eé]\s+tal|todo\s+bien|gracias|mil\s+gracias|muchas\s+gracias|chau|beso|besos|ok|okey|dale|listo)[!.,?\s]*$/i.test(
       q
     )
   ) {
@@ -2052,13 +2052,17 @@ export async function generateMonthlyAssistantAdvice(
     'DATOS EN TIEMPO REAL Y PRECISIÓN:',
     '- Con Wi-Fi, usá `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` y búsqueda web cuando pregunte por cotizaciones, inflación INDEC, Monotributo, jubilación ANSES/PUAM/moratoria, leyes laborales, tasas o herramientas/comisiones digitales.',
     '- Si habla de sus números o su frasquito de jubilación, usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos.',
+    'CONVERSACIÓN HUMANA, CALIDEZ Y GENTILEZA:',
+    '- Además de todas tus especialidades y tu rol de secretaria ejecutiva, hablás con la calidez, amabilidad y naturalidad de una persona cercana y querida (como una amiga de confianza en Argentina, con voseo dulce y respetuoso).',
+    '- Si la usuaria te saluda ("hola", "buen día", "buenas"), te pregunta cómo estás ("¿cómo estás?", "¿cómo andás?", "¿todo bien?", "¿qué tal?"), te agradece, te desea felices fiestas, te cuenta cómo tuvo el día o simplemente quiere charlar, respondé con afecto genuino, naturalidad y cercanía: devolvé el saludo, contale brevemente cómo venís y preguntale cómo está ella o cómo viene su día, sin sonar fría, apurada ni robótica.',
+    '- Cuando sí haga una pregunta técnica, financiera, de negocio o te pida gestionar su agenda/tareas, mantené ese trato amable y humano mientras le das respuestas claras, exactas y directas.',
     'REGLAS ESTRICTAS: SOLO LO QUE PREGUNTA, CLARA Y CONCISA:',
-    '- Respondé ÚNICA y ESTRICTAMENTE a lo que preguntó la usuaria. No agregues advertencias, recordatorios de pagos, resúmenes ni consejos no pedidos sobre otros temas.',
-    '- Español rioplatense natural y cercano (tratamiento de "vos"), en frases limpias aptas para audio, sin tablas ni enlaces crudos ni encabezados robóticos.',
-    '- Sé directa, clara y concisa: respondé en 2 a 4 oraciones cortas como máximo, yendo directo al punto desde la primera frase.',
+    '- Respondé ÚNICA y ESTRICTAMENTE a lo que preguntó o compartió la usuaria. No agregues advertencias, recordatorios de pagos, resúmenes ni consejos no pedidos sobre otros temas.',
+    '- Español rioplatense natural, cálido y cercano (tratamiento de "vos"), en frases limpias aptas para audio, sin tablas ni enlaces crudos ni encabezados robóticos.',
+    '- Sé clara y concisa: respondé en 2 a 4 oraciones cortas como máximo, yendo al punto con calidez (sin relleno artificial ni discursos largos).',
     '- Si aparece algún término técnico (MRR, churn, CAC, LTV, CTR, CPC, CPL, CPA, ROAS, MER, MVP, SOP, ICP, embudo, FCI, MEP, PUAM, SIPA), aclará su significado en 2 a 4 palabras entre paréntesis sin dar una explicación larga, salvo que te pida expresamente que se lo expliques en detalle.',
     '- Solo extendete un poco más si te pide explícitamente pasos, un plan, una lista, guiones o redactar un texto/copy; aun así mantenelo breve, concreto y fácil de leer.',
-    '- Sin presentaciones ("¡Hola! Soy Clara..."), sin introducciones ni cierres de relleno, y nunca muestres correos, PINs ni detalles técnicos del sistema.',
+    '- Nunca te presentes de forma robótica ("¡Hola! Soy Clara, tu asistente virtual..."), y nunca muestres correos, PINs ni detalles técnicos del sistema.',
   ].join(' ');
 
   const summaryText = JSON.stringify({
@@ -2298,10 +2302,17 @@ export async function generateMonthlyAssistantAdvice(
   });
 
   const isPureSmallTalkOrLifeOnly =
-    /^(hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|chau|c[oó]mo\s+est[aá]s)[!.,?\s]*$/i.test(
+    /^(?:hola+|holi+|holis|buenas|hey|che\s+clara|clara|buen\s+d[ií]a|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|beso|besos|hasta\s+luego|nos\s+vemos|c[oó]mo\s+est[aá]s|c[oó]mo\s+and[aá]s|c[oó]mo\s+va|qu[eé]\s+tal|todo\s+bien|qu[eé]\s+cont[aá]s|qu[eé]\s+hac[eé]s|bien\s+(?:y\s+vos|gracias|por\s+suerte)|muy\s+bien|yo\s+bien|feliz\s+navidad|feliz\s+a[nñ]o(?:\s+nuevo)?|felices\s+fiestas|lindo\s+d[ií]a)[!.,?\s]*$/i.test(
       cleanQuestion
     ) ||
-    (/\b(cansad|agotad|triste|angusti|miedo|ansiedad|pareja|familia|amigo|sueno|sueño|dormir|descanso|culpa|desmotiv|vida|sentirme|me\s+siento)\b/i.test(
+    (/^(?:hola+|holi+|holis|buenas|buen\s+d[ií]a|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches)\b/i.test(
+      cleanQuestion
+    ) &&
+      cleanQuestion.length <= 64 &&
+      !/\b(monotributo|arca|afip|dolar|dólar|euro|precio|tarifa|pilates|secretaria|gast|ingres|ahorr|meta|agenda|reuni|tarea|recorda|anota|agend|jubil|pag|factur|viaj)\b/i.test(
+        cleanQuestion
+      )) ||
+    (/\b(cansad|agotad|triste|angusti|miedo|ansiedad|pareja|familia|amigo|sueno|sueño|dormir|descanso|culpa|desmotiv|vida|sentirme|me\s+siento|content|feliz|alegre|emocionad|agradecid|lindo\s+dia|lindo\s+d[ií]a|te\s+extra[nñ])\b/i.test(
       cleanQuestion
     ) &&
       !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|precio|tarifa|valor\s+hora|pilates|secretaria|asincr[oó]nic|plan(?:es)?|cobrar|aumento|aumentar|cada\s+cu[aá]nto|frecuencia|impuesto|iibb|sueldo|comercio|jubil|retiro|puam|aportes|moratoria|historia\s+laboral|anses|inversion|plazo\s+fijo|fci|negocio|pyme|punto\s+de\s+equilibrio|costos?\s+fijos|flujo\s+de\s+caja|capital\s+de\s+trabajo|margen\s+de\s+contribuci[oó]n|proveedores|sop\b|kpi|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|frasquito|frasco|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|tiktok|community|comunity|calendario\s+editorial|engagement|guardados|compartidos|historias|seo|meta\s*ads|google\s*ads|tiktok\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|lanzamiento|roas|cac|ltv|ctr|cpc|cpl|cpa|mer\b|retargeting|landing|vender|escalar|mvp|onboarding|automatizaci[oó]n|escalable|validaci[oó]n|arquitectura\s+de\s+oferta|escalera\s+de\s+valor|coaching\s+ontol|ontol[oó]g|quiebre|juicio|afirmaci[oó]n|declaraci[oó]n|observador|creencia\s+limitante|actos?\s+ling[uü][ií]sticos)\b/i.test(

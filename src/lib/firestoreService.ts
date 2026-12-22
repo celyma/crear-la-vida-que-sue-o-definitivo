@@ -1869,7 +1869,7 @@ export function subscribeAlertStates(
   const q = query(
     collection(db, 'users', uid, 'alertStates'),
     where('ownerId', '==', uid),
-    limit(120)
+    limit(400)
   );
   return onSnapshot(
     q,

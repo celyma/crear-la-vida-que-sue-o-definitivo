@@ -9,6 +9,7 @@ const ALERTS_KEY = 'snapshot';
 const NOTIFIED_LOG_KEY = 'notifiedLog';
 const NOTIF_PREF_KEY = 'cely_native_notif_enabled_v1';
 const DISCREET_NOTIFS_KEY = 'cely_discreet_notifs_v1';
+const ALERT_STATES_CACHE_PREFIX = 'cely_alert_states_cache_v1_';
 
 export type NativeNotificationPermissionState =
   | 'granted'
@@ -59,12 +60,21 @@ function cleanAlertPart(raw: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
+function buildAlertKeyWithSuffix(prefix: string, rawId: string, rawSuffix: string): string {
+  const cleanSuffix = cleanAlertPart(rawSuffix);
+  const head = `${prefix}_`;
+  const tail = cleanSuffix ? `_${cleanSuffix}` : '';
+  const maxIdLen = Math.max(8, 120 - head.length - tail.length);
+  const cleanId = cleanAlertPart(rawId).slice(0, maxIdLen);
+  return `${head}${cleanId}${tail}`.slice(0, 120);
+}
+
 export function makeReminderAlertKey(reminderId: string, period: string): string {
-  return `rem_${cleanAlertPart(reminderId)}_${cleanAlertPart(period)}`.slice(0, 120);
+  return buildAlertKeyWithSuffix('rem', reminderId, period);
 }
 
 export function makeCalendarAlertKey(eventId: string, startDate: string): string {
-  return `cal_${cleanAlertPart(eventId)}_${cleanAlertPart(startDate)}`.slice(0, 120);
+  return buildAlertKeyWithSuffix('cal', eventId, startDate);
 }
 
 export function makeAutomationSummaryAlertKey(period: string): string {
@@ -72,11 +82,63 @@ export function makeAutomationSummaryAlertKey(period: string): string {
 }
 
 export function makeAutomationRuleAlertKey(ruleId: string, period: string): string {
-  return `autorule_${cleanAlertPart(ruleId)}_${cleanAlertPart(period)}`.slice(0, 120);
+  return buildAlertKeyWithSuffix('autorule', ruleId, period);
 }
 
 export function makeRetirementAlertKey(year: string | number): string {
   return `retiro_check_${cleanAlertPart(String(year))}`.slice(0, 120);
+}
+
+export function loadLocalAlertStates(uid: string): AlertState[] {
+  if (!uid || typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${ALERT_STATES_CACHE_PREFIX}${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is AlertState =>
+        Boolean(x) &&
+        typeof x.alertKey === 'string' &&
+        (x.status === 'done' || x.status === 'dismissed' || x.status === 'snoozed')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalAlertStates(uid: string, list: AlertState[]): void {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    const compact = list
+      .filter((x) => x && typeof x.alertKey === 'string')
+      .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0))
+      .slice(0, 400);
+    window.localStorage.setItem(`${ALERT_STATES_CACHE_PREFIX}${uid}`, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function mergeAlertStates(remote: AlertState[], local: AlertState[]): AlertState[] {
+  const byKey = new Map<string, AlertState>();
+  const upsert = (entry: AlertState) => {
+    const key = entry.alertKey || entry.id;
+    if (!key) return;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, entry);
+      return;
+    }
+    const prevMs = Number(prev.updatedAtMs || 0);
+    const nextMs = Number(entry.updatedAtMs || 0);
+    if (nextMs >= prevMs) {
+      byKey.set(key, entry);
+    }
+  };
+  for (const r of remote) upsert(r);
+  for (const l of local) upsert(l);
+  return Array.from(byKey.values()).sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
 }
 
 export function isAlertSuppressed(

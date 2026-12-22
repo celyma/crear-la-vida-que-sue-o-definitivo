@@ -82,6 +82,15 @@ function cleanAlertPart(raw) {
     .replace(/^_+|_+$/g, '');
 }
 
+function buildAlertKeyWithSuffix(prefix, rawId, rawSuffix) {
+  const cleanSuffix = cleanAlertPart(rawSuffix);
+  const head = `${prefix}_`;
+  const tail = cleanSuffix ? `_${cleanSuffix}` : '';
+  const maxIdLen = Math.max(8, 120 - head.length - tail.length);
+  const cleanId = cleanAlertPart(rawId).slice(0, maxIdLen);
+  return `${head}${cleanId}${tail}`.slice(0, 120);
+}
+
 function evaluateDueAlertsFromSnapshot(snapshot) {
   if (!snapshot || !Array.isArray(snapshot.reminders)) return [];
   const now = new Date();
@@ -107,7 +116,7 @@ function evaluateDueAlertsFromSnapshot(snapshot) {
     if (!rem || rem.enabled === false) continue;
     if (paidKeys.has(rem.id)) continue;
 
-    const remAlertKey = `rem_${cleanAlertPart(rem.id)}_${cleanAlertPart(period)}`.slice(0, 120);
+    const remAlertKey = buildAlertKeyWithSuffix('rem', rem.id, period);
     if (Number(suppressed[remAlertKey] || 0) > nowMs) continue;
 
     const effectiveDueDay = Math.min(Math.max(1, Number(rem.dueDay) || 20), daysInMonth);
@@ -149,7 +158,7 @@ function evaluateDueAlertsFromSnapshot(snapshot) {
       const rawDate = ev && (ev.startDate || ev.startIso);
       if (!rawDate) continue;
       const datePart = String(rawDate).slice(0, 10);
-      const calAlertKey = `cal_${cleanAlertPart(ev.id)}_${cleanAlertPart(datePart)}`.slice(0, 120);
+      const calAlertKey = buildAlertKeyWithSuffix('cal', ev.id, datePart);
       if (Number(suppressed[calAlertKey] || 0) > nowMs) continue;
 
       const parts = datePart.split('-').map(Number);

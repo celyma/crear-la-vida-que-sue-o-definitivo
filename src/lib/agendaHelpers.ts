@@ -25,32 +25,163 @@ export function getAgendaKindIcon(kind: AgendaItemKind): string {
   }
 }
 
+const CHRISTMAS_RE =
+  /(navidad|nochebuena|noche buena|christmas|xmas|papa noel|arbolito|vispera de navidad)/;
+const NEW_YEAR_RE =
+  /(ano nuevo|fin de ano|nochevieja|noche vieja|vispera de ano nuevo|new year|newyear|san silvestre|feliz ano)/;
+const MY_BIRTHDAY_RE = /(mi\s+cumple|mi\s+cumpleanos|cumpleanos\s+mio|feliz\s+cumple\s+para\s+mi)/;
+
+export const MY_BIRTHDAY_MMDD = '08-20';
+
+export function isMyBirthdayCalendarEvent(ev: {
+  title?: string;
+  description?: string;
+  startDate?: string;
+  kind?: string;
+}): boolean {
+  const norm = normalizeAgendaText(`${ev.title || ''} ${ev.description || ''}`);
+  if (norm && MY_BIRTHDAY_RE.test(norm)) return true;
+  if (
+    (ev.startDate || '').endsWith(`-${MY_BIRTHDAY_MMDD}`) &&
+    (ev.kind === 'birthday' || /(cumple|birthday|bday)/.test(norm))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function getBirthdayCalendarIcon(ev: {
+  title?: string;
+  description?: string;
+  startDate?: string;
+  kind?: string;
+}): string {
+  return isMyBirthdayCalendarEvent(ev) ? ILLUSTRATIONS.agendaMiCumpleanos : ILLUSTRATIONS.cumpleanos;
+}
+
+export function createMyBirthdayEventForYear(year: number): CalendarEventItem {
+  return {
+    id: `builtin-my-birthday-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Mi cumpleaños',
+    startDate: `${year}-${MY_BIRTHDAY_MMDD}`,
+    endDate: `${year}-${MY_BIRTHDAY_MMDD}`,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: '¡Feliz cumpleaños! Tu día especial todos los años.',
+    isEditable: false,
+    kind: 'birthday',
+  };
+}
+
+export function createChristmasEventForYear(year: number): CalendarEventItem {
+  return {
+    id: `builtin-christmas-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Navidad',
+    startDate: `${year}-12-25`,
+    endDate: `${year}-12-25`,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Navidad — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createNewYearEventForYear(year: number): CalendarEventItem {
+  return {
+    id: `builtin-new-year-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Año Nuevo',
+    startDate: `${year}-01-01`,
+    endDate: `${year}-01-01`,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Año Nuevo — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function isChristmasCalendarEvent(ev: {
+  title?: string;
+  description?: string;
+  startDate?: string;
+  kind?: string;
+}): boolean {
+  const norm = normalizeAgendaText(`${ev.title || ''} ${ev.description || ''}`);
+  if (norm && CHRISTMAS_RE.test(norm)) return true;
+  if (ev.kind === 'holiday' && /(?:12-24|12-25)$/.test(ev.startDate || '')) return true;
+  return false;
+}
+
+export function isNewYearCalendarEvent(ev: {
+  title?: string;
+  description?: string;
+  startDate?: string;
+  kind?: string;
+}): boolean {
+  const norm = normalizeAgendaText(`${ev.title || ''} ${ev.description || ''}`);
+  if (norm && NEW_YEAR_RE.test(norm)) return true;
+  if (ev.kind === 'holiday' && /(?:12-31|01-01)$/.test(ev.startDate || '')) return true;
+  return false;
+}
+
+export function getHolidayCalendarIcon(ev: {
+  title?: string;
+  description?: string;
+  startDate?: string;
+  kind?: string;
+}): string {
+  if (isNewYearCalendarEvent(ev)) return ILLUSTRATIONS.agendaAnoNuevo;
+  if (isChristmasCalendarEvent(ev)) return ILLUSTRATIONS.agendaNavidad;
+  return ILLUSTRATIONS.feriados;
+}
+
 export function getAgendaItemIcon(item: {
   kind: AgendaItemKind;
   title?: string;
   description?: string;
   category?: AgendaCategory;
+  date?: string;
 }): string {
   // Explicit specific calendar categories always show their dedicated doodle icon first
   switch (item.category) {
-    case 'feriado':
-      return ILLUSTRATIONS.feriados;
-    case 'reemplazo':
-      return ILLUSTRATIONS.agendaReemplazo;
+    case 'cancelacion':
+      return ILLUSTRATIONS.agendaCancelacion;
     case 'navidad':
       return ILLUSTRATIONS.agendaNavidad;
+    case 'feriado':
+      return getHolidayCalendarIcon({
+        title: item.title,
+        description: item.description,
+        startDate: item.date,
+        kind: 'holiday',
+      });
+    case 'reemplazo':
+      return ILLUSTRATIONS.agendaReemplazo;
     case 'pascuas':
       return ILLUSTRATIONS.agendaPascuas;
     case 'cumpleanos':
-      return ILLUSTRATIONS.cumpleanos;
+      return getBirthdayCalendarIcon({
+        title: item.title,
+        description: item.description,
+        startDate: item.date,
+        kind: 'birthday',
+      });
     case 'medico':
       return ILLUSTRATIONS.agendaSalud;
     case 'entrevista':
       return ILLUSTRATIONS.agendaEntrevista;
     case 'meet':
       return ILLUSTRATIONS.agendaMeet;
-    case 'cancelacion':
-      return ILLUSTRATIONS.agendaCancelacion;
     case 'pago':
       return ILLUSTRATIONS.facturacion;
     default:
@@ -63,7 +194,10 @@ export function getAgendaItemIcon(item: {
     if (/(cancelad[oa]|cancelacion|suspendid[oa]|anulado|anulada|se cancela)/.test(norm)) {
       return ILLUSTRATIONS.agendaCancelacion;
     }
-    if (/(navidad|nochebuena|pap[aá] noel|arbolito|fin de ano|ano nuevo|nochevieja|reyes)/.test(norm)) {
+    if (NEW_YEAR_RE.test(norm)) {
+      return ILLUSTRATIONS.agendaAnoNuevo;
+    }
+    if (CHRISTMAS_RE.test(norm)) {
       return ILLUSTRATIONS.agendaNavidad;
     }
     if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua|conejo de pascua)/.test(norm)) {
@@ -78,8 +212,17 @@ export function getAgendaItemIcon(item: {
     if (/(google meet|\bmeet\b|videollamada|video llamada|zoom|teams|call online|sesion online|clase online)/.test(norm)) {
       return ILLUSTRATIONS.agendaMeet;
     }
-    if (/(feriado|vacacion|playa|viaje|escapada|descanso largo|vuelo|hotel|turismo|puente)/.test(norm)) {
+    if (/(feriado|reyes|vacacion|playa|viaje|escapada|descanso largo|vuelo|hotel|turismo|puente)/.test(norm)) {
       return ILLUSTRATIONS.feriados;
+    }
+    if (
+      isMyBirthdayCalendarEvent({
+        title: item.title,
+        description: item.description,
+        startDate: item.date,
+      })
+    ) {
+      return ILLUSTRATIONS.agendaMiCumpleanos;
     }
     if (/(cumple|aniversario|festejo|fiesta|torta|regalo|celebracion)/.test(norm)) {
       return ILLUSTRATIONS.cumpleanos;
@@ -90,7 +233,7 @@ export function getAgendaItemIcon(item: {
     if (/(pilates|reformer|colchoneta|cadillac|elongacion|stretching)/.test(norm)) {
       return ILLUSTRATIONS.profePilates;
     }
-    if (/(medico|medica|doctor|doctora|turno|dentista|odontolog|clinica|hospital|analisis|laboratorio|terapia|psicolog|kinesiolog|nutricion|salud|chequeo|oculista|ginecolog|dermatolog|vacuna|estudio medico|farmacia|remedio|pastilla)/.test(norm)) {
+    if (/(medico|medica|doctor|doctora|turno|dentista|odontolog|clinica|hospital|analisis|laboratorio|terapia|psicolog|kinesiolog|nutricion|salud|chequeo|oculista|ginecolog|dermatolog|vacuna|farmacia|remedio|pastilla|estudio medico)/.test(norm)) {
       return ILLUSTRATIONS.agendaSalud;
     }
     if (/(super|supermercado|compra|comprar|insumo|mercado|verduleria|almacen|carniceria|panaderia|dietetica|pedido|envio|retirar|paquete|shopping|ropa)/.test(norm)) {
@@ -404,8 +547,11 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
   if (/(cancelad[oa]|cancelacion|suspendid[oa]|se cancela|anulado|anulada)/.test(norm)) {
     return 'cancelacion';
   }
-  if (/(navidad|nochebuena|pap[aá] noel|arbolito)/.test(norm)) {
+  if (CHRISTMAS_RE.test(norm)) {
     return 'navidad';
+  }
+  if (NEW_YEAR_RE.test(norm)) {
+    return 'feriado';
   }
   if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua)/.test(norm)) {
     return 'pascuas';

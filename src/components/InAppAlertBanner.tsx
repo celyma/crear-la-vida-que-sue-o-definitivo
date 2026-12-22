@@ -74,7 +74,7 @@ export function InAppAlertBanner({
             <button
               type="button"
               onClick={() => onDismiss(top)}
-              title="Descartar (X)"
+              title="Descartar aviso (no vuelve a aparecer; si es anual o mensual, recién la próxima vez)"
               aria-label="Descartar aviso"
               className="w-7 h-7 rounded-full border border-[#4A2E1B]/35 bg-[#FFFDF7] hover:bg-[#FAD3CB] flex items-center justify-center shrink-0 cursor-pointer"
             >

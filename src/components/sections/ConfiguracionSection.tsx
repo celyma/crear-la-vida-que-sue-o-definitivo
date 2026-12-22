@@ -30,6 +30,12 @@ import {
   computeAccumulatedInflationSince,
   getRaiseCadenceRecommendation,
 } from '../../lib/claraAdvisor.ts';
+import {
+  getHolidayCalendarIcon,
+  isChristmasCalendarEvent,
+  isMyBirthdayCalendarEvent,
+  isNewYearCalendarEvent,
+} from '../../lib/agendaHelpers.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
 import type {
@@ -1388,10 +1394,24 @@ export function ConfiguracionSection({
                     }`}
                   >
                     <div className="min-w-0 flex items-center gap-2">
-                      {ev.kind === 'holiday' ? (
+                      {isMyBirthdayCalendarEvent(ev) ? (
                         <PhotoIllustrationImg
-                          src={ILLUSTRATIONS.feriados}
-                          alt="Feriado"
+                          src={ILLUSTRATIONS.agendaMiCumpleanos}
+                          alt="Mi cumpleaños"
+                          className="w-8 h-8 rounded-xl shrink-0"
+                        />
+                      ) : ev.kind === 'holiday' ||
+                      isChristmasCalendarEvent(ev) ||
+                      isNewYearCalendarEvent(ev) ? (
+                        <PhotoIllustrationImg
+                          src={getHolidayCalendarIcon(ev)}
+                          alt={
+                            isNewYearCalendarEvent(ev)
+                              ? 'Año Nuevo'
+                              : isChristmasCalendarEvent(ev)
+                              ? 'Navidad'
+                              : 'Feriado'
+                          }
                           className="w-8 h-8 rounded-xl shrink-0"
                         />
                       ) : ev.kind === 'birthday' ? (

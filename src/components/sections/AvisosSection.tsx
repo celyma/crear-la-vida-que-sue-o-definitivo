@@ -12,6 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall.ts';
+import {
+  getHolidayCalendarIcon,
+  isChristmasCalendarEvent,
+  isMyBirthdayCalendarEvent,
+  isNewYearCalendarEvent,
+} from '../../lib/agendaHelpers.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { maskMoneyText } from '../../lib/currency.ts';
 import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
@@ -571,10 +577,25 @@ export function AvisosSection({
                   className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    {isHoliday && (
+                    {(isHoliday ||
+                      isChristmasCalendarEvent(ev) ||
+                      isNewYearCalendarEvent(ev) ||
+                      isMyBirthdayCalendarEvent(ev)) && (
                       <PhotoIllustrationImg
-                        src={ILLUSTRATIONS.feriados}
-                        alt="Feriado"
+                        src={
+                          isMyBirthdayCalendarEvent(ev)
+                            ? ILLUSTRATIONS.agendaMiCumpleanos
+                            : getHolidayCalendarIcon(ev)
+                        }
+                        alt={
+                          isMyBirthdayCalendarEvent(ev)
+                            ? 'Mi cumpleaños'
+                            : isNewYearCalendarEvent(ev)
+                            ? 'Año Nuevo'
+                            : isChristmasCalendarEvent(ev)
+                            ? 'Navidad'
+                            : 'Feriado'
+                        }
                         framed
                         className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
                       />
@@ -634,10 +655,25 @@ export function AvisosSection({
         ) : calendarOverview.connectedInSession ? (
           calLaterEvents.length > 0 ? (
             <div className="flex items-center gap-2 text-xs text-[#7B583E]">
-              {calLaterEvents[0].kind === 'holiday' && (
+              {(calLaterEvents[0].kind === 'holiday' ||
+                isChristmasCalendarEvent(calLaterEvents[0]) ||
+                isNewYearCalendarEvent(calLaterEvents[0]) ||
+                isMyBirthdayCalendarEvent(calLaterEvents[0])) && (
                 <PhotoIllustrationImg
-                  src={ILLUSTRATIONS.feriados}
-                  alt="Feriado"
+                  src={
+                    isMyBirthdayCalendarEvent(calLaterEvents[0])
+                      ? ILLUSTRATIONS.agendaMiCumpleanos
+                      : getHolidayCalendarIcon(calLaterEvents[0])
+                  }
+                  alt={
+                    isMyBirthdayCalendarEvent(calLaterEvents[0])
+                      ? 'Mi cumpleaños'
+                      : isNewYearCalendarEvent(calLaterEvents[0])
+                      ? 'Año Nuevo'
+                      : isChristmasCalendarEvent(calLaterEvents[0])
+                      ? 'Navidad'
+                      : 'Feriado'
+                  }
                   className="w-8 h-8 rounded-xl shrink-0"
                 />
               )}
@@ -805,10 +841,25 @@ export function AvisosSection({
                     className="rounded-xl border border-[#4A2E1B]/15 bg-[#FBF5E6]/70 px-3 py-1.5 flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      {ev.kind === 'holiday' && (
+                      {(ev.kind === 'holiday' ||
+                        isChristmasCalendarEvent(ev) ||
+                        isNewYearCalendarEvent(ev) ||
+                        isMyBirthdayCalendarEvent(ev)) && (
                         <PhotoIllustrationImg
-                          src={ILLUSTRATIONS.feriados}
-                          alt="Feriado"
+                          src={
+                            isMyBirthdayCalendarEvent(ev)
+                              ? ILLUSTRATIONS.agendaMiCumpleanos
+                              : getHolidayCalendarIcon(ev)
+                          }
+                          alt={
+                            isMyBirthdayCalendarEvent(ev)
+                              ? 'Mi cumpleaños'
+                              : isNewYearCalendarEvent(ev)
+                              ? 'Año Nuevo'
+                              : isChristmasCalendarEvent(ev)
+                              ? 'Navidad'
+                              : 'Feriado'
+                          }
                           className="w-7 h-7 rounded-lg shrink-0"
                         />
                       )}

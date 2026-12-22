@@ -193,8 +193,11 @@ import {
   getNativeNotificationPermission,
   isDiscreetNotificationsEnabled,
   isNativeNotificationPreferred,
+  loadLocalAlertStates,
+  mergeAlertStates,
   registerBackgroundAlertSync,
   requestAndEnableNativeNotifications,
+  saveLocalAlertStates,
   setDiscreetNotificationsEnabled,
   setNativeNotificationPreferred,
   showNativeSystemNotification,
@@ -403,6 +406,7 @@ function FinanceAppContent() {
     isNativeNotificationPreferred()
   );
   const [alertStates, setAlertStates] = useState<AlertState[]>([]);
+  const restoredAlertKeysRef = useRef<Set<string>>(new Set());
   const [alertClockMs, setAlertClockMs] = useState<number>(() => Date.now());
 
   // Live Exchange Rates & Argentine Benchmarks (with offline local cache fallback)
@@ -995,7 +999,16 @@ function FinanceAppContent() {
       ),
       subscribeAlertStates(
         user.uid,
-        (list) => setAlertStates(list),
+        (list) => {
+          const local = loadLocalAlertStates(user.uid);
+          const merged = mergeAlertStates(list, local).filter(
+            (item) =>
+              !restoredAlertKeysRef.current.has(item.alertKey) &&
+              !restoredAlertKeysRef.current.has(item.id)
+          );
+          setAlertStates(merged);
+          saveLocalAlertStates(user.uid, merged);
+        },
         (msg) => setSyncError(msg)
       ),
       subscribeAgendaItems(
@@ -1685,6 +1698,14 @@ function FinanceAppContent() {
 
   const visibleInAppAlerts = inAppAlerts;
 
+  useEffect(() => {
+    if (!user) return;
+    const cached = loadLocalAlertStates(user.uid);
+    if (cached.length > 0) {
+      setAlertStates((prev) => mergeAlertStates(prev, cached));
+    }
+  }, [user]);
+
   const handleResolveAlert = useCallback(
     async (
       alertKey: string,
@@ -1697,6 +1718,8 @@ function FinanceAppContent() {
       const snoozeUntilMs =
         status === 'snoozed' ? now + Math.max(1, snoozeHours) * 60 * 60 * 1000 : 0;
 
+      restoredAlertKeysRef.current.delete(alertKey);
+
       setAlertStates((prev) => {
         const nextEntry: AlertState = {
           id: alertKey,
@@ -1708,15 +1731,21 @@ function FinanceAppContent() {
           updatedAtMs: now,
         };
         const rest = prev.filter((item) => item.alertKey !== alertKey && item.id !== alertKey);
-        return [nextEntry, ...rest];
+        const nextList = [nextEntry, ...rest];
+        saveLocalAlertStates(user.uid, nextList);
+        return nextList;
       });
 
-      await upsertAlertState(user.uid, {
-        alertKey,
-        status,
-        snoozeUntilMs,
-        period,
-      });
+      try {
+        await upsertAlertState(user.uid, {
+          alertKey,
+          status,
+          snoozeUntilMs,
+          period,
+        });
+      } catch {
+        // Already saved locally; Firestore will sync when back online
+      }
     },
     [user]
   );
@@ -1724,10 +1753,17 @@ function FinanceAppContent() {
   const handleRestoreAlert = useCallback(
     async (alertKey: string) => {
       if (!user) return;
-      setAlertStates((prev) =>
-        prev.filter((item) => item.alertKey !== alertKey && item.id !== alertKey)
-      );
-      await removeAlertState(user.uid, alertKey);
+      restoredAlertKeysRef.current.add(alertKey);
+      setAlertStates((prev) => {
+        const nextList = prev.filter((item) => item.alertKey !== alertKey && item.id !== alertKey);
+        saveLocalAlertStates(user.uid, nextList);
+        return nextList;
+      });
+      try {
+        await removeAlertState(user.uid, alertKey);
+      } catch {
+        // Already removed locally
+      }
     },
     [user]
   );

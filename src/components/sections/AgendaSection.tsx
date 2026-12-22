@@ -40,13 +40,21 @@ import {
   addMonthsYmd,
   buildDailyBriefing,
   classifyBrainDumpLine,
+  createChristmasEventForYear,
+  createMyBirthdayEventForYear,
+  createNewYearEventForYear,
   detectTimeConflicts,
   formatAgendaDateEs,
   formatMonthTitleEs,
   getAgendaItemIcon,
   getAgendaKindLabel,
+  getBirthdayCalendarIcon,
+  getHolidayCalendarIcon,
   getMonthGridDates,
   getWeekDates,
+  isChristmasCalendarEvent,
+  isMyBirthdayCalendarEvent,
+  isNewYearCalendarEvent,
   suggestStepsForGoal,
 } from '../../lib/agendaHelpers.ts';
 import { getTodayDateStr } from '../../lib/currency.ts';
@@ -94,12 +102,16 @@ function getPriorityMeta(prio: AgendaPriority) {
 }
 
 function getCalendarEventIcon(ev: CalendarEventItem): string {
+  if (isMyBirthdayCalendarEvent(ev)) return ILLUSTRATIONS.agendaMiCumpleanos;
+  if (isNewYearCalendarEvent(ev)) return ILLUSTRATIONS.agendaAnoNuevo;
+  if (isChristmasCalendarEvent(ev)) return ILLUSTRATIONS.agendaNavidad;
   if (ev.kind === 'holiday') return ILLUSTRATIONS.feriados;
-  if (ev.kind === 'birthday') return ILLUSTRATIONS.cumpleanos;
+  if (ev.kind === 'birthday') return getBirthdayCalendarIcon(ev);
   return getAgendaItemIcon({
     kind: 'event',
     title: ev.title,
     description: ev.description,
+    date: ev.startDate,
   });
 }
 
@@ -173,10 +185,69 @@ export function AgendaSection({
     [items]
   );
 
-  const readOnlyCalendarEvents = useMemo(
-    () => calendarEvents.filter((ev) => !isSameGoogleEvent(visibleItems, ev)),
-    [calendarEvents, visibleItems]
-  );
+  const selectedYear = Number(selectedDate.slice(0, 4)) || new Date().getFullYear();
+
+  const readOnlyCalendarEvents = useMemo(() => {
+    const base = calendarEvents.filter((ev) => !isSameGoogleEvent(visibleItems, ev));
+    const extras: CalendarEventItem[] = [];
+    for (const yr of [selectedYear - 1, selectedYear, selectedYear + 1]) {
+      const bdayYmd = `${yr}-08-20`;
+      const hasBdayCal = base.some(
+        (ev) => ev.startDate === bdayYmd && isMyBirthdayCalendarEvent(ev)
+      );
+      const hasBdayLocal = visibleItems.some(
+        (item) =>
+          item.date === bdayYmd &&
+          isMyBirthdayCalendarEvent({
+            title: item.title,
+            description: item.description,
+            startDate: item.date,
+            kind: item.category === 'cumpleanos' ? 'birthday' : undefined,
+          })
+      );
+      if (!hasBdayCal && !hasBdayLocal) {
+        extras.push(createMyBirthdayEventForYear(yr));
+      }
+
+      const xmasYmd = `${yr}-12-25`;
+      const hasXmasCal = base.some(
+        (ev) => ev.startDate === xmasYmd && isChristmasCalendarEvent(ev)
+      );
+      const hasXmasLocal = visibleItems.some(
+        (item) =>
+          item.date === xmasYmd &&
+          (item.category === 'navidad' ||
+            isChristmasCalendarEvent({
+              title: item.title,
+              description: item.description,
+              startDate: item.date,
+              kind: item.category === 'feriado' ? 'holiday' : undefined,
+            }))
+      );
+      if (!hasXmasCal && !hasXmasLocal) {
+        extras.push(createChristmasEventForYear(yr));
+      }
+
+      const nyYmd = `${yr}-01-01`;
+      const hasNyCal = base.some(
+        (ev) => ev.startDate === nyYmd && isNewYearCalendarEvent(ev)
+      );
+      const hasNyLocal = visibleItems.some(
+        (item) =>
+          item.date === nyYmd &&
+          isNewYearCalendarEvent({
+            title: item.title,
+            description: item.description,
+            startDate: item.date,
+            kind: item.category === 'feriado' ? 'holiday' : undefined,
+          })
+      );
+      if (!hasNyCal && !hasNyLocal) {
+        extras.push(createNewYearEventForYear(yr));
+      }
+    }
+    return extras.length > 0 ? [...base, ...extras] : base;
+  }, [calendarEvents, visibleItems, selectedYear]);
 
   useEffect(() => {
     if (!focusItemId) return;
@@ -840,20 +911,90 @@ export function AgendaSection({
                       >
                         {dayNum}
                       </span>
-                      {dayCal.some((e) => e.kind === 'holiday') && (
-                        <PhotoIllustrationImg
-                          src={ILLUSTRATIONS.feriados}
-                          alt="Feriado"
-                          className="w-5 h-5"
-                        />
-                      )}
-                      {dayCal.some((e) => e.kind === 'birthday') && (
-                        <PhotoIllustrationImg
-                          src={ILLUSTRATIONS.cumpleanos}
-                          alt="Cumpleaños"
-                          className="w-5 h-5"
-                        />
-                      )}
+                      {(() => {
+                        const hasNewYear =
+                          dayCal.some((e) => isNewYearCalendarEvent(e)) ||
+                          dayItems.some((i) =>
+                            isNewYearCalendarEvent({
+                              title: i.title,
+                              description: i.description,
+                              startDate: i.date,
+                              kind: i.category === 'feriado' ? 'holiday' : undefined,
+                            })
+                          );
+                        const hasChristmas =
+                          dayCal.some((e) => isChristmasCalendarEvent(e)) ||
+                          dayItems.some(
+                            (i) =>
+                              i.category === 'navidad' ||
+                              isChristmasCalendarEvent({
+                                title: i.title,
+                                description: i.description,
+                                startDate: i.date,
+                                kind: i.category === 'feriado' ? 'holiday' : undefined,
+                              })
+                          );
+                        const holidayCal = dayCal.find((e) => e.kind === 'holiday');
+                        if (hasNewYear) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.agendaAnoNuevo}
+                              alt="Año Nuevo"
+                              className="w-5 h-5"
+                            />
+                          );
+                        }
+                        if (hasChristmas) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.agendaNavidad}
+                              alt="Navidad"
+                              className="w-5 h-5"
+                            />
+                          );
+                        }
+                        if (holidayCal) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={getHolidayCalendarIcon(holidayCal)}
+                              alt="Feriado"
+                              className="w-5 h-5"
+                            />
+                          );
+                        }
+                        return null;
+                      })()}
+                      {(() => {
+                        const hasMyBirthday =
+                          dayCal.some((e) => isMyBirthdayCalendarEvent(e)) ||
+                          dayItems.some((i) =>
+                            isMyBirthdayCalendarEvent({
+                              title: i.title,
+                              description: i.description,
+                              startDate: i.date,
+                              kind: i.category === 'cumpleanos' ? 'birthday' : undefined,
+                            })
+                          );
+                        if (hasMyBirthday) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.agendaMiCumpleanos}
+                              alt="Mi cumpleaños"
+                              className="w-5 h-5"
+                            />
+                          );
+                        }
+                        if (dayCal.some((e) => e.kind === 'birthday')) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.cumpleanos}
+                              alt="Cumpleaños"
+                              className="w-5 h-5"
+                            />
+                          );
+                        }
+                        return null;
+                      })()}
                     </div>
 
                     {/* Desktop/Tablet chips */}
@@ -864,13 +1005,24 @@ export function AgendaSection({
                           <div
                             key={ev.id}
                             className={`flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10.5px] font-semibold truncate border ${
-                              ev.kind === 'holiday'
+                              isMyBirthdayCalendarEvent(ev)
+                                ? 'bg-[#FFF3CF] border-[#D99B26]/45 text-[#7A4A0B]'
+                                : isNewYearCalendarEvent(ev)
+                                ? 'bg-[#FFF3CF] border-[#B8860B]/35 text-[#6A4A0B]'
+                                : isChristmasCalendarEvent(ev)
+                                ? 'bg-[#E6F0DF] border-[#3C6E29]/30 text-[#2F5B22]'
+                                : ev.kind === 'holiday'
                                 ? 'bg-[#E3EEF7] border-[#285075]/30 text-[#285075]'
                                 : ev.kind === 'birthday'
                                 ? 'bg-[#FAD3CB]/70 border-[#A23220]/30 text-[#7A2F22]'
                                 : 'bg-[#FBF5E6] border-[#4A2E1B]/20 text-[#4A2E1B]'
                             }`}
                           >
+                            <PhotoIllustrationImg
+                              src={getCalendarEventIcon(ev)}
+                              alt=""
+                              className="w-3.5 h-3.5 shrink-0"
+                            />
                             <span className="truncate">{ev.title}</span>
                           </div>
                         ))}

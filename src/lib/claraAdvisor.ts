@@ -1577,14 +1577,16 @@ function detectTopic(question: string, history?: AssistantChatHistoryItem[]): In
   const norm = normalizeText(question);
   const lastTopic = inferLastTopic(history);
 
-  // Pure greetings / polite closings first (never attach unsolicited stats!)
+  // Pure greetings, how-are-you, reciprocations, holiday wishes & polite closings first (never attach unsolicited stats!)
   if (
-    /^(?:hola+|holi+|holis|buen\s+dia|buenos\s+dias|buenas\s+tardes|buenas\s+noches|buenas|hey|che\s+clara|clara|como\s+estas|como\s+andas|que\s+tal|todo\s+bien|gracias|mil\s+gracias|muchas\s+gracias|genial|perfecto|joya|dale|ok|okey|listo|beso|chau|hasta\s+luego|nos\s+vemos)[!.,?\s]*$/i.test(
+    /^(?:hola+|holi+|holis|buen\s+dia|buenos\s+dias|buenas\s+tardes|buenas\s+noches|buenas|hey|che\s+clara|clara|como\s+estas|como\s+andas|como\s+va|que\s+tal|que\s+contas|que\s+haces|todo\s+bien|yo\s+bien|bien\s+y\s+vos|bien\s+gracias|bien\s+por\s+suerte|muy\s+bien|excelente\s+y\s+vos|gracias|mil\s+gracias|muchas\s+gracias|sos\s+un\s+sol|sos\s+una\s+genia|te\s+quiero|genial|perfecto|joya|dale|ok|okey|listo|beso|besos|abrazos?|chau|hasta\s+luego|hasta\s+pronto|nos\s+vemos|feliz\s+navidad|feliz\s+ano(?:\s+nuevo)?|felices\s+fiestas|lindo\s+dia)[!.,?\s]*$/i.test(
       norm
     ) ||
-    (/^(?:hola+|buen\s+dia|buenos\s+dias|buenas\s+tardes|buenas\s+noches)\b/.test(norm) &&
-      norm.length <= 42 &&
-      !/\b(monotributo|dolar\w*|euro\w*|comercio|jubil\w*|costo|hora\w*|pilates|secretaria|gast\w*|ingres\w*|ahorr\w*|meta\w*|viaj\w*)\b/.test(
+    (/^(?:hola+|holi+|holis|buen\s+dia|buenos\s+dias|buenas\s+tardes|buenas\s+noches|buenas|como\s+estas|como\s+andas|feliz\s+navidad|feliz\s+ano|felices\s+fiestas)\b/.test(
+      norm
+    ) &&
+      norm.length <= 64 &&
+      !/\b(monotributo|dolar\w*|euro\w*|comercio|jubil\w*|costo|hora\w*|pilates|secretaria|gast\w*|ingres\w*|ahorr\w*|meta\w*|viaj\w*|agenda\w*|tarea\w*|reunion\w*|recorda\w*|anota\w*|pag\w*|factur\w*)\b/.test(
         norm
       ))
   ) {
@@ -2576,41 +2578,155 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   const hasAnyData =
     input.transactions.length > 0 || s.activeGoals.length > 0 || input.invoices.length > 0;
 
-  // 1) SALUDOS Y DESPEDIDAS — NATURALES Y VARIADOS
+  // 1) SALUDOS, CHARLA AMABLE Y DESPEDIDAS — CÁLIDOS, HUMANOS Y VARIADOS
   if (topic === 'small_talk') {
-    if (/\b(gracias|mil gracias|muchas gracias|genial|perfecto|joya|dale|ok|okey|listo)\b/.test(normQ)) {
+    if (/\b(feliz\s+navidad|nochebuena)\b/.test(normQ)) {
       return {
-        reply: pickNatural([`¡De nada!`, `Por nada, cuando quieras.`, `¡De una!`], input.history),
+        reply: pickNatural(
+          [
+            `¡Muy feliz Navidad! Ojalá disfrutes un momento hermoso, tranquilo y rodeada de cariño. Acá estoy si necesitás algo.`,
+            `¡Feliz Navidad para vos y los tuyos! Que tengas una noche linda, relajada y llena de buena energía.`,
+          ],
+          input.history
+        ),
       };
     }
-    if (/\b(chau|nos vemos|hasta luego|beso)\b/.test(normQ)) {
+    if (/\b(feliz\s+ano|felices\s+fiestas|fin\s+de\s+ano)\b/.test(normQ)) {
       return {
-        reply: pickNatural([`¡Chau! Que tengas lindo día.`, `¡Nos vemos! Cualquier cosa me escribís.`], input.history),
+        reply: pickNatural(
+          [
+            `¡Feliz Año y muy felices fiestas! Brindo por que este año que arranca te encuentre tranquila, contenta y cumpliendo todo lo que soñás.`,
+            `¡Muy felices fiestas! Que disfrutes un cierre hermoso y arranques el año con paz y lindas noticias.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(sos\s+un\s+sol|sos\s+una\s+genia|te\s+quiero|gracias\s+por\s+estar)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡Ay, qué linda! Muchas gracias, sabés que siempre estoy acá para acompañarte.`,
+            `¡Gracias a vos por la confianza! Me alegra un montón poder darte una mano.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(gracias|mil gracias|muchas gracias)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡De nada, un placer! Cuando necesites algo o simplemente quieras charlar, escribime.`,
+            `¡Por nada! Me alegra haberte ayudado. Cualquier otra cosa, acá estoy.`,
+            `¡De nada! Que sigas teniendo un día re lindo.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(genial|perfecto|joya|dale|ok|okey|listo)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡Bárbaro! Cualquier cosa que necesites, avisame.`,
+            `¡Buenísimo! Quedo acá si surge otra cosa.`,
+            `¡De una! Me encanta que vayamos ordenadas así.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(chau|nos vemos|hasta luego|hasta pronto|beso|besos|abrazos?)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡Un beso grande! Que tengas un día hermoso, acá estoy cuando vuelvas.`,
+            `¡Chau! Descansá y disfrutá tu día. Cualquier cosa me escribís.`,
+            `¡Nos vemos pronto! Te mando un abrazo y lindo resto del día.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(yo\s+bien|bien\s+y\s+vos|bien\s+gracias|bien\s+por\s+suerte|muy\s+bien|excelente\s+y\s+vos)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡Qué alegría leerte así! Por acá todo tranquilo y con ganas de acompañarte. ¿Cómo viene tu día hoy?`,
+            `¡Me alegro mucho! Yo muy bien por acá. Contame, ¿tenés algo lindo en mente para hoy o te doy una mano con algo?`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(hola+|holi+|holis|buenas)\b/.test(normQ) && /\b(como\s+estas|como\s+andas|como\s+va|que\s+tal|todo\s+bien|que\s+contas)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡Hola! Qué lindo saludarte. Yo estoy muy bien por acá, contenta de charlar con vos. ¿Vos cómo estás hoy?`,
+            `¡Hola! Todo muy bien por acá, gracias por preguntar. ¿Cómo venís con tu día?`,
+            `¡Buenas! Muy bien, lista para escucharte. ¿Cómo andás vos?`,
+          ],
+          input.history
+        ),
       };
     }
     if (/\b(buen dia|buenos dias)\b/.test(normQ)) {
       return {
-        reply: pickNatural([`¡Buen día! ¿Cómo estás?`, `¡Buen día! ¿Todo bien?`], input.history),
+        reply: pickNatural(
+          [
+            `¡Muy buen día! Qué lindo arrancar a charlar con vos. ¿Cómo amaneciste hoy?`,
+            `¡Buen día! Yo muy bien por acá. ¿Cómo estás y qué planes tenés para hoy?`,
+            `¡Buen día! Ojalá venga siendo una linda mañana. ¿Cómo venís?`,
+          ],
+          input.history
+        ),
       };
     }
     if (/\b(buenas tardes)\b/.test(normQ)) {
       return {
-        reply: pickNatural([`¡Buenas tardes! ¿Cómo estás?`, `¡Buenas tardes! ¿Cómo venís hoy?`], input.history),
+        reply: pickNatural(
+          [
+            `¡Buenas tardes! Todo re bien por acá. ¿Cómo viene tu tarde?`,
+            `¡Hola, buenas tardes! Qué gusto saludarte. ¿Cómo estás hoy?`,
+          ],
+          input.history
+        ),
       };
     }
     if (/\b(buenas noches)\b/.test(normQ)) {
-      return { reply: `¡Buenas noches!` };
-    }
-    if (/\b(como\s+estas|como\s+andas|que\s+tal|todo\s+bien)\b/.test(normQ)) {
       return {
         reply: pickNatural(
-          [`¡Todo bien por acá! ¿Vos cómo venís?`, `¡Muy bien! ¿En qué andás hoy?`],
+          [
+            `¡Buenas noches! Ojalá hayas tenido un día lindo. ¿Cómo estás?`,
+            `¡Buenas noches! ¿Todo tranquilo por ahí? Si querés cerrar algún pendiente o simplemente charlar, acá estoy.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(como\s+estas|como\s+andas|como\s+va|que\s+tal|todo\s+bien|que\s+contas|que\s+haces)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `¡Muy bien por acá, gracias por preguntar! Con mucha energía y lista para acompañarte. ¿Vos cómo estás hoy?`,
+            `¡Todo muy bien! Qué amable que me preguntes. ¿Cómo venís con tu semana?`,
+            `¡Super bien por acá! Contame, ¿vos cómo andás?`,
+          ],
           input.history
         ),
       };
     }
     return {
-      reply: pickNatural([`¡Hola! ¿Cómo estás?`, `¡Hola! ¿Todo bien?`], input.history),
+      reply: pickNatural(
+        [
+          `¡Hola! Qué lindo leerte. ¿Cómo estás hoy?`,
+          `¡Hola! ¿Todo bien? Contame cómo viene tu día o en qué te puedo acompañar.`,
+          `¡Holis! Acá estoy, ¿cómo andás?`,
+        ],
+        input.history
+      ),
     };
   }
 
@@ -4477,8 +4593,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   return {
     reply: pickNatural(
       [
-        `Te leo. ¿Querés que lo miremos por el lado de tus números, de tu negocio o simplemente charlarlo como un tema personal?`,
-        `Contame un poquito más de lo que tenés en la cabeza así te respondo justo a lo que necesitás.`,
+        `Te leo con calma. Si querés simplemente charlar o desahogarte, acá estoy; y si preferís que lo miremos desde tus números, tu negocio o tu agenda, lo encaramos juntas.`,
+        `Contame un poquito más de cómo venís o qué tenés en la cabeza, así te acompaño justo como necesitás hoy.`,
       ],
       input.history
     ),
