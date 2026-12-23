@@ -202,6 +202,7 @@ import {
   setNativeNotificationPreferred,
   showNativeSystemNotification,
   syncWorkerAlertsSnapshot,
+  triggerWorkerDueCheck,
   type InAppAlertItem,
   type NativeNotificationPermissionState,
 } from './lib/nativeNotifications.ts';
@@ -1674,6 +1675,7 @@ function FinanceAppContent() {
       remindersOverview,
       calendarOverview,
       automationOverview,
+      agendaItems,
       retirementContext: {
         currentAge: getOwnerCurrentAge(),
         femaleAge: benchmarksData?.retirement?.femaleAge || 60,
@@ -1689,6 +1691,7 @@ function FinanceAppContent() {
     remindersOverview,
     calendarOverview,
     automationOverview,
+    agendaItems,
     goals,
     benchmarksData,
     ratesData,
@@ -1860,20 +1863,26 @@ function FinanceAppContent() {
     if (!isUnlocked) return;
     const notificationsEnabled =
       notificationPermission === 'granted' && notificationsPreferred;
-    void syncWorkerAlertsSnapshot({
-      remindersOverview,
-      calendarOverview,
-      notificationsEnabled,
-      alertStates,
-    });
-    if (notificationsEnabled) {
-      void registerBackgroundAlertSync();
-      void dispatchDueNativeNotifications(inAppAlerts);
-    }
+    void (async () => {
+      await syncWorkerAlertsSnapshot({
+        remindersOverview,
+        calendarOverview,
+        agendaItems,
+        notificationsEnabled,
+        alertStates,
+      });
+      if (notificationsEnabled) {
+        void registerBackgroundAlertSync();
+        await dispatchDueNativeNotifications(inAppAlerts);
+        void triggerWorkerDueCheck();
+      }
+    })();
   }, [
     isUnlocked,
+    discreetNotifications,
     remindersOverview,
     calendarOverview,
+    agendaItems,
     alertStates,
     inAppAlerts,
     notificationPermission,
@@ -1889,6 +1898,7 @@ function FinanceAppContent() {
       setNotificationPermission(perm);
       if (perm === 'granted' && notificationsPreferred) {
         void dispatchDueNativeNotifications(inAppAlerts);
+        void triggerWorkerDueCheck();
       }
     };
     document.addEventListener('visibilitychange', onVisibleOrOnline);
@@ -1907,11 +1917,14 @@ function FinanceAppContent() {
       await syncWorkerAlertsSnapshot({
         remindersOverview,
         calendarOverview,
+        agendaItems,
         notificationsEnabled: true,
         alertStates,
       });
+      void dispatchDueNativeNotifications(inAppAlerts);
+      void triggerWorkerDueCheck();
     }
-  }, [remindersOverview, calendarOverview, alertStates]);
+  }, [remindersOverview, calendarOverview, agendaItems, alertStates, inAppAlerts]);
 
   const handleToggleNotificationsPreferred = useCallback(
     (enabled: boolean) => {
@@ -1920,24 +1933,13 @@ function FinanceAppContent() {
       void syncWorkerAlertsSnapshot({
         remindersOverview,
         calendarOverview,
+        agendaItems,
         notificationsEnabled: notificationPermission === 'granted' && enabled,
         alertStates,
       });
     },
-    [remindersOverview, calendarOverview, notificationPermission, alertStates]
+    [remindersOverview, calendarOverview, agendaItems, notificationPermission, alertStates]
   );
-
-  useEffect(() => {
-    if (!isUnlocked) return;
-    const notificationsEnabled =
-      notificationPermission === 'granted' && notificationsPreferred;
-    void syncWorkerAlertsSnapshot({
-      remindersOverview,
-      calendarOverview,
-      notificationsEnabled,
-      alertStates,
-    });
-  }, [isUnlocked, discreetNotifications, remindersOverview, calendarOverview, notificationPermission, notificationsPreferred, alertStates]);
 
   const handleTestNativeNotification = useCallback(async () => {
     if (getNativeNotificationPermission() !== 'granted') {
@@ -3912,6 +3914,7 @@ function FinanceAppContent() {
           notificationPermission={notificationPermission}
           onEnableNativeNotifications={handleEnableNativeNotifications}
           onNavigate={(s) => navigateToSection(s)}
+          onOpenAgendaItem={(itemId) => handleOpenAgendaItemFromChat(itemId)}
           onMarkDone={(alert: InAppAlertItem) =>
             void handleResolveAlert(alert.id, 'done', alert.period)
           }

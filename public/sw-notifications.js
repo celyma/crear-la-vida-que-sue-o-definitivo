@@ -168,15 +168,67 @@ function evaluateDueAlertsFromSnapshot(snapshot) {
       if (diffDays >= 0 && diffDays <= 3) {
         dueAlerts.push({
           id: calAlertKey,
-          tag: `cely-cal-${ev.id}`,
+          tag: `cely-cal-${ev.id}-${datePart}`,
           title: ev.kind === 'birthday' ? `Cumpleaños próximo: ${ev.title}` : `Agenda: ${ev.title}`,
           body:
             diffDays === 0
               ? `Es hoy (${ev.dateLabelEs || 'revisá tu agenda'}).`
               : `Faltan ${diffDays} ${diffDays === 1 ? 'día' : 'días'} (${ev.dateLabelEs || ''}).`,
+          icon: ev.iconSrc || '/pwa-192x192.png',
           url: '/#avisos',
         });
       }
+    }
+  }
+
+  if (snapshot.agendaItems && Array.isArray(snapshot.agendaItems)) {
+    const todayMid = new Date(year, month - 1, todayDay, 0, 0, 0, 0).getTime();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    for (const item of snapshot.agendaItems) {
+      if (!item || item.completed || !item.date) continue;
+      const datePart = String(item.date).slice(0, 10);
+      const periodKey = item.recurrence === 'monthly' ? datePart.slice(0, 7) : datePart;
+      const agendaAlertKey = buildAlertKeyWithSuffix('agenda', item.id, periodKey);
+      if (Number(suppressed[agendaAlertKey] || 0) > nowMs) continue;
+
+      const parts = datePart.split('-').map(Number);
+      if (parts.length !== 3 || !parts[0]) continue;
+      const evMid = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1, 0, 0, 0, 0).getTime();
+      const diffDays = Math.round((evMid - todayMid) / (1000 * 60 * 60 * 24));
+      if (diffDays < -3 || diffDays > 1) continue;
+      if (diffDays === 1 && item.kind === 'task') continue;
+
+      let shouldNotify = diffDays <= 0;
+      if (diffDays === 0 && item.startTime) {
+        const tm = String(item.startTime).match(/^(\d{1,2}):(\d{2})$/);
+        if (tm) {
+          const itemMin = Number(tm[1]) * 60 + Number(tm[2]);
+          shouldNotify = itemMin <= nowMin + 60;
+        }
+      } else if (diffDays === 1 && (item.kind === 'reminder' || item.kind === 'event')) {
+        shouldNotify = true;
+      }
+      if (!shouldNotify) continue;
+
+      const label =
+        item.kind === 'event' ? 'Evento' : item.kind === 'reminder' ? 'Recordatorio' : 'Tarea';
+      dueAlerts.push({
+        id: agendaAlertKey,
+        tag: `cely-agenda-${item.id}-${datePart}`,
+        title: `${label}: ${item.title}`,
+        body:
+          diffDays < 0
+            ? `Pendiente del ${datePart}.`
+            : diffDays === 0
+            ? item.startTime
+              ? `Hoy a las ${item.startTime}.`
+              : 'Es hoy.'
+            : item.startTime
+            ? `Mañana a las ${item.startTime}.`
+            : 'Es mañana.',
+        icon: item.iconSrc || '/pwa-192x192.png',
+        url: '/#agenda',
+      });
     }
   }
 
@@ -207,7 +259,7 @@ async function runPeriodicDueNotifications() {
         body: discreet
           ? 'Tenés un vencimiento o recordatorio para revisar dentro de tu espacio privado.'
           : alert.body,
-        icon: '/pwa-192x192.png',
+        icon: discreet ? '/pwa-192x192.png' : alert.icon || '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
         tag: alert.tag,
         renotify: false,

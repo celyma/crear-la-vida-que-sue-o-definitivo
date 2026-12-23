@@ -3,12 +3,14 @@ import { Bell, BellRing, Check, ChevronRight, Clock, X } from 'lucide-react';
 import { maskMoneyText } from '../lib/currency.ts';
 import type { InAppAlertItem, NativeNotificationPermissionState } from '../lib/nativeNotifications.ts';
 import type { SectionId } from '../types.ts';
+import { PhotoIllustrationImg } from './DoodleChrome.tsx';
 
 interface InAppAlertBannerProps {
   alerts: InAppAlertItem[];
   notificationPermission: NativeNotificationPermissionState;
   onEnableNativeNotifications: () => Promise<void>;
   onNavigate: (section: SectionId) => void;
+  onOpenAgendaItem?: (itemId: string) => void;
   onMarkDone: (alert: InAppAlertItem) => void;
   onSnooze: (alert: InAppAlertItem, hours: number) => void;
   onDismiss: (alert: InAppAlertItem) => void;
@@ -19,6 +21,7 @@ export function InAppAlertBanner({
   notificationPermission,
   onEnableNativeNotifications,
   onNavigate,
+  onOpenAgendaItem,
   onMarkDone,
   onSnooze,
   onDismiss,
@@ -47,13 +50,22 @@ export function InAppAlertBanner({
       className={`fixed top-[calc(3.25rem+env(safe-area-inset-top))] md:top-3.5 right-2 left-2 min-[360px]:right-2.5 min-[360px]:left-2.5 md:left-auto md:w-[405px] z-40 rounded-2xl border-2 p-2.5 min-[360px]:p-3 shadow-[0_6px_22px_rgba(74,46,27,0.22)] max-h-[calc(100dvh-8.5rem)] overflow-y-auto overscroll-contain ${bgClass}`}
     >
       <div className="flex items-start gap-2.5">
-        <span className="w-8 h-8 rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] flex items-center justify-center shrink-0 mt-0.5">
-          <BellRing
-            className={`w-4 h-4 ${
-              top.severity === 'urgent' ? 'text-[#C5422D]' : 'text-[#B85B14]'
-            }`}
+        {top.iconSrc ? (
+          <PhotoIllustrationImg
+            src={top.iconSrc}
+            alt=""
+            framed
+            className="w-10 h-10 shrink-0 mt-0.5"
           />
-        </span>
+        ) : (
+          <span className="w-8 h-8 rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] flex items-center justify-center shrink-0 mt-0.5">
+            <BellRing
+              className={`w-4 h-4 ${
+                top.severity === 'urgent' ? 'text-[#C5422D]' : 'text-[#B85B14]'
+              }`}
+            />
+          </span>
+        )}
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-start justify-between gap-1.5">
@@ -109,7 +121,13 @@ export function InAppAlertBanner({
 
             <button
               type="button"
-              onClick={() => onNavigate(top.targetSection)}
+              onClick={() => {
+                if (top.targetSection === 'agenda' && top.targetItemId && onOpenAgendaItem) {
+                  onOpenAgendaItem(top.targetItemId);
+                } else {
+                  onNavigate(top.targetSection);
+                }
+              }}
               className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[30px]"
             >
               <span>{top.actionLabel}</span>

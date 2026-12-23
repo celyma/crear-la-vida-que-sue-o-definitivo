@@ -1,7 +1,22 @@
 import type { AutomationOverview } from './automationEngine.ts';
 import type { CalendarEventsOverview } from './googleCalendar.ts';
 import type { PaymentRemindersOverview } from './paymentReminders.ts';
-import type { AlertState, SectionId } from '../types.ts';
+import {
+  addDaysYmd,
+  createChristmasEventForYear,
+  createMyBirthdayEventForYear,
+  createNewYearEventForYear,
+  formatAgendaDateEs,
+  formatYmdLocal,
+  getAgendaItemIcon,
+  getBirthdayCalendarIcon,
+  getHolidayCalendarIcon,
+  isChristmasCalendarEvent,
+  isMyBirthdayCalendarEvent,
+  isNewYearCalendarEvent,
+  timeToMinutes,
+} from './agendaHelpers.ts';
+import { ILLUSTRATIONS, type AgendaItem, type AlertState, type SectionId } from '../types.ts';
 
 const ALERTS_DB_NAME = 'cely_native_alerts_v1';
 const ALERTS_STORE_NAME = 'state';
@@ -23,9 +38,12 @@ export interface InAppAlertItem {
   title: string;
   body: string;
   targetSection: SectionId;
+  targetItemId?: string;
+  iconSrc?: string;
   actionLabel: string;
   tag: string;
   period: string;
+  notifyExternally?: boolean;
 }
 
 export interface AlertsSnapshotForWorker {
@@ -51,6 +69,17 @@ export interface AlertsSnapshotForWorker {
     startDate: string;
     dateLabelEs: string;
     kind: string;
+    iconSrc?: string;
+  }[];
+  agendaItems?: {
+    id: string;
+    kind: string;
+    title: string;
+    date: string;
+    startTime: string;
+    completed: boolean;
+    recurrence: string;
+    iconSrc?: string;
   }[];
 }
 
@@ -75,6 +104,10 @@ export function makeReminderAlertKey(reminderId: string, period: string): string
 
 export function makeCalendarAlertKey(eventId: string, startDate: string): string {
   return buildAlertKeyWithSuffix('cal', eventId, startDate);
+}
+
+export function makeAgendaAlertKey(itemId: string, dateOrPeriod: string): string {
+  return buildAlertKeyWithSuffix('agenda', itemId, dateOrPeriod);
 }
 
 export function makeAutomationSummaryAlertKey(period: string): string {
@@ -284,20 +317,91 @@ export interface RetirementAlertContext {
   retirementSavedArs: number;
 }
 
+function getAgendaAlertPeriodKey(item: AgendaItem): string {
+  if (item.recurrence === 'monthly' && item.date) {
+    return item.date.slice(0, 7);
+  }
+  return item.date || '';
+}
+
+function getLocalDaysDiff(fromYmd: string, toYmd: string): number {
+  const [fy, fm, fd] = fromYmd.split('-').map(Number);
+  const [ty, tm, td] = toYmd.split('-').map(Number);
+  const fromMid = new Date(fy, (fm || 1) - 1, fd || 1, 0, 0, 0, 0).getTime();
+  const toMid = new Date(ty, (tm || 1) - 1, td || 1, 0, 0, 0, 0).getTime();
+  return Math.round((toMid - fromMid) / (24 * 60 * 60 * 1000));
+}
+
+function collectBuiltInAnnualAlertEvents(todayYmd: string): {
+  id: string;
+  title: string;
+  startDate: string;
+  daysUntil: number;
+  dateLabelEs: string;
+  kind: 'birthday' | 'holiday';
+  iconSrc: string;
+}[] {
+  const year = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
+  const candidates = [
+    createMyBirthdayEventForYear(year),
+    createMyBirthdayEventForYear(year + 1),
+    createChristmasEventForYear(year),
+    createNewYearEventForYear(year),
+    createNewYearEventForYear(year + 1),
+  ];
+  const out: {
+    id: string;
+    title: string;
+    startDate: string;
+    daysUntil: number;
+    dateLabelEs: string;
+    kind: 'birthday' | 'holiday';
+    iconSrc: string;
+  }[] = [];
+  for (const ev of candidates) {
+    const daysUntil = getLocalDaysDiff(todayYmd, ev.startDate);
+    if (daysUntil >= 0 && daysUntil <= 3) {
+      out.push({
+        id: ev.id,
+        title: ev.title,
+        startDate: ev.startDate,
+        daysUntil,
+        dateLabelEs: formatAgendaDateEs(ev.startDate),
+        kind: ev.kind === 'birthday' ? 'birthday' : 'holiday',
+        iconSrc: isMyBirthdayCalendarEvent(ev)
+          ? ILLUSTRATIONS.agendaMiCumpleanos
+          : getHolidayCalendarIcon(ev),
+      });
+    }
+  }
+  return out;
+}
+
 export function buildInAppAlerts(params: {
   remindersOverview: PaymentRemindersOverview;
   calendarOverview: CalendarEventsOverview;
   automationOverview: AutomationOverview;
+  agendaItems?: AgendaItem[];
   retirementContext?: RetirementAlertContext;
   alertStates?: AlertState[];
   nowMs?: number;
 }): InAppAlertItem[] {
   const alerts: InAppAlertItem[] = [];
-  const { remindersOverview, calendarOverview, automationOverview, retirementContext } = params;
+  const {
+    remindersOverview,
+    calendarOverview,
+    automationOverview,
+    agendaItems = [],
+    retirementContext,
+  } = params;
   const alertStates = params.alertStates || [];
   const nowMs = params.nowMs ?? Date.now();
+  const nowDate = new Date(nowMs);
+  const todayYmd = formatYmdLocal(nowDate);
+  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
   const period = remindersOverview.currentPeriod;
 
+  // 1) Payment & Invoice reminders (recurring monthly)
   for (const item of remindersOverview.urgentItems) {
     if (item.paidThisMonth && !item.requiresInvoiceCheck) continue;
     const alertKey = makeReminderAlertKey(item.id, period);
@@ -324,27 +428,136 @@ export function buildInAppAlerts(params: {
       title,
       body: item.shortAlertText,
       targetSection: needsInvoiceAction ? 'facturacion' : 'avisos',
+      iconSrc: item.requiresInvoiceCheck ? ILLUSTRATIONS.facturacion : ILLUSTRATIONS.avisos,
       actionLabel: needsInvoiceAction ? 'Ir a Facturas' : 'Ver avisos',
       tag: `cely-rem-${item.id}-${period}`,
       period,
+      notifyExternally: true,
     });
   }
 
-  for (const ev of (calendarOverview.anticipationEvents || []).slice(0, 3)) {
-    const alertKey = makeCalendarAlertKey(ev.id, ev.startDate);
+  // 2) Local Agenda items: Events, Tasks & Reminders (100% offline-first!)
+  const activeAgenda = agendaItems
+    .filter((i) => !i.completed && i.syncState !== 'pending_delete' && i.date)
+    .sort((a, b) => {
+      const cmpD = a.date.localeCompare(b.date);
+      if (cmpD !== 0) return cmpD;
+      return (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+    });
+
+  let addedAgendaCount = 0;
+  for (const item of activeAgenda) {
+    if (addedAgendaCount >= 5) break;
+    if (item.kind === 'note') continue;
+
+    const daysUntil = getLocalDaysDiff(todayYmd, item.date);
+    if (daysUntil > 1 || daysUntil < -3) continue;
+    if (daysUntil === 1 && item.kind === 'task') continue;
+
+    const alertKey = makeAgendaAlertKey(item.id, getAgendaAlertPeriodKey(item));
     if (isAlertSuppressed(alertKey, alertStates, nowMs)) continue;
+
+    const startMin = item.startTime ? timeToMinutes(item.startTime) : null;
+    let severity: InAppAlertItem['severity'] = 'info';
+    let whenText = '';
+    if (daysUntil < 0) {
+      severity = 'warning';
+      whenText = `Pendiente del ${formatAgendaDateEs(item.date)}`;
+    } else if (daysUntil === 0) {
+      if (startMin !== null && startMin <= nowMinutes + 60) {
+        severity = 'urgent';
+        whenText =
+          startMin < nowMinutes - 15
+            ? `Era hoy a las ${item.startTime}`
+            : `Hoy a las ${item.startTime}`;
+      } else {
+        severity = item.kind === 'reminder' || item.priority === 'alta' ? 'warning' : 'info';
+        whenText = item.startTime ? `Hoy a las ${item.startTime}` : 'Es hoy';
+      }
+    } else {
+      severity = 'info';
+      whenText = item.startTime ? `Mañana a las ${item.startTime}` : 'Es mañana';
+    }
+
+    const kindLabel =
+      item.kind === 'event' ? 'Evento' : item.kind === 'reminder' ? 'Recordatorio' : 'Tarea';
+
+    alerts.push({
+      id: alertKey,
+      severity,
+      title: `${kindLabel}: ${item.title}`,
+      body: item.description ? `${whenText} · ${item.description}` : whenText,
+      targetSection: 'agenda',
+      targetItemId: item.id,
+      iconSrc: getAgendaItemIcon(item),
+      actionLabel: 'Ver agenda',
+      tag: `cely-agenda-${item.id}-${item.date}`,
+      period,
+      notifyExternally: daysUntil <= 0 || item.kind === 'reminder' || item.kind === 'event',
+    });
+    addedAgendaCount += 1;
+  }
+
+  // 3) Google Calendar events (next 7 days) + built-in annual dates offline (Aug 20, Navidad, Año Nuevo)
+  const calUpcoming = calendarOverview.anticipationEvents || [];
+  const seenSpecialDates = new Set<string>();
+  for (const ev of calUpcoming.slice(0, 4)) {
+    const alertKey = makeCalendarAlertKey(ev.id, ev.startDate);
+    seenSpecialDates.add(`${ev.startDate}:${ev.kind}`);
+    if (isAlertSuppressed(alertKey, alertStates, nowMs)) continue;
+    const iconSrc = isMyBirthdayCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaMiCumpleanos
+      : isNewYearCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaAnoNuevo
+      : isChristmasCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaNavidad
+      : ev.kind === 'birthday'
+      ? getBirthdayCalendarIcon(ev)
+      : ev.kind === 'holiday'
+      ? getHolidayCalendarIcon(ev)
+      : ILLUSTRATIONS.agendaEvento;
     alerts.push({
       id: alertKey,
       severity: ev.daysUntil <= 1 ? 'urgent' : 'info',
       title: ev.anticipateHeadline,
       body: ev.proactiveQuestion,
       targetSection: 'avisos',
+      iconSrc,
       actionLabel: 'Ver agenda',
-      tag: `cely-cal-${ev.id}`,
+      tag: `cely-cal-${ev.id}-${ev.startDate}`,
       period,
+      notifyExternally: ev.daysUntil <= 3,
     });
   }
 
+  for (const special of collectBuiltInAnnualAlertEvents(todayYmd)) {
+    if (seenSpecialDates.has(`${special.startDate}:${special.kind}`)) continue;
+    const alertKey = makeCalendarAlertKey(special.id, special.startDate);
+    if (isAlertSuppressed(alertKey, alertStates, nowMs)) continue;
+    const whenTxt =
+      special.daysUntil === 0
+        ? '¡Es hoy!'
+        : special.daysUntil === 1
+        ? '¡Es mañana!'
+        : `Faltan ${special.daysUntil} días (${special.dateLabelEs}).`;
+    alerts.push({
+      id: alertKey,
+      severity: special.daysUntil <= 1 ? 'warning' : 'info',
+      title:
+        special.kind === 'birthday'
+          ? `🎂 ${special.title}`
+          : `${special.title}`,
+      body: `${whenTxt} Tocá X para ocultarlo hasta el año próximo.`,
+      targetSection: 'agenda',
+      iconSrc: special.iconSrc,
+      actionLabel: 'Ver agenda',
+      tag: `cely-cal-${special.id}`,
+      period,
+      notifyExternally: true,
+    });
+  }
+
+  // 4) Automation rules due now
   if (automationOverview.dueNowRules.length > 0) {
     const alertKey = makeAutomationSummaryAlertKey(period);
     if (!isAlertSuppressed(alertKey, alertStates, nowMs)) {
@@ -358,13 +571,16 @@ export function buildInAppAlerts(params: {
         title: `Automatizaciones en fecha (${automationOverview.dueNowRules.length})`,
         body: `Ya podés registrar con un toque: ${names}.`,
         targetSection: 'avisos',
+        iconSrc: ILLUSTRATIONS.avisos,
         actionLabel: 'Revisar',
         tag: `cely-auto-${period}`,
         period,
+        notifyExternally: false,
       });
     }
   }
 
+  // 5) Annual retirement check
   if (retirementContext) {
     const currentYear = period.slice(0, 4);
     const alertKey = makeRetirementAlertKey(currentYear);
@@ -381,9 +597,11 @@ export function buildInAppAlerts(params: {
           title: `Jubilación: ya tenés ${retirementContext.currentAge} años`,
           body: `Ya alcanzaste la edad jubilatoria de referencia (${retirementContext.femaleAge} años). Pedile a Clara el paso a paso actualizado para iniciar el trámite en ANSES.`,
           targetSection: 'asistente',
+          iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Ver pasos',
           tag: `cely-retiro-${currentYear}`,
           period,
+          notifyExternally: true,
         });
       } else if (yearsLeft <= 1) {
         alerts.push({
@@ -392,9 +610,11 @@ export function buildInAppAlerts(params: {
           title: `Pre-jubilación: falta ${yearsLeft === 0 ? 'menos de 1 año' : '1 año'}`,
           body: `Es momento de controlar tu Historia Laboral en Mi ANSES y pedir el Reconocimiento de Servicios. ${jarNote}`,
           targetSection: 'asistente',
+          iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Hablar con Clara',
           tag: `cely-retiro-${currentYear}`,
           period,
+          notifyExternally: true,
         });
       } else if (yearsLeft <= 5) {
         alerts.push({
@@ -403,9 +623,11 @@ export function buildInAppAlerts(params: {
           title: `Plan jubilatorio: faltan ${yearsLeft} años`,
           body: `Chequeá tus años hacia los ${retirementContext.requiredYears} de aportes y fortalecé tu ahorro de retiro. ${jarNote}`,
           targetSection: 'asistente',
+          iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Ver con Clara',
           tag: `cely-retiro-${currentYear}`,
           period,
+          notifyExternally: false,
         });
       } else {
         alerts.push({
@@ -414,9 +636,11 @@ export function buildInAppAlerts(params: {
           title: `Chequeo anual jubilación (${retirementContext.currentAge} años · faltan ${yearsLeft})`,
           body: `${jarNote} Clara puede asesorarte según normas ANSES vigentes.`,
           targetSection: 'asistente',
+          iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Preguntar a Clara',
           tag: `cely-retiro-${currentYear}`,
           period,
+          notifyExternally: false,
         });
       }
     }
@@ -429,10 +653,11 @@ export function buildInAppAlerts(params: {
 export async function syncWorkerAlertsSnapshot(params: {
   remindersOverview: PaymentRemindersOverview;
   calendarOverview: CalendarEventsOverview;
+  agendaItems?: AgendaItem[];
   notificationsEnabled: boolean;
   alertStates?: AlertState[];
 }): Promise<void> {
-  const { remindersOverview, calendarOverview, notificationsEnabled } = params;
+  const { remindersOverview, calendarOverview, agendaItems = [], notificationsEnabled } = params;
   const paidReminderIds = remindersOverview.items
     .filter((i) => i.paidThisMonth)
     .map((i) => i.id);
@@ -445,6 +670,64 @@ export async function syncWorkerAlertsSnapshot(params: {
       suppressedAlertKeys[st.alertKey] = st.snoozeUntilMs;
     }
   }
+
+  const todayYmd = getTodayIsoLocal();
+  const horizonMax = addDaysYmd(todayYmd, 14);
+  const horizonMin = addDaysYmd(todayYmd, -3);
+
+  const calEventsForWorker = (calendarOverview.anticipationEvents || []).map((ev) => ({
+    id: ev.id,
+    title: ev.title,
+    startDate: ev.startDate,
+    dateLabelEs: ev.dateLabelEs,
+    kind: ev.kind,
+    iconSrc: isMyBirthdayCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaMiCumpleanos
+      : isNewYearCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaAnoNuevo
+      : isChristmasCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaNavidad
+      : ev.kind === 'birthday'
+      ? getBirthdayCalendarIcon(ev)
+      : ev.kind === 'holiday'
+      ? getHolidayCalendarIcon(ev)
+      : '/pwa-192x192.png',
+  }));
+
+  for (const special of collectBuiltInAnnualAlertEvents(todayYmd)) {
+    if (!calEventsForWorker.some((c) => c.startDate === special.startDate && c.kind === special.kind)) {
+      calEventsForWorker.push({
+        id: special.id,
+        title: special.title,
+        startDate: special.startDate,
+        dateLabelEs: special.dateLabelEs,
+        kind: special.kind,
+        iconSrc: special.iconSrc,
+      });
+    }
+  }
+
+  const agendaForWorker = agendaItems
+    .filter(
+      (i) =>
+        !i.completed &&
+        i.syncState !== 'pending_delete' &&
+        i.kind !== 'note' &&
+        i.date &&
+        i.date >= horizonMin &&
+        i.date <= horizonMax
+    )
+    .slice(0, 60)
+    .map((i) => ({
+      id: i.id,
+      kind: i.kind,
+      title: i.title,
+      date: i.date,
+      startTime: i.startTime || '',
+      completed: Boolean(i.completed),
+      recurrence: i.recurrence || 'none',
+      iconSrc: getAgendaItemIcon(i),
+    }));
 
   const snapshot: AlertsSnapshotForWorker = {
     updatedAt: new Date().toISOString(),
@@ -463,16 +746,21 @@ export async function syncWorkerAlertsSnapshot(params: {
       requiresInvoiceCheck: item.requiresInvoiceCheck,
       enabled: item.enabled,
     })),
-    calendarEvents: (calendarOverview.anticipationEvents || []).map((ev) => ({
-      id: ev.id,
-      title: ev.title,
-      startDate: ev.startDate,
-      dateLabelEs: ev.dateLabelEs,
-      kind: ev.kind,
-    })),
+    calendarEvents: calEventsForWorker,
+    agendaItems: agendaForWorker,
   };
 
   await idbSet(ALERTS_KEY, snapshot);
+}
+
+export async function triggerWorkerDueCheck(): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    reg.active?.postMessage({ type: 'CHECK_DUE_NOTIFICATIONS_NOW' });
+  } catch {
+    // Ignore if SW not ready yet
+  }
 }
 
 export async function clearWorkerAlertsSnapshot(): Promise<void> {
@@ -512,10 +800,12 @@ export async function showNativeSystemNotification(params: {
   title: string;
   body: string;
   tag: string;
+  icon?: string;
   url?: string;
   renotify?: boolean;
 }): Promise<boolean> {
   if (getNativeNotificationPermission() !== 'granted') return false;
+  const icon = params.icon || '/pwa-192x192.png';
 
   try {
     if ('serviceWorker' in navigator) {
@@ -523,7 +813,7 @@ export async function showNativeSystemNotification(params: {
       if (reg && 'showNotification' in reg) {
         await reg.showNotification(params.title, {
           body: params.body,
-          icon: '/pwa-192x192.png',
+          icon,
           badge: '/pwa-192x192.png',
           tag: params.tag,
           data: { url: params.url || '/#avisos' },
@@ -538,7 +828,7 @@ export async function showNativeSystemNotification(params: {
   try {
     const notif = new Notification(params.title, {
       body: params.body,
-      icon: '/pwa-192x192.png',
+      icon,
       tag: params.tag,
     });
     notif.onclick = () => {
@@ -558,7 +848,11 @@ export async function dispatchDueNativeNotifications(alerts: InAppAlertItem[]): 
   if (getNativeNotificationPermission() !== 'granted' || !isNativeNotificationPreferred()) {
     return;
   }
-  const deliverable = alerts.filter((a) => a.severity === 'urgent' || a.severity === 'warning');
+  const deliverable = alerts.filter(
+    (a) =>
+      a.notifyExternally !== false &&
+      (a.severity === 'urgent' || a.severity === 'warning' || a.notifyExternally === true)
+  );
   if (deliverable.length === 0) return;
 
   const today = getTodayIsoLocal();
@@ -566,7 +860,7 @@ export async function dispatchDueNativeNotifications(alerts: InAppAlertItem[]): 
   let changed = false;
 
   const discreet = isDiscreetNotificationsEnabled();
-  for (const alert of deliverable.slice(0, 3)) {
+  for (const alert of deliverable.slice(0, 4)) {
     const dedupeKey = alert.tag || alert.id;
     if (log[dedupeKey] === today) continue;
     const sent = await showNativeSystemNotification({
@@ -574,6 +868,7 @@ export async function dispatchDueNativeNotifications(alerts: InAppAlertItem[]): 
       body: discreet
         ? 'Tenés un vencimiento o recordatorio para revisar dentro de tu espacio privado.'
         : alert.body,
+      icon: discreet ? '/pwa-192x192.png' : alert.iconSrc || '/pwa-192x192.png',
       tag: alert.tag,
       url: `/#${alert.targetSection}`,
     });
@@ -584,7 +879,7 @@ export async function dispatchDueNativeNotifications(alerts: InAppAlertItem[]): 
   }
 
   if (changed) {
-    const recent = Object.entries(log).slice(-40);
+    const recent = Object.entries(log).slice(-60);
     await idbSet(NOTIFIED_LOG_KEY, Object.fromEntries(recent));
   }
 }
