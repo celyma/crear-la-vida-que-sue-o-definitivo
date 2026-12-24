@@ -50,6 +50,7 @@ import {
   getHolidayCalendarIcon,
   getMonthGridDates,
   getWeekDates,
+  inferAgendaCategory,
   isDayOffCalendarEvent,
   isMyBirthdayCalendarEvent,
   matchSpecialCalendarEvent,
@@ -169,6 +170,8 @@ export function AgendaSection({
     location: '',
   });
   const [saving, setSaving] = useState(false);
+  const [manualCategoryPicked, setManualCategoryPicked] = useState(false);
+  const [manualRecurrencePicked, setManualRecurrencePicked] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AgendaItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -416,6 +419,8 @@ export function AgendaSection({
   const openCreateModal = (opts?: { kind?: AgendaItemKind; date?: string; startTime?: string }) => {
     setEditingItem(null);
     setFormError(null);
+    setManualCategoryPicked(false);
+    setManualRecurrencePicked(false);
     const startTime = opts?.startTime || '';
     setDraft({
       kind: opts?.kind || (startTime ? 'event' : 'task'),
@@ -437,6 +442,8 @@ export function AgendaSection({
   const openEditModal = (item: AgendaItem) => {
     setEditingItem(item);
     setFormError(null);
+    setManualCategoryPicked(true);
+    setManualRecurrencePicked(true);
     setDraft({
       kind: item.kind,
       title: item.title,
@@ -452,6 +459,33 @@ export function AgendaSection({
       parentTaskId: item.parentTaskId,
     });
     setModalOpen(true);
+  };
+
+  const computeAutoDraftPatch = (
+    prev: AgendaItemInput,
+    nextTitle: string,
+    nextDescription: string
+  ): Partial<AgendaItemInput> => {
+    const combined = `${nextTitle} ${nextDescription}`.trim();
+    if (!combined) {
+      return {
+        category: 'personal',
+        recurrence: !editingItem && !manualRecurrencePicked ? 'none' : prev.recurrence,
+      };
+    }
+    const inferred = inferAgendaCategory(combined);
+    const patch: Partial<AgendaItemInput> = { category: inferred };
+    if (!editingItem && !manualRecurrencePicked) {
+      if (inferred === 'cumpleanos' && (prev.recurrence || 'none') === 'none') {
+        patch.recurrence = 'yearly';
+      } else if (
+        /\bmonotributo\b/i.test(combined) &&
+        (prev.recurrence || 'none') === 'none'
+      ) {
+        patch.recurrence = 'monthly';
+      }
+    }
+    return patch;
   };
 
   const handleSaveModal = async (e: React.FormEvent) => {
@@ -1773,6 +1807,7 @@ export function AgendaSection({
                     title: draft.title,
                     description: draft.description,
                     category: draft.category,
+                    date: draft.date,
                   })}
                   alt=""
                   framed
@@ -1809,13 +1844,41 @@ export function AgendaSection({
             </div>
 
             <label className="block space-y-1">
-              <span className="text-xs font-display font-bold text-[#4A2E1B]">Título *</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Título *</span>
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-display font-bold text-[#7B583E]">
+                  <img
+                    src={getAgendaItemIcon({
+                      kind: draft.kind,
+                      title: draft.title,
+                      description: draft.description,
+                      category: draft.category,
+                      date: draft.date,
+                    })}
+                    alt=""
+                    className="w-5 h-5 rounded-md border border-[#4A2E1B]/25 bg-[#FAF4E4] object-cover shrink-0"
+                  />
+                  <span>
+                    {manualCategoryPicked ? 'Elegido' : 'Auto'} ·{' '}
+                    {getCategoryMeta(draft.category || 'personal').label}
+                  </span>
+                </span>
+              </div>
               <input
                 type="text"
                 required
                 value={draft.title}
-                onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-                placeholder="Ej: Reunión con clienta / Pagar alquiler"
+                onChange={(e) => {
+                  const nextTitle = e.target.value;
+                  setDraft((prev) => ({
+                    ...prev,
+                    title: nextTitle,
+                    ...(!manualCategoryPicked
+                      ? computeAutoDraftPatch(prev, nextTitle, prev.description || '')
+                      : {}),
+                  }));
+                }}
+                placeholder="Ej: Reunión con clienta / Día de la Madre / No trabajo"
                 className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2.5 text-sm text-[#4A2E1B] focus:outline-none focus:border-[#4A2E1B]"
               />
             </label>
@@ -1866,9 +1929,30 @@ export function AgendaSection({
             )}
 
             <div className="space-y-2">
-              <span className="block text-xs font-display font-bold text-[#4A2E1B]">
-                Elegí el ícono / categoría
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-display font-bold text-[#4A2E1B]">
+                  Elegí el ícono / categoría
+                </span>
+                {manualCategoryPicked ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualCategoryPicked(false);
+                      setDraft((prev) => ({
+                        ...prev,
+                        ...computeAutoDraftPatch(prev, prev.title || '', prev.description || ''),
+                      }));
+                    }}
+                    className="text-[11px] font-display font-bold text-[#8E5B32] underline underline-offset-2 hover:text-[#4A2E1B] cursor-pointer"
+                  >
+                    Volver a automático
+                  </button>
+                ) : (
+                  <span className="text-[10.5px] font-semibold text-[#7B583E]">
+                    Se elige solo al escribir
+                  </span>
+                )}
+              </div>
               <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-5 gap-1.5 max-h-[296px] overflow-y-auto p-1.5 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]/60">
                 {AGENDA_CATEGORIES.map((c) => {
                   const selected = (draft.category || 'personal') === c.id;
@@ -1876,16 +1960,20 @@ export function AgendaSection({
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setManualCategoryPicked(true);
                         setDraft((prev) => ({
                           ...prev,
                           category: c.id,
                           recurrence:
-                            !editingItem && c.id === 'cumpleanos' && (prev.recurrence || 'none') === 'none'
+                            !editingItem &&
+                            !manualRecurrencePicked &&
+                            c.id === 'cumpleanos' &&
+                            (prev.recurrence || 'none') === 'none'
                               ? 'yearly'
                               : prev.recurrence || 'none',
-                        }))
-                      }
+                        }));
+                      }}
                       className={`flex flex-col items-center gap-1 p-1.5 rounded-2xl border-2 cursor-pointer transition-all active:scale-95 ${
                         selected
                           ? `${c.bg} border-[#4A2E1B] shadow-[0_2px_0_rgba(74,46,27,0.2)]`
@@ -1930,9 +2018,10 @@ export function AgendaSection({
                 </span>
                 <select
                   value={draft.recurrence || 'none'}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, recurrence: e.target.value as AgendaRecurrence }))
-                  }
+                  onChange={(e) => {
+                    setManualRecurrencePicked(true);
+                    setDraft((prev) => ({ ...prev, recurrence: e.target.value as AgendaRecurrence }));
+                  }}
                   className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
                 >
                   {(Object.keys(RECURRENCE_LABELS) as AgendaRecurrence[]).map((r) => (
@@ -1965,7 +2054,16 @@ export function AgendaSection({
               <textarea
                 rows={2}
                 value={draft.description || ''}
-                onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
+                onChange={(e) => {
+                  const nextDesc = e.target.value;
+                  setDraft((prev) => ({
+                    ...prev,
+                    description: nextDesc,
+                    ...(!manualCategoryPicked
+                      ? computeAutoDraftPatch(prev, prev.title || '', nextDesc)
+                      : {}),
+                  }));
+                }}
                 placeholder="Detalles, materiales o recordatorios extra..."
                 className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2 text-sm text-[#4A2E1B]"
               />

@@ -2,6 +2,7 @@ import { getTodayDateStr } from './currency.ts';
 import type { CalendarEventItem } from './googleCalendar.ts';
 import type { PaymentReminder } from '../types.ts';
 import {
+  AGENDA_CATEGORIES,
   ILLUSTRATIONS,
   type AgendaCategory,
   type AgendaItem,
@@ -909,6 +910,66 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
   return 'personal';
 }
 
+const EXPLICIT_ICON_PHRASES: { re: RegExp; category: AgendaCategory }[] = [
+  { re: /\b(no trabajo|franco|dia libre|descanso laboral)\b/, category: 'franco' },
+  { re: /\b(dia de la madre|madre|mama)\b/, category: 'dia_madre' },
+  { re: /\b(dia del padre|padre|papa)\b/, category: 'dia_padre' },
+  { re: /\b(dia del trabajador|dia de la trabajadora|trabajador|trabajadora)\b/, category: 'dia_trabajador' },
+  { re: /\b(dia del amigo|amigo|amiga|amistad)\b/, category: 'dia_amigo' },
+  { re: /\b(dia de la ninez|dia del nino|ninez|nino|infancia)\b/, category: 'dia_ninez' },
+  { re: /\b(primavera|dia de la primavera)\b/, category: 'primavera' },
+  { re: /\b(pascua|pascuas|conejo|huevo de pascua)\b/, category: 'pascuas' },
+  { re: /\b(ano nuevo|nochevieja|fin de ano)\b/, category: 'ano_nuevo' },
+  { re: /\b(navidad|nochebuena|papa noel|arbolito)\b/, category: 'navidad' },
+  { re: /\b(cumpleanos|cumple|torta|festejo)\b/, category: 'cumpleanos' },
+  { re: /\b(cancelacion|cancelado|cancelada|suspendido|suspendida|cruz)\b/, category: 'cancelacion' },
+  { re: /\b(reemplazo|suplencia)\b/, category: 'reemplazo' },
+  { re: /\b(entrevista|rrhh)\b/, category: 'entrevista' },
+  { re: /\b(google meet|meet|videollamada|zoom)\b/, category: 'meet' },
+  { re: /\b(medico|medica|doctor|salud|turno medico|dentista)\b/, category: 'medico' },
+  { re: /\b(pago|pagar|factura|monotributo|dinero|plata|cobro)\b/, category: 'pago' },
+  { re: /\b(feriado|vacaciones|fiesta patria)\b/, category: 'feriado' },
+  { re: /\b(bienestar|pilates|gym|yoga|autocuidado)\b/, category: 'bienestar' },
+  { re: /\b(proyecto|proyectos|web|contenido|idea)\b/, category: 'proyectos' },
+  { re: /\b(trabajo|reunion|clase|laboral)\b/, category: 'trabajo' },
+  { re: /\b(personal|evento|general)\b/, category: 'personal' },
+];
+
+export function getAgendaCategoryLabel(category: AgendaCategory): string {
+  return AGENDA_CATEGORIES.find((c) => c.id === category)?.label || 'Personal';
+}
+
+export function resolveExplicitAgendaIconCategory(rawText: string): AgendaCategory | null {
+  const norm = normalizeAgendaText(rawText);
+  if (!norm) return null;
+
+  // First check explicit phrase after "icono (de/del/la/el)?"
+  const iconCueMatch = norm.match(
+    /\b(?:con\s+(?:el\s+|un\s+)?|usando\s+(?:el\s+)?|pon(?:e|ele)?\s+(?:el\s+)?|us[aá]\s+(?:el\s+)?|asign[aá](?:le)?\s+(?:el\s+)?)?iconos?\s+(?:de(?:l|\s+la|\s+el)?\s+|para\s+)?([a-z0-9\s]{2,36})/
+  );
+  const candidate = iconCueMatch ? iconCueMatch[1].trim() : '';
+  if (candidate) {
+    for (const entry of EXPLICIT_ICON_PHRASES) {
+      if (entry.re.test(candidate)) return entry.category;
+    }
+  }
+  return null;
+}
+
+export function matchAgendaCategoryByName(rawName: string): AgendaCategory | null {
+  const norm = normalizeAgendaText(rawName).trim();
+  if (!norm) return null;
+  for (const cat of AGENDA_CATEGORIES) {
+    if (normalizeAgendaText(cat.label) === norm || cat.id === norm) {
+      return cat.id;
+    }
+  }
+  for (const entry of EXPLICIT_ICON_PHRASES) {
+    if (entry.re.test(norm)) return entry.category;
+  }
+  return null;
+}
+
 function inferCategory(norm: string): AgendaCategory {
   return inferAgendaCategory(norm);
 }
@@ -1014,6 +1075,7 @@ function cleanDirectiveTitle(raw: string): string {
     .replace(/\b(?:a\s+las?\s+)?\d{1,2}(?::\d{2})?\s*(?:hs|hrs|horas)?\b/gi, '')
     .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, '')
     .replace(/\b(?:todos?\s+los?\s+(?:d[ií]as|semanas|meses|a[nñ]os)|cada\s+(?:d[ií]a|semana|mes|a[nñ]o)|semanal|diario|mensual|anual(?:mente)?)\b/gi, '')
+    .replace(/\s*(?:con|usando|pon[eé](?:le)?)\s+(?:el\s+|un\s+)?[ií]cono\s+(?:de(?:l|\s+la|\s+el)?\s+)?[a-záéíóúñ\s]{2,32}$/i, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
     .trim();
@@ -1230,6 +1292,39 @@ export function parseOfflineAgendaDirectives(params: {
     }
   }
 
+  // 5b) Explicit icon assignment / change ("cambiale el ícono a X por Y", "ponele el ícono de Y a X", "usá el ícono de Y para X")
+  const iconAssignPatternA = trimmed.match(
+    /^(?:clara[,!\s]+)?(?:cambi[aá](?:le|me)?|actualiz[aá](?:le|me)?|reemplaz[aá](?:le|me)?)\s+(?:el\s+)?[ií]cono\s+(?:a|de(?:l|\s+la)?)\s+(.+?)\s+(?:por|a|con)\s+(?:el\s+(?:de\s+)?)?(.+?)[.!]?$/i
+  );
+  const iconAssignPatternB = trimmed.match(
+    /^(?:clara[,!\s]+)?(?:pon[eé](?:le|me)?|us[aá](?:le)?|asign[aá](?:le|me)?|agreg[aá](?:le|me)?)\s+(?:el\s+)?[ií]cono\s+(?:de(?:l|\s+la|\s+el)?\s+)?(.+?)\s+(?:a|en|para)\s+(?:el\s+evento\s+|la\s+tarea\s+|la\s+reuni[oó]n\s+|el\s+recordatorio\s+)?(.+?)[.!]?$/i
+  );
+  if (iconAssignPatternA || iconAssignPatternB) {
+    const rawTarget = (iconAssignPatternA ? iconAssignPatternA[1] : iconAssignPatternB![2]).trim();
+    const rawIconName = (iconAssignPatternA ? iconAssignPatternA[2] : iconAssignPatternB![1]).trim();
+    const targetCategory = matchAgendaCategoryByName(rawIconName);
+    const qName = normalizeAgendaText(rawTarget).replace(/^(?:el evento|la tarea|la reunion|el recordatorio)\s+/, '');
+    const matchItem = agendaItems.find(
+      (i) => i.syncState !== 'pending_delete' && qName.length >= 2 && normalizeAgendaText(i.title).includes(qName)
+    );
+    if (matchItem && targetCategory) {
+      const catLabel = getAgendaCategoryLabel(targetCategory);
+      return {
+        handled: true,
+        actions: [
+          {
+            actionType: 'update_agenda_item',
+            targetId: matchItem.id,
+            targetName: matchItem.title,
+            agendaCategory: targetCategory,
+            summaryLabel: `Ícono ${catLabel}: ${matchItem.title}`,
+          },
+        ],
+        reply: `Listo, ya le puse el ícono de ${catLabel} a «${matchItem.title}» en tu Agenda.`,
+      };
+    }
+  }
+
   // 6) Brain dump ("vaciado mental: ...") or explicit multi-directive create commands
   const isBrainDump = /\bvaciado\s+mental\b|\bideas?\s+sueltas?\b/i.test(trimmed);
   const hasExplicitAgendaVerb =
@@ -1280,11 +1375,14 @@ export function parseOfflineAgendaDirectives(params: {
       }
     }
 
+    const explicitIconCat = resolveExplicitAgendaIconCategory(seg);
+    const finalCategory = explicitIconCat || parsed.category;
+
     actions.push({
       actionType: 'create_agenda_item',
       agendaKind: parsed.kind,
       agendaTitle: parsed.title,
-      agendaCategory: parsed.category,
+      agendaCategory: finalCategory,
       agendaPriority: parsed.priority,
       date: parsed.date,
       startTime: parsed.startTime,

@@ -2,6 +2,7 @@ import {
   addHourToTime,
   formatAgendaDateEs,
   getAgendaKindLabel,
+  inferAgendaCategory,
   normalizeAgendaText,
 } from './agendaHelpers.ts';
 import { getTodayDateStr, roundMoney } from './currency.ts';
@@ -1180,7 +1181,7 @@ export async function executeClaraDataActionsAndMemories(params: {
               const category: AgendaCategory =
                 act.agendaCategory && VALID_AGENDA_CATEGORIES.has(act.agendaCategory)
                   ? act.agendaCategory
-                  : 'personal';
+                  : inferAgendaCategory(`${title} ${act.agendaDescription || act.notes || ''}`);
               const priority: AgendaPriority =
                 act.agendaPriority && VALID_AGENDA_PRIORITIES.has(act.agendaPriority)
                   ? act.agendaPriority
