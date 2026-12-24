@@ -145,6 +145,19 @@ export function getHolidayCalendarIcon(ev: {
   return ILLUSTRATIONS.feriados;
 }
 
+const DAY_OFF_RE =
+  /\b(no trabajo|no laboro|no atiendo|no doy clases?|sin clases?|dia libre|dias libres|mi dia libre|franco|descanso laboral|sin trabajar|off hoy)\b/;
+
+export function isDayOffCalendarEvent(ev: {
+  title?: string;
+  description?: string;
+  category?: string;
+}): boolean {
+  if (ev.category === 'franco') return true;
+  const norm = normalizeAgendaText(`${ev.title || ''} ${ev.description || ''}`);
+  return DAY_OFF_RE.test(norm);
+}
+
 export function getAgendaItemIcon(item: {
   kind: AgendaItemKind;
   title?: string;
@@ -156,6 +169,10 @@ export function getAgendaItemIcon(item: {
   switch (item.category) {
     case 'cancelacion':
       return ILLUSTRATIONS.agendaCancelacion;
+    case 'franco':
+      return ILLUSTRATIONS.agendaNoTrabajo;
+    case 'ano_nuevo':
+      return ILLUSTRATIONS.agendaAnoNuevo;
     case 'navidad':
       return ILLUSTRATIONS.agendaNavidad;
     case 'feriado':
@@ -214,6 +231,9 @@ export function getAgendaItemIcon(item: {
     }
     if (/(feriado|reyes|vacacion|playa|viaje|escapada|descanso largo|vuelo|hotel|turismo|puente)/.test(norm)) {
       return ILLUSTRATIONS.feriados;
+    }
+    if (DAY_OFF_RE.test(norm)) {
+      return ILLUSTRATIONS.agendaNoTrabajo;
     }
     if (
       isMyBirthdayCalendarEvent({
@@ -551,7 +571,10 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
     return 'navidad';
   }
   if (NEW_YEAR_RE.test(norm)) {
-    return 'feriado';
+    return 'ano_nuevo';
+  }
+  if (DAY_OFF_RE.test(norm)) {
+    return 'franco';
   }
   if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua)/.test(norm)) {
     return 'pascuas';

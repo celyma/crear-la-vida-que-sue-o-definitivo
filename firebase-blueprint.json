@@ -370,7 +370,7 @@
         "kind": { "type": "string", "enum": ["event", "task", "reminder", "note"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "description": { "type": "string", "maxLength": 600 },
-        "category": { "type": "string", "enum": ["trabajo", "personal", "bienestar", "proyectos", "feriado", "reemplazo", "navidad", "pascuas", "cumpleanos", "medico", "entrevista", "meet", "cancelacion", "pago"] },
+        "category": { "type": "string", "enum": ["trabajo", "franco", "personal", "bienestar", "proyectos", "feriado", "reemplazo", "navidad", "ano_nuevo", "pascuas", "cumpleanos", "medico", "entrevista", "meet", "cancelacion", "pago"] },
         "priority": { "type": "string", "enum": ["alta", "media", "baja"] },
         "date": { "type": "string", "maxLength": 10 },
         "startTime": { "type": "string", "maxLength": 5 },

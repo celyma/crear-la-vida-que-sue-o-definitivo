@@ -483,6 +483,7 @@ export const ILLUSTRATIONS = {
   agendaEntrevista: '/assets/aistudio/agenda_entrevista.jpg',
   agendaMeet: '/assets/aistudio/agenda_meet.jpg',
   agendaCancelacion: '/assets/aistudio/agenda_cancelacion.jpg',
+  agendaNoTrabajo: '/assets/aistudio/IMG_2666_c1af9564.png',
 } as const;
 
 export const INVOICE_ACTIVITIES = [
@@ -700,12 +701,14 @@ export type ClaraDataActionType =
 export type AgendaItemKind = 'event' | 'task' | 'reminder' | 'note';
 export type AgendaCategory =
   | 'trabajo'
+  | 'franco'
   | 'personal'
   | 'bienestar'
   | 'proyectos'
   | 'feriado'
   | 'reemplazo'
   | 'navidad'
+  | 'ano_nuevo'
   | 'pascuas'
   | 'cumpleanos'
   | 'medico'
@@ -751,12 +754,14 @@ export const AGENDA_CATEGORIES: {
   icon: string;
 }[] = [
   { id: 'trabajo', label: 'Trabajo', bg: 'bg-[#FCE79C]', text: 'text-[#4A2E1B]', icon: ILLUSTRATIONS.agendaReunion },
+  { id: 'franco', label: 'No trabajo', bg: 'bg-[#F8EFE0]', text: 'text-[#6A4A2E]', icon: ILLUSTRATIONS.agendaNoTrabajo },
   { id: 'personal', label: 'Personal', bg: 'bg-[#FAD3CB]', text: 'text-[#7A2F22]', icon: ILLUSTRATIONS.agendaEvento },
   { id: 'bienestar', label: 'Bienestar', bg: 'bg-[#E8F2DF]', text: 'text-[#3C6E29]', icon: ILLUSTRATIONS.descanso },
   { id: 'proyectos', label: 'Proyectos', bg: 'bg-[#E3EEF7]', text: 'text-[#285075]', icon: ILLUSTRATIONS.agendaProyecto },
   { id: 'feriado', label: 'Feriado', bg: 'bg-[#FFF3CF]', text: 'text-[#7B4D00]', icon: ILLUSTRATIONS.feriados },
   { id: 'reemplazo', label: 'Reemplazo', bg: 'bg-[#FCEAD2]', text: 'text-[#7D4916]', icon: ILLUSTRATIONS.agendaReemplazo },
   { id: 'navidad', label: 'Navidad', bg: 'bg-[#E6F0DF]', text: 'text-[#2F5B22]', icon: ILLUSTRATIONS.agendaNavidad },
+  { id: 'ano_nuevo', label: 'Año Nuevo', bg: 'bg-[#FFF2C9]', text: 'text-[#7A5400]', icon: ILLUSTRATIONS.agendaAnoNuevo },
   { id: 'pascuas', label: 'Pascuas', bg: 'bg-[#FBE4DF]', text: 'text-[#7E3A2B]', icon: ILLUSTRATIONS.agendaPascuas },
   { id: 'cumpleanos', label: 'Cumpleaños', bg: 'bg-[#FCE1E4]', text: 'text-[#7E2D40]', icon: ILLUSTRATIONS.cumpleanos },
   { id: 'medico', label: 'Médico', bg: 'bg-[#E6F2EF]', text: 'text-[#265B50]', icon: ILLUSTRATIONS.agendaSalud },

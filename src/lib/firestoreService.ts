@@ -1959,12 +1959,14 @@ export async function removeAlertState(uid: string, rawAlertKey: string): Promis
 const ALLOWED_AGENDA_KINDS = new Set<AgendaItemKind>(['event', 'task', 'reminder', 'note']);
 const ALLOWED_AGENDA_CATEGORIES = new Set<AgendaCategory>([
   'trabajo',
+  'franco',
   'personal',
   'bienestar',
   'proyectos',
   'feriado',
   'reemplazo',
   'navidad',
+  'ano_nuevo',
   'pascuas',
   'cumpleanos',
   'medico',

@@ -53,6 +53,7 @@ import {
   getMonthGridDates,
   getWeekDates,
   isChristmasCalendarEvent,
+  isDayOffCalendarEvent,
   isMyBirthdayCalendarEvent,
   isNewYearCalendarEvent,
   suggestStepsForGoal,
@@ -106,6 +107,7 @@ function getCalendarEventIcon(ev: CalendarEventItem): string {
   if (isMyBirthdayCalendarEvent(ev)) return ILLUSTRATIONS.agendaMiCumpleanos;
   if (isNewYearCalendarEvent(ev)) return ILLUSTRATIONS.agendaAnoNuevo;
   if (isChristmasCalendarEvent(ev)) return ILLUSTRATIONS.agendaNavidad;
+  if (isDayOffCalendarEvent(ev)) return ILLUSTRATIONS.agendaNoTrabajo;
   if (ev.kind === 'holiday') return ILLUSTRATIONS.feriados;
   if (ev.kind === 'birthday') return getBirthdayCalendarIcon(ev);
   return getAgendaItemIcon({
@@ -971,13 +973,15 @@ export function AgendaSection({
                       {(() => {
                         const hasNewYear =
                           dayCal.some((e) => isNewYearCalendarEvent(e)) ||
-                          dayItems.some((i) =>
-                            isNewYearCalendarEvent({
-                              title: i.title,
-                              description: i.description,
-                              startDate: i.date,
-                              kind: i.category === 'feriado' ? 'holiday' : undefined,
-                            })
+                          dayItems.some(
+                            (i) =>
+                              i.category === 'ano_nuevo' ||
+                              isNewYearCalendarEvent({
+                                title: i.title,
+                                description: i.description,
+                                startDate: i.date,
+                                kind: i.category === 'feriado' ? 'holiday' : undefined,
+                              })
                           );
                         const hasChristmas =
                           dayCal.some((e) => isChristmasCalendarEvent(e)) ||
@@ -991,6 +995,16 @@ export function AgendaSection({
                                 kind: i.category === 'feriado' ? 'holiday' : undefined,
                               })
                           );
+                        const hasDayOff =
+                          dayItems.some(
+                            (i) =>
+                              i.category === 'franco' ||
+                              isDayOffCalendarEvent({
+                                title: i.title,
+                                description: i.description,
+                                category: i.category,
+                              })
+                          ) || dayCal.some((e) => isDayOffCalendarEvent(e));
                         const holidayCal = dayCal.find((e) => e.kind === 'holiday');
                         if (hasNewYear) {
                           return (
@@ -1006,6 +1020,15 @@ export function AgendaSection({
                             <PhotoIllustrationImg
                               src={ILLUSTRATIONS.agendaNavidad}
                               alt="Navidad"
+                              className="w-5 h-5"
+                            />
+                          );
+                        }
+                        if (hasDayOff) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.agendaNoTrabajo}
+                              alt="No trabajo"
                               className="w-5 h-5"
                             />
                           );
@@ -1851,9 +1874,9 @@ export function AgendaSection({
 
             <div className="space-y-2">
               <span className="block text-xs font-display font-bold text-[#4A2E1B]">
-                Categoría e ícono
+                Elegí el ícono / categoría
               </span>
-              <div className="grid grid-cols-3 min-[420px]:grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-[196px] overflow-y-auto p-1 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]/60">
+              <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-5 gap-1.5 max-h-[296px] overflow-y-auto p-1.5 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]/60">
                 {AGENDA_CATEGORIES.map((c) => {
                   const selected = (draft.category || 'personal') === c.id;
                   return (

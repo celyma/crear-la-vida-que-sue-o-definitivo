@@ -305,12 +305,14 @@ const VALID_CADENCES = new Set<AutomationCadence>(['monthly', 'weekly', 'biweekl
 const VALID_AGENDA_KINDS = new Set<AgendaItemKind>(['event', 'task', 'reminder', 'note']);
 const VALID_AGENDA_CATEGORIES = new Set<AgendaCategory>([
   'trabajo',
+  'franco',
   'personal',
   'bienestar',
   'proyectos',
   'feriado',
   'reemplazo',
   'navidad',
+  'ano_nuevo',
   'pascuas',
   'cumpleanos',
   'medico',
@@ -320,7 +322,13 @@ const VALID_AGENDA_CATEGORIES = new Set<AgendaCategory>([
   'pago',
 ]);
 const VALID_AGENDA_PRIORITIES = new Set<AgendaPriority>(['alta', 'media', 'baja']);
-const VALID_AGENDA_RECURRENCES = new Set<AgendaRecurrence>(['none', 'daily', 'weekly', 'monthly']);
+const VALID_AGENDA_RECURRENCES = new Set<AgendaRecurrence>([
+  'none',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+]);
 
 function snapshotAgendaItem(item: AgendaItem): Omit<AgendaItem, 'createdAt' | 'updatedAt'> {
   return {
