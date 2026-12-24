@@ -11,6 +11,9 @@ let controllerChangeWired = false;
 const SW_RELOAD_GUARD_KEY = 'cely_sw_reloaded_at_v1';
 
 function canSafelyReloadForUpdate(): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
   try {
     const raw = window.sessionStorage.getItem(SW_RELOAD_GUARD_KEY);
     const prev = raw ? Number(raw) : 0;
@@ -21,6 +24,20 @@ function canSafelyReloadForUpdate(): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+async function requestPersistentOfflineStorage(): Promise<void> {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const storage = navigator.storage;
+    if (!storage || typeof storage.persist !== 'function') return;
+    const already = typeof storage.persisted === 'function' ? await storage.persisted() : false;
+    if (!already) {
+      await storage.persist();
+    }
+  } catch {
+    // Ignore unsupported storage persistence APIs (older WebKit/private contexts)
   }
 }
 
@@ -77,8 +94,12 @@ async function cleanupLegacyDevServiceWorkers(): Promise<void> {
 }
 
 export function registerAppAutoUpdates(): void {
-  if (initialized || typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (initialized || typeof window === 'undefined') return;
   initialized = true;
+
+  void requestPersistentOfflineStorage();
+
+  if (!('serviceWorker' in navigator)) return;
 
   if (import.meta.env.DEV) {
     void (async () => {
@@ -141,6 +162,13 @@ export function registerAppAutoUpdates(): void {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      void checkForAppUpdate(false);
+    }
+  });
+
+  // Safari / iOS bfcache restore
+  window.addEventListener('pageshow', (event) => {
+    if ((event as PageTransitionEvent).persisted) {
       void checkForAppUpdate(false);
     }
   });

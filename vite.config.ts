@@ -14,6 +14,8 @@ const APP_MANIFEST = {
   theme_color: '#FBF5E6',
   background_color: '#FBF5E6',
   display: 'standalone' as const,
+  lang: 'es-AR',
+  prefer_related_applications: false,
   start_url: '/',
   scope: '/',
   icons: [
@@ -55,6 +57,7 @@ export default defineConfig(() => {
           'favicon.ico',
           'assets/illustrations/*.png',
           'assets/aistudio/*.jpg',
+          'assets/aistudio/*.jpeg',
           'assets/aistudio/*.png',
         ],
         manifest: APP_MANIFEST,
@@ -78,7 +81,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'local-images-cache',
                 expiration: {
-                  maxEntries: 80,
+                  maxEntries: 120,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {

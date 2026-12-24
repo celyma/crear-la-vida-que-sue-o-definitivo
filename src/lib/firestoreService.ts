@@ -1979,6 +1979,7 @@ const ALLOWED_AGENDA_RECURRENCES = new Set<AgendaRecurrence>([
   'daily',
   'weekly',
   'monthly',
+  'yearly',
 ]);
 const ALLOWED_AGENDA_SOURCES = new Set<AgendaSource>([
   'local',

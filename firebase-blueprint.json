@@ -376,7 +376,7 @@
         "startTime": { "type": "string", "maxLength": 5 },
         "endTime": { "type": "string", "maxLength": 5 },
         "completed": { "type": "boolean" },
-        "recurrence": { "type": "string", "enum": ["none", "daily", "weekly", "monthly"] },
+        "recurrence": { "type": "string", "enum": ["none", "daily", "weekly", "monthly", "yearly"] },
         "source": { "type": "string", "enum": ["local", "google_calendar", "google_tasks", "clara"] },
         "externalId": { "type": "string", "maxLength": 240 },
         "externalCalendarId": { "type": "string", "maxLength": 240 },

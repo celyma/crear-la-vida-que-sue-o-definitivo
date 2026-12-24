@@ -68,13 +68,15 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               </div>
               <ol className="space-y-2 text-sm text-[#4A2E1B] list-decimal pl-5">
                 <li>
-                  Toca el botón <strong>Compartir</strong> en la barra inferior de Safari.
+                  Abrí esta página en <strong>Safari</strong> y tocá el botón{' '}
+                  <strong>Compartir</strong> (abajo en iPhone o arriba en iPad).
                 </li>
                 <li>
-                  Desliza hacia abajo y elige <strong>Agregar a inicio</strong>.
+                  Deslizá hacia abajo y elegí <strong>Agregar a inicio</strong>.
                 </li>
                 <li>
-                  Confirma con <strong>Agregar</strong> para abrirla como app nativa.
+                  Confirmá con <strong>Agregar</strong> y abrila desde tu pantalla de inicio para
+                  usarla <strong>offline</strong> y activar <strong>notificaciones</strong>.
                 </li>
               </ol>
               <button

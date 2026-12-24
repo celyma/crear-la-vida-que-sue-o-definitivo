@@ -482,7 +482,7 @@ service cloud.firestore {
         && isValidTimeStr(data.startTime)
         && isValidTimeStr(data.endTime)
         && data.completed is bool
-        && data.recurrence is string && data.recurrence in ['none', 'daily', 'weekly', 'monthly']
+        && data.recurrence is string && data.recurrence in ['none', 'daily', 'weekly', 'monthly', 'yearly']
         && data.source is string && data.source in ['local', 'google_calendar', 'google_tasks', 'clara']
         && data.externalId is string && data.externalId.size() <= 240
         && data.externalCalendarId is string && data.externalCalendarId.size() <= 240

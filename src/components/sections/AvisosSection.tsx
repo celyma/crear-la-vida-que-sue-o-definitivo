@@ -22,6 +22,7 @@ import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { maskMoneyText } from '../../lib/currency.ts';
 import type { CalendarEventsOverview } from '../../lib/googleCalendar.ts';
 import {
+  getAutomationRulePeriodKey,
   isAlertSuppressed,
   makeAutomationRuleAlertKey,
   makeCalendarAlertKey,
@@ -95,7 +96,7 @@ function AlertActionControls({
         <button
           type="button"
           onClick={() => void onResolveAlert(alertKey, 'done', period)}
-          title="Marcar como listo (OK)"
+          title="OK: ya está. No vuelve a aparecer (salvo si se repite semanal, mensual o anualmente)."
           className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2 py-1 text-[11px] font-display font-bold text-[#3C6E29] inline-flex items-center gap-1 cursor-pointer min-h-[30px]"
         >
           <Check className="w-3 h-3" />
@@ -119,7 +120,7 @@ function AlertActionControls({
         <button
           type="button"
           onClick={() => void onResolveAlert(alertKey, 'dismissed', period)}
-          title="Descartar (X)"
+          title="Descartar: no vuelve a aparecer (salvo si se repite semanal, mensual o anualmente)."
           aria-label="Descartar aviso"
           className="w-7 h-7 rounded-full border-2 border-[#4A2E1B]/40 bg-[#FFFDF7] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer shrink-0"
         >
@@ -267,17 +268,26 @@ export function AvisosSection({
 
   const activePendingAuto = useMemo(
     () =>
-      automationOverview.pendingExecutableRules.filter(
-        (ev) =>
-          !isAlertSuppressed(makeAutomationRuleAlertKey(ev.rule.id, currentPeriod), alertStates, nowMs)
-      ),
+      automationOverview.pendingExecutableRules.filter((ev) => {
+        const rulePeriod = getAutomationRulePeriodKey(ev.rule.cadence, currentPeriod);
+        return !isAlertSuppressed(
+          makeAutomationRuleAlertKey(ev.rule.id, rulePeriod),
+          alertStates,
+          nowMs
+        );
+      }),
     [automationOverview.pendingExecutableRules, currentPeriod, alertStates, nowMs]
   );
   const resolvedPendingAuto = useMemo(
     () =>
-      automationOverview.pendingExecutableRules.filter((ev) =>
-        isAlertSuppressed(makeAutomationRuleAlertKey(ev.rule.id, currentPeriod), alertStates, nowMs)
-      ),
+      automationOverview.pendingExecutableRules.filter((ev) => {
+        const rulePeriod = getAutomationRulePeriodKey(ev.rule.cadence, currentPeriod);
+        return isAlertSuppressed(
+          makeAutomationRuleAlertKey(ev.rule.id, rulePeriod),
+          alertStates,
+          nowMs
+        );
+      }),
     [automationOverview.pendingExecutableRules, currentPeriod, alertStates, nowMs]
   );
 
@@ -756,7 +766,8 @@ export function AvisosSection({
         {activePendingAuto.length > 0 && (
           <div className="space-y-1.5">
             {activePendingAuto.map((ev) => {
-              const alertKey = makeAutomationRuleAlertKey(ev.rule.id, currentPeriod);
+              const rulePeriod = getAutomationRulePeriodKey(ev.rule.cadence, currentPeriod);
+              const alertKey = makeAutomationRuleAlertKey(ev.rule.id, rulePeriod);
               return (
                 <div
                   key={ev.rule.id}
@@ -775,7 +786,7 @@ export function AvisosSection({
                   </div>
                   <AlertActionControls
                     alertKey={alertKey}
-                    period={currentPeriod}
+                    period={rulePeriod}
                     openSnoozeKey={openSnoozeKey}
                     onToggleSnoozeKey={setOpenSnoozeKey}
                     onResolveAlert={onResolveAlert}
@@ -885,7 +896,8 @@ export function AvisosSection({
               })}
 
               {resolvedPendingAuto.map((ev) => {
-                const key = makeAutomationRuleAlertKey(ev.rule.id, currentPeriod);
+                const rulePeriod = getAutomationRulePeriodKey(ev.rule.cadence, currentPeriod);
+                const key = makeAutomationRuleAlertKey(ev.rule.id, rulePeriod);
                 const st = stateByKey.get(key);
                 return (
                   <div

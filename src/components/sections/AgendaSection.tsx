@@ -69,7 +69,8 @@ const RECURRENCE_LABELS: Record<AgendaRecurrence, string> = {
   none: 'Sin repetir',
   daily: 'Todos los días',
   weekly: 'Cada semana',
-  monthly: 'Cada mes',
+  monthly: 'Cada mes (ej. Monotributo)',
+  yearly: 'Cada año (ej. cumpleaños)',
 };
 
 interface AgendaSectionProps {
@@ -275,12 +276,68 @@ export function AgendaSection({
 
   const itemsByDate = useMemo(() => {
     const map = new Map<string, AgendaItem[]>();
+    const addAt = (ymd: string, entry: AgendaItem) => {
+      const list = map.get(ymd) || [];
+      if (!list.some((x) => x.id === entry.id)) {
+        list.push(entry);
+        map.set(ymd, list);
+      }
+    };
+
+    const selY = Number(selectedDate.slice(0, 4)) || new Date().getFullYear();
+    const selM = Number(selectedDate.slice(5, 7)) || new Date().getMonth() + 1;
+    const winStartDate = new Date(selY, selM - 2, 20);
+    const winEndDate = new Date(selY, selM + 1, 10);
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const toYmd = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const clampYmd = (y: number, m1: number, desiredDay: number) => {
+      const maxD = new Date(y, m1, 0).getDate();
+      return `${y}-${pad2(m1)}-${pad2(Math.min(Math.max(1, desiredDay), maxD))}`;
+    };
+    const winStartYmd = toYmd(winStartDate);
+    const winEndYmd = toYmd(winEndDate);
+
     for (const item of visibleItems) {
       if (!item.date) continue;
-      const list = map.get(item.date) || [];
-      list.push(item);
-      map.set(item.date, list);
+      addAt(item.date, item);
+
+      if (item.completed) continue;
+      const baseParts = item.date.split('-').map(Number);
+      if (baseParts.length !== 3 || !baseParts[0]) continue;
+
+      if (item.recurrence === 'yearly') {
+        for (const yr of [selY - 1, selY, selY + 1]) {
+          const occ = clampYmd(yr, baseParts[1], baseParts[2]);
+          if (occ > item.date && occ >= winStartYmd && occ <= winEndYmd) {
+            addAt(occ, item);
+          }
+        }
+      } else if (item.recurrence === 'monthly') {
+        for (const off of [-1, 0, 1]) {
+          const ref = new Date(selY, selM - 1 + off, 1);
+          const occ = clampYmd(ref.getFullYear(), ref.getMonth() + 1, baseParts[2]);
+          if (occ > item.date && occ >= winStartYmd && occ <= winEndYmd) {
+            addAt(occ, item);
+          }
+        }
+      } else if (item.recurrence === 'weekly') {
+        const cur = new Date(baseParts[0], baseParts[1] - 1, baseParts[2]);
+        if (cur < winStartDate) {
+          const diffDays = Math.floor((winStartDate.getTime() - cur.getTime()) / 86400000);
+          cur.setDate(cur.getDate() + Math.ceil(diffDays / 7) * 7);
+        } else {
+          cur.setDate(cur.getDate() + 7);
+        }
+        let safety = 0;
+        while (cur <= winEndDate && safety < 16) {
+          const occ = toYmd(cur);
+          if (occ > item.date) addAt(occ, item);
+          cur.setDate(cur.getDate() + 7);
+          safety += 1;
+        }
+      }
     }
+
     for (const [, list] of map.entries()) {
       list.sort((a, b) => {
         if (a.completed !== b.completed) return a.completed ? 1 : -1;
@@ -291,7 +348,7 @@ export function AgendaSection({
       });
     }
     return map;
-  }, [visibleItems]);
+  }, [visibleItems, selectedDate]);
 
   const calEventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEventItem[]>();
@@ -1803,7 +1860,16 @@ export function AgendaSection({
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, category: c.id }))}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          category: c.id,
+                          recurrence:
+                            !editingItem && c.id === 'cumpleanos' && (prev.recurrence || 'none') === 'none'
+                              ? 'yearly'
+                              : prev.recurrence || 'none',
+                        }))
+                      }
                       className={`flex flex-col items-center gap-1 p-1.5 rounded-2xl border-2 cursor-pointer transition-all active:scale-95 ${
                         selected
                           ? `${c.bg} border-[#4A2E1B] shadow-[0_2px_0_rgba(74,46,27,0.2)]`
@@ -1843,7 +1909,9 @@ export function AgendaSection({
                 </select>
               </label>
               <label className="block space-y-1">
-                <span className="text-xs font-display font-bold text-[#4A2E1B]">Repetición</span>
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">
+                  Repetición (opcional)
+                </span>
                 <select
                   value={draft.recurrence || 'none'}
                   onChange={(e) =>
@@ -1857,6 +1925,9 @@ export function AgendaSection({
                     </option>
                   ))}
                 </select>
+                <span className="block text-[10.5px] text-[#7B583E] leading-tight">
+                  Vos elegís si se repite o queda «Sin repetir».
+                </span>
               </label>
             </div>
 

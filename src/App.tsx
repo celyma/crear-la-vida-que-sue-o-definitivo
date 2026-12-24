@@ -1903,11 +1903,20 @@ function FinanceAppContent() {
     };
     document.addEventListener('visibilitychange', onVisibleOrOnline);
     window.addEventListener('online', onVisibleOrOnline);
+    const onSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; alertKey?: string } | null;
+      if (payload?.type === 'NOTIFICATION_OK_PRESSED' && payload.alertKey) {
+        void handleResolveAlert(payload.alertKey, 'done', '');
+      }
+    };
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    sw?.addEventListener('message', onSwMessage);
     return () => {
       document.removeEventListener('visibilitychange', onVisibleOrOnline);
       window.removeEventListener('online', onVisibleOrOnline);
+      sw?.removeEventListener('message', onSwMessage);
     };
-  }, [isUnlocked, notificationsPreferred, inAppAlerts]);
+  }, [isUnlocked, notificationsPreferred, inAppAlerts, handleResolveAlert]);
 
   const handleEnableNativeNotifications = useCallback(async () => {
     const res = await requestAndEnableNativeNotifications();

@@ -118,6 +118,32 @@ export function makeAutomationRuleAlertKey(ruleId: string, period: string): stri
   return buildAlertKeyWithSuffix('autorule', ruleId, period);
 }
 
+export function getIsoWeekKey(ymd: string): string {
+  const parts = String(ymd || '').slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || !parts[0]) return String(ymd || '').slice(0, 10);
+  const utc = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function getAutomationRulePeriodKey(
+  cadence: string | undefined,
+  currentPeriod: string,
+  todayYmd = formatYmdLocal(new Date())
+): string {
+  if (cadence === 'weekly') {
+    return getIsoWeekKey(todayYmd);
+  }
+  if (cadence === 'biweekly') {
+    const day = Number(String(todayYmd).slice(8, 10)) || 1;
+    return `${currentPeriod}-${day <= 15 ? 'Q1' : 'Q2'}`;
+  }
+  return currentPeriod;
+}
+
 export function makeRetirementAlertKey(year: string | number): string {
   return `retiro_check_${cleanAlertPart(String(year))}`.slice(0, 120);
 }
@@ -317,11 +343,123 @@ export interface RetirementAlertContext {
   retirementSavedArs: number;
 }
 
-function getAgendaAlertPeriodKey(item: AgendaItem): string {
-  if (item.recurrence === 'monthly' && item.date) {
-    return item.date.slice(0, 7);
+function isAnnualAgendaHeuristic(item: {
+  title?: string;
+  description?: string;
+  category?: string;
+}): boolean {
+  if (item.category === 'cumpleanos') return true;
+  const text = `${item.title || ''} ${item.description || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(cumple|cumpleanos)\b/.test(text);
+}
+
+function clampDateForYearMonth(year: number, month1To12: number, desiredDay: number): string {
+  const daysInMonth = new Date(year, month1To12, 0).getDate();
+  const safeDay = Math.min(Math.max(1, desiredDay), daysInMonth);
+  return `${year}-${String(month1To12).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+function resolveEffectiveAgendaOccurrence(
+  item: {
+    date: string;
+    recurrence?: string;
+    title?: string;
+    description?: string;
+    category?: string;
+  },
+  todayYmd: string,
+  minDays = -3,
+  maxDays = 1
+): { occurrenceDate: string; periodKey: string; daysUntil: number; recurrenceKind: string } | null {
+  const baseDate = String(item.date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) return null;
+
+  const rec = item.recurrence || 'none';
+  if (rec === 'yearly' || (rec === 'none' && isAnnualAgendaHeuristic(item))) {
+    const mm = Number(baseDate.slice(5, 7));
+    const dd = Number(baseDate.slice(8, 10));
+    const curYear = Number(todayYmd.slice(0, 4));
+    for (const y of [curYear - 1, curYear, curYear + 1]) {
+      const cand = clampDateForYearMonth(y, mm, dd);
+      if (cand < baseDate) continue;
+      const diff = getLocalDaysDiff(todayYmd, cand);
+      if (diff >= minDays && diff <= maxDays) {
+        return {
+          occurrenceDate: cand,
+          periodKey: String(y),
+          daysUntil: diff,
+          recurrenceKind: 'yearly',
+        };
+      }
+    }
+    return null;
   }
-  return item.date || '';
+
+  if (rec === 'none') {
+    const diff = getLocalDaysDiff(todayYmd, baseDate);
+    if (diff < minDays || diff > maxDays) return null;
+    return { occurrenceDate: baseDate, periodKey: baseDate, daysUntil: diff, recurrenceKind: 'none' };
+  }
+
+  if (rec === 'daily') {
+    if (todayYmd < baseDate) {
+      const diff = getLocalDaysDiff(todayYmd, baseDate);
+      if (diff < minDays || diff > maxDays) return null;
+      return { occurrenceDate: baseDate, periodKey: baseDate, daysUntil: diff, recurrenceKind: 'daily' };
+    }
+    return { occurrenceDate: todayYmd, periodKey: todayYmd, daysUntil: 0, recurrenceKind: 'daily' };
+  }
+
+  if (rec === 'weekly') {
+    const baseDiff = getLocalDaysDiff(baseDate, todayYmd);
+    if (baseDiff < -maxDays) return null;
+    const weeks = Math.max(0, Math.round(baseDiff / 7));
+    for (const k of [Math.max(0, weeks - 1), weeks, weeks + 1]) {
+      const cand = addDaysYmd(baseDate, k * 7);
+      if (cand < baseDate) continue;
+      const diff = getLocalDaysDiff(todayYmd, cand);
+      if (diff >= minDays && diff <= maxDays) {
+        return {
+          occurrenceDate: cand,
+          periodKey: getIsoWeekKey(cand),
+          daysUntil: diff,
+          recurrenceKind: 'weekly',
+        };
+      }
+    }
+    return null;
+  }
+
+  if (rec === 'monthly') {
+    const desiredDay = Number(baseDate.slice(8, 10));
+    const curY = Number(todayYmd.slice(0, 4));
+    const curM = Number(todayYmd.slice(5, 7));
+    const offsets = [-1, 0, 1];
+    for (const off of offsets) {
+      const d = new Date(curY, curM - 1 + off, 1);
+      const y = d.getFullYear();
+      const m = d.getMonth() + 1;
+      const cand = clampDateForYearMonth(y, m, desiredDay);
+      if (cand < baseDate) continue;
+      const diff = getLocalDaysDiff(todayYmd, cand);
+      if (diff >= minDays && diff <= maxDays) {
+        return {
+          occurrenceDate: cand,
+          periodKey: cand.slice(0, 7),
+          daysUntil: diff,
+          recurrenceKind: 'monthly',
+        };
+      }
+    }
+    return null;
+  }
+
+  const diff = getLocalDaysDiff(todayYmd, baseDate);
+  if (diff < minDays || diff > maxDays) return null;
+  return { occurrenceDate: baseDate, periodKey: baseDate, daysUntil: diff, recurrenceKind: 'none' };
 }
 
 function getLocalDaysDiff(fromYmd: string, toYmd: string): number {
@@ -450,11 +588,12 @@ export function buildInAppAlerts(params: {
     if (addedAgendaCount >= 5) break;
     if (item.kind === 'note') continue;
 
-    const daysUntil = getLocalDaysDiff(todayYmd, item.date);
-    if (daysUntil > 1 || daysUntil < -3) continue;
+    const occ = resolveEffectiveAgendaOccurrence(item, todayYmd, -3, 1);
+    if (!occ) continue;
+    const { occurrenceDate, periodKey, daysUntil } = occ;
     if (daysUntil === 1 && item.kind === 'task') continue;
 
-    const alertKey = makeAgendaAlertKey(item.id, getAgendaAlertPeriodKey(item));
+    const alertKey = makeAgendaAlertKey(item.id, periodKey);
     if (isAlertSuppressed(alertKey, alertStates, nowMs)) continue;
 
     const startMin = item.startTime ? timeToMinutes(item.startTime) : null;
@@ -462,7 +601,7 @@ export function buildInAppAlerts(params: {
     let whenText = '';
     if (daysUntil < 0) {
       severity = 'warning';
-      whenText = `Pendiente del ${formatAgendaDateEs(item.date)}`;
+      whenText = `Pendiente del ${formatAgendaDateEs(occurrenceDate)}`;
     } else if (daysUntil === 0) {
       if (startMin !== null && startMin <= nowMinutes + 60) {
         severity = 'urgent';
@@ -489,10 +628,10 @@ export function buildInAppAlerts(params: {
       body: item.description ? `${whenText} · ${item.description}` : whenText,
       targetSection: 'agenda',
       targetItemId: item.id,
-      iconSrc: getAgendaItemIcon(item),
+      iconSrc: getAgendaItemIcon({ ...item, date: occurrenceDate }),
       actionLabel: 'Ver agenda',
-      tag: `cely-agenda-${item.id}-${item.date}`,
-      period,
+      tag: `cely-agenda-${item.id}-${periodKey}`,
+      period: periodKey,
       notifyExternally: daysUntil <= 0 || item.kind === 'reminder' || item.kind === 'event',
     });
     addedAgendaCount += 1;
@@ -525,7 +664,7 @@ export function buildInAppAlerts(params: {
       iconSrc,
       actionLabel: 'Ver agenda',
       tag: `cely-cal-${ev.id}-${ev.startDate}`,
-      period,
+      period: ev.startDate,
       notifyExternally: ev.daysUntil <= 3,
     });
   }
@@ -547,12 +686,12 @@ export function buildInAppAlerts(params: {
         special.kind === 'birthday'
           ? `🎂 ${special.title}`
           : `${special.title}`,
-      body: `${whenTxt} Tocá X para ocultarlo hasta el año próximo.`,
+      body: `${whenTxt} Tocá OK o X para ocultarlo hasta el año próximo.`,
       targetSection: 'agenda',
       iconSrc: special.iconSrc,
       actionLabel: 'Ver agenda',
       tag: `cely-cal-${special.id}`,
-      period,
+      period: special.startDate.slice(0, 4),
       notifyExternally: true,
     });
   }
@@ -600,7 +739,7 @@ export function buildInAppAlerts(params: {
           iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Ver pasos',
           tag: `cely-retiro-${currentYear}`,
-          period,
+          period: currentYear,
           notifyExternally: true,
         });
       } else if (yearsLeft <= 1) {
@@ -613,7 +752,7 @@ export function buildInAppAlerts(params: {
           iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Hablar con Clara',
           tag: `cely-retiro-${currentYear}`,
-          period,
+          period: currentYear,
           notifyExternally: true,
         });
       } else if (yearsLeft <= 5) {
@@ -626,7 +765,7 @@ export function buildInAppAlerts(params: {
           iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Ver con Clara',
           tag: `cely-retiro-${currentYear}`,
-          period,
+          period: currentYear,
           notifyExternally: false,
         });
       } else {
@@ -639,7 +778,7 @@ export function buildInAppAlerts(params: {
           iconSrc: ILLUSTRATIONS.jubilacion,
           actionLabel: 'Preguntar a Clara',
           tag: `cely-retiro-${currentYear}`,
-          period,
+          period: currentYear,
           notifyExternally: false,
         });
       }
@@ -708,26 +847,32 @@ export async function syncWorkerAlertsSnapshot(params: {
   }
 
   const agendaForWorker = agendaItems
-    .filter(
-      (i) =>
-        !i.completed &&
-        i.syncState !== 'pending_delete' &&
-        i.kind !== 'note' &&
-        i.date &&
-        i.date >= horizonMin &&
-        i.date <= horizonMax
-    )
-    .slice(0, 60)
-    .map((i) => ({
-      id: i.id,
-      kind: i.kind,
-      title: i.title,
-      date: i.date,
-      startTime: i.startTime || '',
-      completed: Boolean(i.completed),
-      recurrence: i.recurrence || 'none',
-      iconSrc: getAgendaItemIcon(i),
-    }));
+    .filter((i) => {
+      if (i.completed || i.syncState === 'pending_delete' || i.kind === 'note' || !i.date) {
+        return false;
+      }
+      if (i.recurrence && i.recurrence !== 'none') return true;
+      if (isAnnualAgendaHeuristic(i)) return true;
+      return i.date >= horizonMin && i.date <= horizonMax;
+    })
+    .slice(0, 80)
+    .map((i) => {
+      const annual = i.recurrence === 'none' && isAnnualAgendaHeuristic(i);
+      const effectiveOcc = resolveEffectiveAgendaOccurrence(i, todayYmd, -3, 14);
+      return {
+        id: i.id,
+        kind: i.kind,
+        title: i.title,
+        date: effectiveOcc ? effectiveOcc.occurrenceDate : i.date,
+        startTime: i.startTime || '',
+        completed: Boolean(i.completed),
+        recurrence: annual ? 'yearly' : i.recurrence || 'none',
+        iconSrc: getAgendaItemIcon({
+          ...i,
+          date: effectiveOcc ? effectiveOcc.occurrenceDate : i.date,
+        }),
+      };
+    });
 
   const snapshot: AlertsSnapshotForWorker = {
     updatedAt: new Date().toISOString(),
@@ -753,11 +898,26 @@ export async function syncWorkerAlertsSnapshot(params: {
   await idbSet(ALERTS_KEY, snapshot);
 }
 
-export async function triggerWorkerDueCheck(): Promise<void> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+async function getReadyServiceWorkerWithTimeout(
+  timeoutMs = 2500
+): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    reg.active?.postMessage({ type: 'CHECK_DUE_NOTIFICATIONS_NOW' });
+    return await Promise.race<ServiceWorkerRegistration | null>([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => {
+        window.setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+  } catch {
+    return null;
+  }
+}
+
+export async function triggerWorkerDueCheck(): Promise<void> {
+  const reg = await getReadyServiceWorkerWithTimeout(2000);
+  try {
+    reg?.active?.postMessage({ type: 'CHECK_DUE_NOTIFICATIONS_NOW' });
   } catch {
     // Ignore if SW not ready yet
   }
@@ -809,7 +969,7 @@ export async function showNativeSystemNotification(params: {
 
   try {
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.ready.catch(() => null);
+      const reg = await getReadyServiceWorkerWithTimeout(2500);
       if (reg && 'showNotification' in reg) {
         await reg.showNotification(params.title, {
           body: params.body,

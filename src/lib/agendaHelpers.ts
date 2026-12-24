@@ -604,11 +604,12 @@ function inferPriority(norm: string): AgendaPriority {
 }
 
 function inferRecurrence(norm: string): AgendaRecurrence {
+  if (/(todos los anos|cada ano|anual|anualmente|cumpleanos|cumple\b)/.test(norm)) return 'yearly';
+  if (/(todos los meses|mensual|cada mes|monotributo)/.test(norm)) return 'monthly';
   if (/(todos los dias|diario|cada dia)/.test(norm)) return 'daily';
   if (/(todas las semanas|semanal|cada semana|todos los (lunes|martes|miercoles|jueves|viernes|sabados|domingos))/.test(norm)) {
     return 'weekly';
   }
-  if (/(todos los meses|mensual|cada mes)/.test(norm)) return 'monthly';
   return 'none';
 }
 
@@ -692,7 +693,7 @@ function cleanDirectiveTitle(raw: string): string {
     .replace(/\b(?:el\s+)?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b/gi, '')
     .replace(/\b(?:a\s+las?\s+)?\d{1,2}(?::\d{2})?\s*(?:hs|hrs|horas)?\b/gi, '')
     .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, '')
-    .replace(/\b(?:todos?\s+los?\s+(?:d[ií]as|semanas|meses)|semanal|diario|mensual)\b/gi, '')
+    .replace(/\b(?:todos?\s+los?\s+(?:d[ií]as|semanas|meses|a[nñ]os)|cada\s+(?:d[ií]a|semana|mes|a[nñ]o)|semanal|diario|mensual|anual(?:mente)?)\b/gi, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
     .trim();

@@ -86,7 +86,7 @@ export function InAppAlertBanner({
             <button
               type="button"
               onClick={() => onDismiss(top)}
-              title="Descartar aviso (no vuelve a aparecer; si es anual o mensual, recién la próxima vez)"
+              title="Descartar aviso: no vuelve a aparecer (salvo si se repite semanal, mensual o anualmente)."
               aria-label="Descartar aviso"
               className="w-7 h-7 rounded-full border border-[#4A2E1B]/35 bg-[#FFFDF7] hover:bg-[#FAD3CB] flex items-center justify-center shrink-0 cursor-pointer"
             >
@@ -98,7 +98,7 @@ export function InAppAlertBanner({
             <button
               type="button"
               onClick={() => onMarkDone(top)}
-              title="Marcar como listo (OK)"
+              title="OK: ya está. No vuelve a aparecer (salvo si se repite semanal, mensual o anualmente)."
               className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1 text-[11px] font-display font-bold text-[#3C6E29] inline-flex items-center gap-1 cursor-pointer min-h-[30px]"
             >
               <Check className="w-3.5 h-3.5" />

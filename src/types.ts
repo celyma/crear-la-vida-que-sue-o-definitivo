@@ -714,7 +714,7 @@ export type AgendaCategory =
   | 'cancelacion'
   | 'pago';
 export type AgendaPriority = 'alta' | 'media' | 'baja';
-export type AgendaRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+export type AgendaRecurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 export type AgendaSource = 'local' | 'google_calendar' | 'google_tasks' | 'clara';
 export type AgendaSyncState = 'synced' | 'pending_push' | 'pending_delete';
 
