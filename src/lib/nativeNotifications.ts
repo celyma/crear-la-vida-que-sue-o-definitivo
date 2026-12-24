@@ -3,17 +3,15 @@ import type { CalendarEventsOverview } from './googleCalendar.ts';
 import type { PaymentRemindersOverview } from './paymentReminders.ts';
 import {
   addDaysYmd,
-  createChristmasEventForYear,
-  createMyBirthdayEventForYear,
-  createNewYearEventForYear,
   formatAgendaDateEs,
   formatYmdLocal,
   getAgendaItemIcon,
   getBirthdayCalendarIcon,
+  getBuiltinSpecialEventsForYear,
   getHolidayCalendarIcon,
-  isChristmasCalendarEvent,
+  isDayOffCalendarEvent,
   isMyBirthdayCalendarEvent,
-  isNewYearCalendarEvent,
+  matchSpecialCalendarEvent,
   timeToMinutes,
 } from './agendaHelpers.ts';
 import { ILLUSTRATIONS, type AgendaItem, type AlertState, type SectionId } from '../types.ts';
@@ -481,11 +479,8 @@ function collectBuiltInAnnualAlertEvents(todayYmd: string): {
 }[] {
   const year = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
   const candidates = [
-    createMyBirthdayEventForYear(year),
-    createMyBirthdayEventForYear(year + 1),
-    createChristmasEventForYear(year),
-    createNewYearEventForYear(year),
-    createNewYearEventForYear(year + 1),
+    ...getBuiltinSpecialEventsForYear(year),
+    ...getBuiltinSpecialEventsForYear(year + 1),
   ];
   const out: {
     id: string;
@@ -644,12 +639,13 @@ export function buildInAppAlerts(params: {
     const alertKey = makeCalendarAlertKey(ev.id, ev.startDate);
     seenSpecialDates.add(`${ev.startDate}:${ev.kind}`);
     if (isAlertSuppressed(alertKey, alertStates, nowMs)) continue;
+    const specialMatch = matchSpecialCalendarEvent(ev);
     const iconSrc = isMyBirthdayCalendarEvent(ev)
       ? ILLUSTRATIONS.agendaMiCumpleanos
-      : isNewYearCalendarEvent(ev)
-      ? ILLUSTRATIONS.agendaAnoNuevo
-      : isChristmasCalendarEvent(ev)
-      ? ILLUSTRATIONS.agendaNavidad
+      : specialMatch
+      ? specialMatch.icon
+      : isDayOffCalendarEvent(ev)
+      ? ILLUSTRATIONS.agendaNoTrabajo
       : ev.kind === 'birthday'
       ? getBirthdayCalendarIcon(ev)
       : ev.kind === 'holiday'
@@ -822,15 +818,14 @@ export async function syncWorkerAlertsSnapshot(params: {
     kind: ev.kind,
     iconSrc: isMyBirthdayCalendarEvent(ev)
       ? ILLUSTRATIONS.agendaMiCumpleanos
-      : isNewYearCalendarEvent(ev)
-      ? ILLUSTRATIONS.agendaAnoNuevo
-      : isChristmasCalendarEvent(ev)
-      ? ILLUSTRATIONS.agendaNavidad
-      : ev.kind === 'birthday'
-      ? getBirthdayCalendarIcon(ev)
-      : ev.kind === 'holiday'
-      ? getHolidayCalendarIcon(ev)
-      : '/pwa-192x192.png',
+      : matchSpecialCalendarEvent(ev)?.icon ||
+        (isDayOffCalendarEvent(ev)
+          ? ILLUSTRATIONS.agendaNoTrabajo
+          : ev.kind === 'birthday'
+          ? getBirthdayCalendarIcon(ev)
+          : ev.kind === 'holiday'
+          ? getHolidayCalendarIcon(ev)
+          : '/pwa-192x192.png'),
   }));
 
   for (const special of collectBuiltInAnnualAlertEvents(todayYmd)) {

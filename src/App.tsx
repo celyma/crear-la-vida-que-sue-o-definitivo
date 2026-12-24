@@ -641,7 +641,16 @@ function FinanceAppContent() {
   pinSessionTokenRef.current = pinSessionToken;
 
   useEffect(() => {
+    let settled = false;
+    const authFallbackTimer = window.setTimeout(() => {
+      if (!settled) {
+        setAuthReady(true);
+      }
+    }, 4000);
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      settled = true;
+      window.clearTimeout(authFallbackTimer);
       if (!nextUser) {
         clearInMemoryGoogleAccessToken();
         setCalendarConnectedInSession(false);
@@ -677,7 +686,10 @@ function FinanceAppContent() {
         console.warn('No se pudo sincronizar el bootstrap inicial (se reintentará con conexión):', err);
       });
     });
-    return () => unsub();
+    return () => {
+      window.clearTimeout(authFallbackTimer);
+      unsub();
+    };
   }, []);
 
   useEffect(() => {

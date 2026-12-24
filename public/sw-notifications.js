@@ -428,7 +428,7 @@ self.addEventListener('message', (event) => {
           tag: String(payload.tag || 'cely-native-alert'),
           renotify: Boolean(payload.renotify),
           data: { url: String(payload.url || '/#avisos') },
-        })
+        }).catch(() => {})
       );
     }
   }
@@ -461,6 +461,6 @@ self.addEventListener('push', (event) => {
       badge: '/pwa-192x192.png',
       tag,
       data: { url },
-    })
+    }).catch(() => {})
   );
 });

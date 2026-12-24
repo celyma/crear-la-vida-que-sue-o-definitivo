@@ -110,6 +110,295 @@ export function createNewYearEventForYear(year: number): CalendarEventItem {
   };
 }
 
+const EASTER_RE =
+  /(pascua|pascuas|viernes santo|jueves santo|domingo de pascua|huevo de pascua|conejo de pascua|easter)/;
+const LABOR_DAY_RE =
+  /(dia del trabajador|dia de la trabajadora|dia internacional del trabajo|dia del trabajo|labor day|1 de mayo)/;
+const FATHERS_DAY_RE =
+  /(dia del padre|feliz dia papa|father.?s day|papa dia)/;
+const MOTHERS_DAY_RE =
+  /(dia de la madre|feliz dia mama|mother.?s day|mama dia)/;
+const FRIENDS_DAY_RE =
+  /(dia del amigo|dia de la amiga|dia de la amistad|feliz dia amig[oa]|friend.?s day)/;
+const CHILDRENS_DAY_RE =
+  /(dia de la ninez|dia del nino|dia de las infancias|children.?s day)/;
+const SPRING_DAY_RE =
+  /(dia de la primavera|dia del estudiante|inicio de la primavera|llega la primavera|primavera)/;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * Anonymous Gregorian algorithm (Meeus/Jones/Butcher) for Easter Sunday.
+ */
+export function getEasterSundayYmd(year: number): string {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+/**
+ * Returns YYYY-MM-DD for the nth occurrence (1-indexed) of weekday (0=Sun..6=Sat) in month (1..12).
+ */
+export function getNthWeekdayOfMonthYmd(
+  year: number,
+  month1: number,
+  weekday: number,
+  nth: number
+): string {
+  const firstDow = new Date(year, month1 - 1, 1).getDay();
+  const delta = (weekday - firstDow + 7) % 7;
+  const day = 1 + delta + (nth - 1) * 7;
+  return `${year}-${pad2(month1)}-${pad2(day)}`;
+}
+
+export function createEasterEventForYear(year: number): CalendarEventItem {
+  const ymd = getEasterSundayYmd(year);
+  return {
+    id: `builtin-easter-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Pascuas',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Domingo de Pascua — se calcula y repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createLaborDayEventForYear(year: number): CalendarEventItem {
+  const ymd = `${year}-05-01`;
+  return {
+    id: `builtin-labor-day-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Día del Trabajador',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Día Internacional del Trabajador — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createFathersDayEventForYear(year: number): CalendarEventItem {
+  // Argentina: 3rd Sunday of June
+  const ymd = getNthWeekdayOfMonthYmd(year, 6, 0, 3);
+  return {
+    id: `builtin-fathers-day-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Día del Padre',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Día del Padre (3er domingo de junio) — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createFriendsDayEventForYear(year: number): CalendarEventItem {
+  const ymd = `${year}-07-20`;
+  return {
+    id: `builtin-friends-day-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Día del Amigo',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Día del Amigo — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createChildrensDayEventForYear(year: number): CalendarEventItem {
+  // Argentina: 3rd Sunday of August
+  const ymd = getNthWeekdayOfMonthYmd(year, 8, 0, 3);
+  return {
+    id: `builtin-childrens-day-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Día de la Niñez',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Día de la Niñez (3er domingo de agosto) — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createSpringDayEventForYear(year: number): CalendarEventItem {
+  const ymd = `${year}-09-21`;
+  return {
+    id: `builtin-spring-day-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Día de la Primavera',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Día de la Primavera y del Estudiante — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export function createMothersDayEventForYear(year: number): CalendarEventItem {
+  // Argentina: 3rd Sunday of October
+  const ymd = getNthWeekdayOfMonthYmd(year, 10, 0, 3);
+  return {
+    id: `builtin-mothers-day-${year}`,
+    calendarId: 'builtin',
+    calendarName: 'Fechas especiales',
+    title: 'Día de la Madre',
+    startDate: ymd,
+    endDate: ymd,
+    startTimeLabel: '',
+    endTimeLabel: '',
+    isAllDay: true,
+    description: 'Día de la Madre (3er domingo de octubre) — se repite todos los años.',
+    isEditable: false,
+    kind: 'holiday',
+  };
+}
+
+export type SpecialDateMatch = {
+  category: AgendaCategory;
+  label: string;
+  icon: string;
+};
+
+export function matchSpecialCalendarEvent(ev: {
+  title?: string;
+  description?: string;
+  startDate?: string;
+  kind?: string;
+  category?: string;
+}): SpecialDateMatch | null {
+  switch (ev.category) {
+    case 'ano_nuevo':
+      return { category: 'ano_nuevo', label: 'Año Nuevo', icon: ILLUSTRATIONS.agendaAnoNuevo };
+    case 'navidad':
+      return { category: 'navidad', label: 'Navidad', icon: ILLUSTRATIONS.agendaNavidad };
+    case 'pascuas':
+      return { category: 'pascuas', label: 'Pascuas', icon: ILLUSTRATIONS.agendaPascuas };
+    case 'dia_trabajador':
+      return {
+        category: 'dia_trabajador',
+        label: 'Día del Trabajador',
+        icon: ILLUSTRATIONS.agendaDiaTrabajador,
+      };
+    case 'dia_padre':
+      return { category: 'dia_padre', label: 'Día del Padre', icon: ILLUSTRATIONS.agendaDiaPadre };
+    case 'dia_madre':
+      return { category: 'dia_madre', label: 'Día de la Madre', icon: ILLUSTRATIONS.agendaDiaMadre };
+    case 'dia_amigo':
+      return { category: 'dia_amigo', label: 'Día del Amigo', icon: ILLUSTRATIONS.agendaDiaAmigo };
+    case 'dia_ninez':
+      return {
+        category: 'dia_ninez',
+        label: 'Día de la Niñez',
+        icon: ILLUSTRATIONS.agendaDiaNinez,
+      };
+    case 'primavera':
+      return {
+        category: 'primavera',
+        label: 'Día de la Primavera',
+        icon: ILLUSTRATIONS.agendaPrimavera,
+      };
+    default:
+      break;
+  }
+
+  const norm = normalizeAgendaText(`${ev.title || ''} ${ev.description || ''}`);
+  const startDate = ev.startDate || '';
+  const isHoliday = ev.kind === 'holiday';
+
+  if ((norm && NEW_YEAR_RE.test(norm)) || (isHoliday && /(?:12-31|01-01)$/.test(startDate))) {
+    return { category: 'ano_nuevo', label: 'Año Nuevo', icon: ILLUSTRATIONS.agendaAnoNuevo };
+  }
+  if ((norm && CHRISTMAS_RE.test(norm)) || (isHoliday && /(?:12-24|12-25)$/.test(startDate))) {
+    return { category: 'navidad', label: 'Navidad', icon: ILLUSTRATIONS.agendaNavidad };
+  }
+  if (norm && EASTER_RE.test(norm)) {
+    return { category: 'pascuas', label: 'Pascuas', icon: ILLUSTRATIONS.agendaPascuas };
+  }
+  if ((norm && LABOR_DAY_RE.test(norm)) || (isHoliday && startDate.endsWith('-05-01'))) {
+    return {
+      category: 'dia_trabajador',
+      label: 'Día del Trabajador',
+      icon: ILLUSTRATIONS.agendaDiaTrabajador,
+    };
+  }
+  if (norm && FATHERS_DAY_RE.test(norm)) {
+    return { category: 'dia_padre', label: 'Día del Padre', icon: ILLUSTRATIONS.agendaDiaPadre };
+  }
+  if (norm && MOTHERS_DAY_RE.test(norm)) {
+    return { category: 'dia_madre', label: 'Día de la Madre', icon: ILLUSTRATIONS.agendaDiaMadre };
+  }
+  if (norm && FRIENDS_DAY_RE.test(norm)) {
+    return { category: 'dia_amigo', label: 'Día del Amigo', icon: ILLUSTRATIONS.agendaDiaAmigo };
+  }
+  if (norm && CHILDRENS_DAY_RE.test(norm)) {
+    return { category: 'dia_ninez', label: 'Día de la Niñez', icon: ILLUSTRATIONS.agendaDiaNinez };
+  }
+  if (norm && SPRING_DAY_RE.test(norm)) {
+    return {
+      category: 'primavera',
+      label: 'Día de la Primavera',
+      icon: ILLUSTRATIONS.agendaPrimavera,
+    };
+  }
+  return null;
+}
+
+export function getBuiltinSpecialEventsForYear(year: number): CalendarEventItem[] {
+  return [
+    createNewYearEventForYear(year),
+    createEasterEventForYear(year),
+    createLaborDayEventForYear(year),
+    createFathersDayEventForYear(year),
+    createFriendsDayEventForYear(year),
+    createChildrensDayEventForYear(year),
+    createMyBirthdayEventForYear(year),
+    createSpringDayEventForYear(year),
+    createMothersDayEventForYear(year),
+    createChristmasEventForYear(year),
+  ];
+}
+
 export function isChristmasCalendarEvent(ev: {
   title?: string;
   description?: string;
@@ -139,9 +428,10 @@ export function getHolidayCalendarIcon(ev: {
   description?: string;
   startDate?: string;
   kind?: string;
+  category?: string;
 }): string {
-  if (isNewYearCalendarEvent(ev)) return ILLUSTRATIONS.agendaAnoNuevo;
-  if (isChristmasCalendarEvent(ev)) return ILLUSTRATIONS.agendaNavidad;
+  const matched = matchSpecialCalendarEvent(ev);
+  if (matched) return matched.icon;
   return ILLUSTRATIONS.feriados;
 }
 
@@ -186,6 +476,18 @@ export function getAgendaItemIcon(item: {
       return ILLUSTRATIONS.agendaReemplazo;
     case 'pascuas':
       return ILLUSTRATIONS.agendaPascuas;
+    case 'dia_trabajador':
+      return ILLUSTRATIONS.agendaDiaTrabajador;
+    case 'dia_padre':
+      return ILLUSTRATIONS.agendaDiaPadre;
+    case 'dia_madre':
+      return ILLUSTRATIONS.agendaDiaMadre;
+    case 'dia_amigo':
+      return ILLUSTRATIONS.agendaDiaAmigo;
+    case 'dia_ninez':
+      return ILLUSTRATIONS.agendaDiaNinez;
+    case 'primavera':
+      return ILLUSTRATIONS.agendaPrimavera;
     case 'cumpleanos':
       return getBirthdayCalendarIcon({
         title: item.title,
@@ -211,14 +513,14 @@ export function getAgendaItemIcon(item: {
     if (/(cancelad[oa]|cancelacion|suspendid[oa]|anulado|anulada|se cancela)/.test(norm)) {
       return ILLUSTRATIONS.agendaCancelacion;
     }
-    if (NEW_YEAR_RE.test(norm)) {
-      return ILLUSTRATIONS.agendaAnoNuevo;
-    }
-    if (CHRISTMAS_RE.test(norm)) {
-      return ILLUSTRATIONS.agendaNavidad;
-    }
-    if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua|conejo de pascua)/.test(norm)) {
-      return ILLUSTRATIONS.agendaPascuas;
+    const special = matchSpecialCalendarEvent({
+      title: item.title,
+      description: item.description,
+      startDate: item.date,
+      category: item.category,
+    });
+    if (special) {
+      return special.icon;
     }
     if (/(reemplazo|reemplazar|suplencia|cubrir clase|cubrir turno|cambio de turno|cambio de clase)/.test(norm)) {
       return ILLUSTRATIONS.agendaReemplazo;
@@ -567,17 +869,12 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
   if (/(cancelad[oa]|cancelacion|suspendid[oa]|se cancela|anulado|anulada)/.test(norm)) {
     return 'cancelacion';
   }
-  if (CHRISTMAS_RE.test(norm)) {
-    return 'navidad';
-  }
-  if (NEW_YEAR_RE.test(norm)) {
-    return 'ano_nuevo';
+  const special = matchSpecialCalendarEvent({ title: rawText });
+  if (special) {
+    return special.category;
   }
   if (DAY_OFF_RE.test(norm)) {
     return 'franco';
-  }
-  if (/(pascua|pascuas|viernes santo|jueves santo|huevo de pascua)/.test(norm)) {
-    return 'pascuas';
   }
   if (/(reemplazo|reemplazar|suplencia|cubrir clase|cubrir turno|cambio de turno|cambio de clase)/.test(norm)) {
     return 'reemplazo';

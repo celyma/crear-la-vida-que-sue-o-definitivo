@@ -56,9 +56,6 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           'favicon.ico',
           'assets/illustrations/*.png',
-          'assets/aistudio/*.jpg',
-          'assets/aistudio/*.jpeg',
-          'assets/aistudio/*.png',
         ],
         manifest: APP_MANIFEST,
         workbox: {
@@ -66,8 +63,9 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           importScripts: ['/sw-notifications.js'],
-          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff,woff2}'],
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/illustrations/*.png'],
+          globIgnores: ['src/**/*', 'node_modules/**/*'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/sw\.js$/, /^\/sw-notifications\.js$/, /^\/manifest\.webmanifest$/],
           runtimeCaching: [
@@ -81,7 +79,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'local-images-cache',
                 expiration: {
-                  maxEntries: 120,
+                  maxEntries: 150,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
@@ -202,6 +200,21 @@ export default defineConfig(() => {
         'lucide-react',
         'motion/react',
       ],
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'firebase';
+            if (id.includes('/react/') || id.includes('/react-dom/')) return 'react';
+            if (id.includes('/lucide-react/') || id.includes('/motion/') || id.includes('/framer-motion/')) {
+              return 'ui';
+            }
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

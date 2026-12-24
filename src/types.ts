@@ -479,6 +479,12 @@ export const ILLUSTRATIONS = {
   agendaAnoNuevo: '/assets/aistudio/agenda_ano_nuevo.jpg',
   agendaMiCumpleanos: '/assets/aistudio/image_1ab3ee10_66782e02.jpg',
   agendaPascuas: '/assets/aistudio/agenda_pascuas.jpg',
+  agendaDiaTrabajador: '/assets/aistudio/agenda_dia_trabajador.jpg',
+  agendaDiaPadre: '/assets/aistudio/agenda_dia_padre.jpg',
+  agendaDiaMadre: '/assets/aistudio/agenda_dia_madre.jpg',
+  agendaDiaAmigo: '/assets/aistudio/agenda_dia_amigo.jpg',
+  agendaDiaNinez: '/assets/aistudio/agenda_dia_ninez.jpg',
+  agendaPrimavera: '/assets/aistudio/agenda_primavera.jpg',
   agendaReemplazo: '/assets/aistudio/agenda_reemplazo.jpg',
   agendaEntrevista: '/assets/aistudio/agenda_entrevista.jpg',
   agendaMeet: '/assets/aistudio/agenda_meet.jpg',
@@ -710,6 +716,12 @@ export type AgendaCategory =
   | 'navidad'
   | 'ano_nuevo'
   | 'pascuas'
+  | 'dia_trabajador'
+  | 'dia_padre'
+  | 'dia_madre'
+  | 'dia_amigo'
+  | 'dia_ninez'
+  | 'primavera'
   | 'cumpleanos'
   | 'medico'
   | 'entrevista'
@@ -763,6 +775,12 @@ export const AGENDA_CATEGORIES: {
   { id: 'navidad', label: 'Navidad', bg: 'bg-[#E6F0DF]', text: 'text-[#2F5B22]', icon: ILLUSTRATIONS.agendaNavidad },
   { id: 'ano_nuevo', label: 'Año Nuevo', bg: 'bg-[#FFF2C9]', text: 'text-[#7A5400]', icon: ILLUSTRATIONS.agendaAnoNuevo },
   { id: 'pascuas', label: 'Pascuas', bg: 'bg-[#FBE4DF]', text: 'text-[#7E3A2B]', icon: ILLUSTRATIONS.agendaPascuas },
+  { id: 'dia_trabajador', label: 'Trabajador', bg: 'bg-[#FFF0CC]', text: 'text-[#7A4F0A]', icon: ILLUSTRATIONS.agendaDiaTrabajador },
+  { id: 'dia_padre', label: 'Día del Padre', bg: 'bg-[#E4EFE6]', text: 'text-[#2E5536]', icon: ILLUSTRATIONS.agendaDiaPadre },
+  { id: 'dia_madre', label: 'Día de la Madre', bg: 'bg-[#FCE4DF]', text: 'text-[#84382B]', icon: ILLUSTRATIONS.agendaDiaMadre },
+  { id: 'dia_amigo', label: 'Día del Amigo', bg: 'bg-[#F9E7DC]', text: 'text-[#7A3F26]', icon: ILLUSTRATIONS.agendaDiaAmigo },
+  { id: 'dia_ninez', label: 'Día de la Niñez', bg: 'bg-[#FBF0D9]', text: 'text-[#6E4D16]', icon: ILLUSTRATIONS.agendaDiaNinez },
+  { id: 'primavera', label: 'Primavera', bg: 'bg-[#FDEBD3]', text: 'text-[#7A4818]', icon: ILLUSTRATIONS.agendaPrimavera },
   { id: 'cumpleanos', label: 'Cumpleaños', bg: 'bg-[#FCE1E4]', text: 'text-[#7E2D40]', icon: ILLUSTRATIONS.cumpleanos },
   { id: 'medico', label: 'Médico', bg: 'bg-[#E6F2EF]', text: 'text-[#265B50]', icon: ILLUSTRATIONS.agendaSalud },
   { id: 'entrevista', label: 'Entrevista', bg: 'bg-[#E9E6F7]', text: 'text-[#453874]', icon: ILLUSTRATIONS.agendaEntrevista },

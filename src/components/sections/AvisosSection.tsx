@@ -14,9 +14,9 @@ import {
 import { usePWAInstall } from '../../hooks/usePWAInstall.ts';
 import {
   getHolidayCalendarIcon,
-  isChristmasCalendarEvent,
+  isDayOffCalendarEvent,
   isMyBirthdayCalendarEvent,
-  isNewYearCalendarEvent,
+  matchSpecialCalendarEvent,
 } from '../../lib/agendaHelpers.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { maskMoneyText } from '../../lib/currency.ts';
@@ -587,29 +587,43 @@ export function AvisosSection({
                   className="rounded-xl border border-[#4A2E1B]/20 bg-[#FFFDF7] px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    {(isHoliday ||
-                      isChristmasCalendarEvent(ev) ||
-                      isNewYearCalendarEvent(ev) ||
-                      isMyBirthdayCalendarEvent(ev)) && (
-                      <PhotoIllustrationImg
-                        src={
-                          isMyBirthdayCalendarEvent(ev)
-                            ? ILLUSTRATIONS.agendaMiCumpleanos
-                            : getHolidayCalendarIcon(ev)
-                        }
-                        alt={
-                          isMyBirthdayCalendarEvent(ev)
-                            ? 'Mi cumpleaños'
-                            : isNewYearCalendarEvent(ev)
-                            ? 'Año Nuevo'
-                            : isChristmasCalendarEvent(ev)
-                            ? 'Navidad'
-                            : 'Feriado'
-                        }
-                        framed
-                        className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
-                      />
-                    )}
+                    {(() => {
+                      const specialMatch = matchSpecialCalendarEvent(ev);
+                      if (
+                        !(
+                          isHoliday ||
+                          specialMatch ||
+                          isMyBirthdayCalendarEvent(ev) ||
+                          isDayOffCalendarEvent(ev)
+                        )
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <PhotoIllustrationImg
+                          src={
+                            isMyBirthdayCalendarEvent(ev)
+                              ? ILLUSTRATIONS.agendaMiCumpleanos
+                              : specialMatch
+                              ? specialMatch.icon
+                              : isDayOffCalendarEvent(ev)
+                              ? ILLUSTRATIONS.agendaNoTrabajo
+                              : getHolidayCalendarIcon(ev)
+                          }
+                          alt={
+                            isMyBirthdayCalendarEvent(ev)
+                              ? 'Mi cumpleaños'
+                              : specialMatch
+                              ? specialMatch.label
+                              : isDayOffCalendarEvent(ev)
+                              ? 'No trabajo'
+                              : 'Feriado'
+                          }
+                          framed
+                          className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                        />
+                      );
+                    })()}
                     <div className="min-w-0 space-y-0.5">
                       <p className="font-display font-bold text-xs sm:text-[13px] text-[#4A2E1B]">
                         {ev.anticipateHeadline}
@@ -665,28 +679,43 @@ export function AvisosSection({
         ) : calendarOverview.connectedInSession ? (
           calLaterEvents.length > 0 ? (
             <div className="flex items-center gap-2 text-xs text-[#7B583E]">
-              {(calLaterEvents[0].kind === 'holiday' ||
-                isChristmasCalendarEvent(calLaterEvents[0]) ||
-                isNewYearCalendarEvent(calLaterEvents[0]) ||
-                isMyBirthdayCalendarEvent(calLaterEvents[0])) && (
-                <PhotoIllustrationImg
-                  src={
-                    isMyBirthdayCalendarEvent(calLaterEvents[0])
-                      ? ILLUSTRATIONS.agendaMiCumpleanos
-                      : getHolidayCalendarIcon(calLaterEvents[0])
-                  }
-                  alt={
-                    isMyBirthdayCalendarEvent(calLaterEvents[0])
-                      ? 'Mi cumpleaños'
-                      : isNewYearCalendarEvent(calLaterEvents[0])
-                      ? 'Año Nuevo'
-                      : isChristmasCalendarEvent(calLaterEvents[0])
-                      ? 'Navidad'
-                      : 'Feriado'
-                  }
-                  className="w-8 h-8 rounded-xl shrink-0"
-                />
-              )}
+              {(() => {
+                const nextEv = calLaterEvents[0];
+                const specialMatch = matchSpecialCalendarEvent(nextEv);
+                if (
+                  !(
+                    nextEv.kind === 'holiday' ||
+                    specialMatch ||
+                    isMyBirthdayCalendarEvent(nextEv) ||
+                    isDayOffCalendarEvent(nextEv)
+                  )
+                ) {
+                  return null;
+                }
+                return (
+                  <PhotoIllustrationImg
+                    src={
+                      isMyBirthdayCalendarEvent(nextEv)
+                        ? ILLUSTRATIONS.agendaMiCumpleanos
+                        : specialMatch
+                        ? specialMatch.icon
+                        : isDayOffCalendarEvent(nextEv)
+                        ? ILLUSTRATIONS.agendaNoTrabajo
+                        : getHolidayCalendarIcon(nextEv)
+                    }
+                    alt={
+                      isMyBirthdayCalendarEvent(nextEv)
+                        ? 'Mi cumpleaños'
+                        : specialMatch
+                        ? specialMatch.label
+                        : isDayOffCalendarEvent(nextEv)
+                        ? 'No trabajo'
+                        : 'Feriado'
+                    }
+                    className="w-8 h-8 rounded-xl shrink-0"
+                  />
+                );
+              })()}
               <p className="min-w-0">
                 No tenés eventos pendientes dentro de los próximos 7 días. Próximo:{' '}
                 {calLaterEvents[0].title} ({calLaterEvents[0].dateLabelEs}).
@@ -852,28 +881,42 @@ export function AvisosSection({
                     className="rounded-xl border border-[#4A2E1B]/15 bg-[#FBF5E6]/70 px-3 py-1.5 flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      {(ev.kind === 'holiday' ||
-                        isChristmasCalendarEvent(ev) ||
-                        isNewYearCalendarEvent(ev) ||
-                        isMyBirthdayCalendarEvent(ev)) && (
-                        <PhotoIllustrationImg
-                          src={
-                            isMyBirthdayCalendarEvent(ev)
-                              ? ILLUSTRATIONS.agendaMiCumpleanos
-                              : getHolidayCalendarIcon(ev)
-                          }
-                          alt={
-                            isMyBirthdayCalendarEvent(ev)
-                              ? 'Mi cumpleaños'
-                              : isNewYearCalendarEvent(ev)
-                              ? 'Año Nuevo'
-                              : isChristmasCalendarEvent(ev)
-                              ? 'Navidad'
-                              : 'Feriado'
-                          }
-                          className="w-7 h-7 rounded-lg shrink-0"
-                        />
-                      )}
+                      {(() => {
+                        const specialMatch = matchSpecialCalendarEvent(ev);
+                        if (
+                          !(
+                            ev.kind === 'holiday' ||
+                            specialMatch ||
+                            isMyBirthdayCalendarEvent(ev) ||
+                            isDayOffCalendarEvent(ev)
+                          )
+                        ) {
+                          return null;
+                        }
+                        return (
+                          <PhotoIllustrationImg
+                            src={
+                              isMyBirthdayCalendarEvent(ev)
+                                ? ILLUSTRATIONS.agendaMiCumpleanos
+                                : specialMatch
+                                ? specialMatch.icon
+                                : isDayOffCalendarEvent(ev)
+                                ? ILLUSTRATIONS.agendaNoTrabajo
+                                : getHolidayCalendarIcon(ev)
+                            }
+                            alt={
+                              isMyBirthdayCalendarEvent(ev)
+                                ? 'Mi cumpleaños'
+                                : specialMatch
+                                ? specialMatch.label
+                                : isDayOffCalendarEvent(ev)
+                                ? 'No trabajo'
+                                : 'Feriado'
+                            }
+                            className="w-7 h-7 rounded-lg shrink-0"
+                          />
+                        );
+                      })()}
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-[#4A2E1B] truncate">
                           {ev.anticipateHeadline}

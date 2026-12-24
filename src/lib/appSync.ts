@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { ILLUSTRATIONS } from '../types.ts';
 
 type SwUpdateTrigger = (reloadPage?: boolean) => Promise<void>;
 
@@ -7,8 +8,48 @@ let triggerSwUpdate: SwUpdateTrigger | null = null;
 let initialized = false;
 let lastUpdateCheckMs = 0;
 let controllerChangeWired = false;
+let iconsWarmed = false;
 
 const SW_RELOAD_GUARD_KEY = 'cely_sw_reloaded_at_v1';
+const LOCAL_IMAGES_CACHE_NAME = 'local-images-cache';
+
+async function warmOfflineImageCache(): Promise<void> {
+  if (iconsWarmed) return;
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  iconsWarmed = true;
+
+  try {
+    const cache = await window.caches.open(LOCAL_IMAGES_CACHE_NAME);
+    const urls = Array.from(
+      new Set(Object.values(ILLUSTRATIONS).filter((u) => typeof u === 'string' && u.startsWith('/')))
+    );
+    const batchSize = 4;
+    for (let i = 0; i < urls.length; i += batchSize) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        iconsWarmed = false;
+        return;
+      }
+      const batch = urls.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (url) => {
+          try {
+            const existing = await cache.match(url);
+            if (existing) return;
+            const res = await fetch(url, { cache: 'default' });
+            if (res.ok) {
+              await cache.put(url, res);
+            }
+          } catch {
+            // Skip individual image errors so offline shell always stays healthy
+          }
+        })
+      );
+    }
+  } catch {
+    iconsWarmed = false;
+  }
+}
 
 function canSafelyReloadForUpdate(): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -140,6 +181,10 @@ export function registerAppAutoUpdates(): void {
 
       // Check for newer app version right away when online
       void checkForAppUpdate(true);
+      // Warm all compact icons into CacheFirst storage without risking atomic SW install on iOS Safari
+      window.setTimeout(() => {
+        void warmOfflineImageCache();
+      }, 1500);
 
       // Re-check periodically while open
       window.setInterval(() => {
@@ -147,17 +192,20 @@ export function registerAppAutoUpdates(): void {
       }, 10 * 60 * 1000);
     },
     onNeedRefresh() {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       if (triggerSwUpdate) {
         void triggerSwUpdate(true);
       }
     },
     onOfflineReady() {
-      // App assets cached for offline use
+      // App shell cached; warm icons in background
+      void warmOfflineImageCache();
     },
   });
 
   window.addEventListener('online', () => {
     void checkForAppUpdate(true);
+    void warmOfflineImageCache();
   });
 
   document.addEventListener('visibilitychange', () => {

@@ -476,7 +476,7 @@ service cloud.firestore {
         && data.kind is string && data.kind in ['event', 'task', 'reminder', 'note']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.description is string && data.description.size() <= 600
-        && data.category is string && data.category in ['trabajo', 'franco', 'personal', 'bienestar', 'proyectos', 'feriado', 'reemplazo', 'navidad', 'ano_nuevo', 'pascuas', 'cumpleanos', 'medico', 'entrevista', 'meet', 'cancelacion', 'pago']
+        && data.category is string && data.category in ['trabajo', 'franco', 'personal', 'bienestar', 'proyectos', 'feriado', 'reemplazo', 'navidad', 'ano_nuevo', 'pascuas', 'dia_trabajador', 'dia_padre', 'dia_madre', 'dia_amigo', 'dia_ninez', 'primavera', 'cumpleanos', 'medico', 'entrevista', 'meet', 'cancelacion', 'pago']
         && data.priority is string && data.priority in ['alta', 'media', 'baja']
         && data.date is string && (data.date == '' || isValidDateStr(data.date))
         && isValidTimeStr(data.startTime)

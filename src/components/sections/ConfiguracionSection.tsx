@@ -32,9 +32,9 @@ import {
 } from '../../lib/claraAdvisor.ts';
 import {
   getHolidayCalendarIcon,
-  isChristmasCalendarEvent,
+  isDayOffCalendarEvent,
   isMyBirthdayCalendarEvent,
-  isNewYearCalendarEvent,
+  matchSpecialCalendarEvent,
 } from '../../lib/agendaHelpers.ts';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import { formatMoney, roundMoney } from '../../lib/currency.ts';
@@ -1394,31 +1394,49 @@ export function ConfiguracionSection({
                     }`}
                   >
                     <div className="min-w-0 flex items-center gap-2">
-                      {isMyBirthdayCalendarEvent(ev) ? (
-                        <PhotoIllustrationImg
-                          src={ILLUSTRATIONS.agendaMiCumpleanos}
-                          alt="Mi cumpleaños"
-                          className="w-8 h-8 rounded-xl shrink-0"
-                        />
-                      ) : ev.kind === 'holiday' ||
-                      isChristmasCalendarEvent(ev) ||
-                      isNewYearCalendarEvent(ev) ? (
-                        <PhotoIllustrationImg
-                          src={getHolidayCalendarIcon(ev)}
-                          alt={
-                            isNewYearCalendarEvent(ev)
-                              ? 'Año Nuevo'
-                              : isChristmasCalendarEvent(ev)
-                              ? 'Navidad'
-                              : 'Feriado'
-                          }
-                          className="w-8 h-8 rounded-xl shrink-0"
-                        />
-                      ) : ev.kind === 'birthday' ? (
-                        <Cake className="w-4 h-4 text-[#B85B14] shrink-0" />
-                      ) : (
-                        <CalendarDays className="w-4 h-4 text-[#3C6E29] shrink-0" />
-                      )}
+                      {(() => {
+                        const specialMatch = matchSpecialCalendarEvent(ev);
+                        if (isMyBirthdayCalendarEvent(ev)) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.agendaMiCumpleanos}
+                              alt="Mi cumpleaños"
+                              className="w-8 h-8 rounded-xl shrink-0"
+                            />
+                          );
+                        }
+                        if (specialMatch) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={specialMatch.icon}
+                              alt={specialMatch.label}
+                              className="w-8 h-8 rounded-xl shrink-0"
+                            />
+                          );
+                        }
+                        if (isDayOffCalendarEvent(ev)) {
+                          return (
+                            <PhotoIllustrationImg
+                              src={ILLUSTRATIONS.agendaNoTrabajo}
+                              alt="No trabajo"
+                              className="w-8 h-8 rounded-xl shrink-0"
+                            />
+                          );
+                        }
+                        if (ev.kind === 'holiday') {
+                          return (
+                            <PhotoIllustrationImg
+                              src={getHolidayCalendarIcon(ev)}
+                              alt="Feriado"
+                              className="w-8 h-8 rounded-xl shrink-0"
+                            />
+                          );
+                        }
+                        if (ev.kind === 'birthday') {
+                          return <Cake className="w-4 h-4 text-[#B85B14] shrink-0" />;
+                        }
+                        return <CalendarDays className="w-4 h-4 text-[#3C6E29] shrink-0" />;
+                      })()}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
                           {ev.title}
