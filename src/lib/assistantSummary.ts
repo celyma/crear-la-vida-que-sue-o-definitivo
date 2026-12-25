@@ -15,7 +15,13 @@ import {
   type Transaction,
   type UserServiceRates,
 } from '../types.ts';
-import { buildDailyBriefing } from './agendaHelpers.ts';
+import {
+  addDaysYmd,
+  buildDailyBriefing,
+  buildOverdueAndPrioritySummary,
+  buildWeeklyBriefing,
+  isDayOffCalendarEvent,
+} from './agendaHelpers.ts';
 import { evaluateAutomations } from './automationEngine.ts';
 import { convertAmount, getMonthLabelEs, getTodayDateStr, roundMoney, sumMoney } from './currency.ts';
 import { evaluateUpcomingCalendarEvents, type CalendarEventItem } from './googleCalendar.ts';
@@ -295,6 +301,13 @@ export interface ClientAssistantRequestPayload {
   agendaSummary?: {
     todayDate: string;
     dailyBriefing: string;
+    tomorrowBriefing?: string;
+    tomorrowFreeBlocks?: { start: string; end: string; minutes: number }[];
+    weeklyBriefing?: string;
+    overdueCount?: number;
+    overdueItems?: { id: string; title: string; date: string; kind: string }[];
+    highPriorityPending?: { id: string; title: string; date: string; kind: string }[];
+    upcomingDaysOff?: string[];
     conflictsCount: number;
     freeBlocks: { start: string; end: string; minutes: number }[];
     items: {
@@ -866,6 +879,7 @@ export function buildAssistantSummaryPayload(params: {
     },
     agendaSummary: (() => {
       const todayDate = getTodayDateStr();
+      const tomorrowDate = addDaysYmd(todayDate, 1);
       const activeItems = agendaItems.filter((i) => i.syncState !== 'pending_delete');
       const briefing = buildDailyBriefing({
         date: todayDate,
@@ -873,6 +887,38 @@ export function buildAssistantSummaryPayload(params: {
         calendarEvents,
         reminders: paymentReminders,
       });
+      const tomorrowBriefing = buildDailyBriefing({
+        date: tomorrowDate,
+        items: activeItems,
+        calendarEvents,
+        reminders: paymentReminders,
+      });
+      const weekly = buildWeeklyBriefing({
+        startDate: todayDate,
+        items: activeItems,
+        calendarEvents,
+        reminders: paymentReminders,
+      });
+      const triage = buildOverdueAndPrioritySummary({
+        todayYmd: todayDate,
+        items: activeItems,
+      });
+      const limitDayOff = addDaysYmd(todayDate, 30);
+      const upcomingDaysOff = Array.from(
+        new Set([
+          ...activeItems
+            .filter((i) => i.category === 'franco' && i.date >= todayDate && i.date <= limitDayOff)
+            .map((i) => i.date),
+          ...calendarEvents
+            .filter(
+              (ev) =>
+                ev.startDate >= todayDate &&
+                ev.startDate <= limitDayOff &&
+                isDayOffCalendarEvent(ev)
+            )
+            .map((ev) => ev.startDate),
+        ])
+      ).sort();
       const prioritized = [...activeItems]
         .sort((a, b) => {
           if (a.completed !== b.completed) return a.completed ? 1 : -1;
@@ -898,6 +944,23 @@ export function buildAssistantSummaryPayload(params: {
       return {
         todayDate,
         dailyBriefing: briefing.summaryText,
+        tomorrowBriefing: tomorrowBriefing.summaryText,
+        tomorrowFreeBlocks: tomorrowBriefing.freeBlocks,
+        weeklyBriefing: weekly.summaryText,
+        overdueCount: triage.overdueItems.length,
+        overdueItems: triage.overdueItems.slice(0, 8).map((i) => ({
+          id: i.id,
+          title: i.title,
+          date: i.date,
+          kind: i.kind,
+        })),
+        highPriorityPending: triage.highPriorityItems.slice(0, 8).map((i) => ({
+          id: i.id,
+          title: i.title,
+          date: i.date,
+          kind: i.kind,
+        })),
+        upcomingDaysOff: upcomingDaysOff.slice(0, 8),
         conflictsCount: briefing.conflictsCount,
         freeBlocks: briefing.freeBlocks,
         items: prioritized,

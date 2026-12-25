@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Loader2,
   MessageCircle,
   Mic,
@@ -299,6 +300,7 @@ export function AsistenteSection({
   // Step 4: Conversational advisor (100% offline with local finances)
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
+  const [copiedMsgKey, setCopiedMsgKey] = useState<string | null>(null);
   const [aiAppliedChanges, setAiAppliedChanges] = useState<string[]>([]);
   const [aiAppliedCards, setAiAppliedCards] = useState<ClaraActionCard[]>([]);
   const [aiHistory, setAiHistory] = useState<AssistantChatHistoryItem[]>([]);
@@ -1581,7 +1583,28 @@ export function AsistenteSection({
                               </div>
                             )}
                           {item.sender === 'assistant' && (
-                            <div className="flex justify-end">
+                            <div className="flex justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const textToCopy = item.text.replace(/\*\*([^*]+)\*\*/g, '$1');
+                                  navigator.clipboard?.writeText(textToCopy).catch(() => {});
+                                  setCopiedMsgKey(msgKey);
+                                  window.setTimeout(() => {
+                                    setCopiedMsgKey((curr) => (curr === msgKey ? null : curr));
+                                  }, 1600);
+                                }}
+                                title="Copiar respuesta"
+                                aria-label="Copiar respuesta"
+                                className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#FCE79C] px-2 py-0.5 text-[10px] font-bold text-[#7B583E] cursor-pointer transition-colors"
+                              >
+                                {copiedMsgKey === msgKey ? (
+                                  <Check className="w-2.5 h-2.5 text-[#3C6E29]" />
+                                ) : (
+                                  <Copy className="w-2.5 h-2.5" />
+                                )}
+                                <span>{copiedMsgKey === msgKey ? 'Copiado' : 'Copiar'}</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => void voice.toggleSpeakText(msgKey, item.text)}
@@ -1622,7 +1645,30 @@ export function AsistenteSection({
                       <p className="text-xs sm:text-[13px] text-[#4A2E1B] leading-snug whitespace-pre-line">
                         {renderBoldText(aiReply)}
                       </p>
-                      <div className="flex justify-end">
+                      <div className="flex justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const textToCopy = aiReply.replace(/\*\*([^*]+)\*\*/g, '$1');
+                            navigator.clipboard?.writeText(textToCopy).catch(() => {});
+                            setCopiedMsgKey('asistente-reply');
+                            window.setTimeout(() => {
+                              setCopiedMsgKey((curr) =>
+                                curr === 'asistente-reply' ? null : curr
+                              );
+                            }, 1600);
+                          }}
+                          title="Copiar respuesta"
+                          aria-label="Copiar respuesta"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#FCE79C] px-2 py-0.5 text-[10px] font-bold text-[#7B583E] cursor-pointer transition-colors"
+                        >
+                          {copiedMsgKey === 'asistente-reply' ? (
+                            <Check className="w-2.5 h-2.5 text-[#3C6E29]" />
+                          ) : (
+                            <Copy className="w-2.5 h-2.5" />
+                          )}
+                          <span>{copiedMsgKey === 'asistente-reply' ? 'Copiado' : 'Copiar'}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => void voice.toggleSpeakText('asistente-reply', aiReply)}

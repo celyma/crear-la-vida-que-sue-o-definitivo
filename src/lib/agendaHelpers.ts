@@ -865,6 +865,269 @@ export function buildDailyBriefing(params: {
   };
 }
 
+export function buildWeeklyBriefing(params: {
+  startDate: string;
+  items: AgendaItem[];
+  calendarEvents?: CalendarEventItem[];
+  reminders?: PaymentReminder[];
+}): {
+  days: {
+    date: string;
+    label: string;
+    eventsCount: number;
+    tasksCount: number;
+    remindersCount: number;
+    isDayOff: boolean;
+    highlights: string[];
+  }[];
+  summaryText: string;
+} {
+  const { startDate, items, calendarEvents = [], reminders = [] } = params;
+  const active = items.filter((i) => i.syncState !== 'pending_delete' && !i.completed);
+  const days: {
+    date: string;
+    label: string;
+    eventsCount: number;
+    tasksCount: number;
+    remindersCount: number;
+    isDayOff: boolean;
+    highlights: string[];
+  }[] = [];
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    const d = addDaysYmd(startDate, offset);
+    const dayItems = active.filter((i) => i.date === d);
+    const eventsDay = dayItems.filter((i) => i.kind === 'event');
+    const tasksDay = dayItems.filter((i) => i.kind === 'task');
+    const calDay = calendarEvents.filter((c) => c.startDate === d);
+    const dayNum = Number(d.slice(8, 10));
+    const remDay = [
+      ...dayItems.filter((i) => i.kind === 'reminder'),
+      ...reminders.filter((r) => r.enabled && r.dueDay === dayNum),
+    ];
+    const isDayOff =
+      dayItems.some((i) => i.category === 'franco') ||
+      calDay.some((ev) => isDayOffCalendarEvent(ev));
+    const highlights = [
+      ...eventsDay
+        .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'))
+        .slice(0, 2)
+        .map((e) => (e.startTime ? `${e.startTime} ${e.title}` : e.title)),
+      ...calDay.slice(0, 1).map((c) => c.title),
+    ].slice(0, 2);
+
+    days.push({
+      date: d,
+      label: offset === 0 ? 'Hoy' : offset === 1 ? 'Mañana' : formatAgendaDateEs(d),
+      eventsCount: eventsDay.length + calDay.length,
+      tasksCount: tasksDay.length,
+      remindersCount: remDay.length,
+      isDayOff,
+      highlights,
+    });
+  }
+
+  const busyLines = days
+    .filter((d) => d.eventsCount > 0 || d.tasksCount > 0 || d.remindersCount > 0 || d.isDayOff)
+    .map((d) => {
+      if (d.isDayOff && d.eventsCount === 0 && d.tasksCount === 0) {
+        return `• ${d.label}: día libre / No trabajo`;
+      }
+      const chunks: string[] = [];
+      if (d.eventsCount > 0) chunks.push(`${d.eventsCount} evento${d.eventsCount === 1 ? '' : 's'}`);
+      if (d.tasksCount > 0) chunks.push(`${d.tasksCount} tarea${d.tasksCount === 1 ? '' : 's'}`);
+      if (d.remindersCount > 0) {
+        chunks.push(`${d.remindersCount} recordatorio${d.remindersCount === 1 ? '' : 's'}`);
+      }
+      const hl = d.highlights.length > 0 ? ` (${d.highlights.join(', ')})` : '';
+      const offTag = d.isDayOff ? ' · Franco' : '';
+      return `• ${d.label}: ${chunks.join(', ')}${hl}${offTag}`;
+    });
+
+  const summaryText =
+    busyLines.length === 0
+      ? 'Tenés los próximos 7 días bien despejados en tu Agenda. ¡Buen momento para descansar o avanzar en algún proyecto!'
+      : `Así viene tu semana:\n${busyLines.join('\n')}`;
+
+  return { days, summaryText };
+}
+
+export function buildOverdueAndPrioritySummary(params: {
+  todayYmd: string;
+  items: AgendaItem[];
+}): {
+  overdueItems: AgendaItem[];
+  highPriorityItems: AgendaItem[];
+  summaryText: string;
+} {
+  const { todayYmd, items } = params;
+  const active = items.filter((i) => i.syncState !== 'pending_delete' && !i.completed);
+  const overdueItems = active
+    .filter((i) => Boolean(i.date) && i.date < todayYmd && (i.kind === 'task' || i.kind === 'reminder'))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const highPriorityItems = active
+    .filter((i) => i.priority === 'alta' && (!i.date || i.date >= todayYmd))
+    .sort((a, b) => (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99'));
+
+  const lines: string[] = [];
+  if (overdueItems.length > 0) {
+    lines.push(
+      `Pendientes atrasados (${overdueItems.length}): ${overdueItems
+        .slice(0, 5)
+        .map((i) => `«${i.title}» (${formatAgendaDateEs(i.date)})`)
+        .join(', ')}.`
+    );
+  }
+  if (highPriorityItems.length > 0) {
+    lines.push(
+      `Prioridad alta (${highPriorityItems.length}): ${highPriorityItems
+        .slice(0, 5)
+        .map((i) => `«${i.title}»${i.date ? ` (${formatAgendaDateEs(i.date)})` : ''}`)
+        .join(', ')}.`
+    );
+  }
+  if (lines.length === 0) {
+    const todayPending = active.filter((i) => i.date === todayYmd || (!i.date && i.kind === 'task'));
+    if (todayPending.length > 0) {
+      return {
+        overdueItems,
+        highPriorityItems,
+        summaryText: `¡Al día! No tenés nada atrasado ni marcado como urgente. Te sugiero elegir hasta 3 para hoy: ${todayPending
+          .slice(0, 3)
+          .map((i) => `«${i.title}»`)
+          .join(', ')}.`,
+      };
+    }
+    return {
+      overdueItems,
+      highPriorityItems,
+      summaryText: '¡Al día! No tenés tareas atrasadas ni pendientes urgentes en tu Agenda.',
+    };
+  }
+  return { overdueItems, highPriorityItems, summaryText: lines.join('\n') };
+}
+
+export function findUpcomingFreeSlots(params: {
+  todayYmd: string;
+  items: AgendaItem[];
+  days?: number;
+}): string {
+  const { todayYmd, items, days = 3 } = params;
+  const lines: string[] = [];
+  for (let offset = 0; offset < days; offset += 1) {
+    const d = addDaysYmd(todayYmd, offset);
+    const label = offset === 0 ? 'Hoy' : offset === 1 ? 'Mañana' : formatAgendaDateEs(d);
+    const blocks = findFreeTimeBlocks(items, d);
+    if (blocks.length === 0) {
+      lines.push(`• ${label}: agenda completa.`);
+    } else {
+      lines.push(
+        `• ${label}: ${blocks
+          .slice(0, 3)
+          .map((b) => `${b.start}–${b.end}`)
+          .join(', ')}`
+      );
+    }
+  }
+  return `Estos son tus horarios libres:\n${lines.join('\n')}`;
+}
+
+export function buildChecklistForTopic(topicRaw: string): { title: string; steps: string[] } {
+  const clean = topicRaw.trim().replace(/[.?!]+$/, '') || 'tu pendiente';
+  const norm = normalizeAgendaText(clean);
+  if (/(viaj|vacacion|escapada|valija|vuelo)/.test(norm)) {
+    return {
+      title: clean,
+      steps: [
+        'Revisar DNI/pasaporte, pasajes y reservas',
+        'Armar valija (ropa, cargadores, botiquín y neceser)',
+        'Avisar ausencias y dejar pagos/clases cubiertos',
+        'Cerrar llaves, gas y basura antes de salir',
+      ],
+    };
+  }
+  if (/(super|compra|mercado|despensa)/.test(norm)) {
+    return {
+      title: clean,
+      steps: [
+        'Revisar heladera y alacena para no duplicar',
+        'Anotar frescos (verduras, frutas, proteínas, lácteos)',
+        'Sumar secos, limpieza e higiene personal',
+        'Llevar bolsas reutilizables y medio de pago',
+      ],
+    };
+  }
+  if (/(medico|turno|consulta|analisis|clinica|dentista|estudios)/.test(norm)) {
+    return {
+      title: clean,
+      steps: [
+        'Llevar DNI, credencial de obra social/prepaga y orden médica',
+        'Llevar estudios o recetas anteriores',
+        'Anotar 2 o 3 preguntas para no olvidarte en la consulta',
+      ],
+    };
+  }
+  if (/(reunion|entrevista|call|presentacion|client)/.test(norm)) {
+    return {
+      title: clean,
+      steps: [
+        'Repasar objetivo y acuerdos previos',
+        'Anotar 3 puntos clave y preguntas concretas',
+        'Probar link/micrófono o preparar materiales 10 min antes',
+        'Definir próximo paso y fecha antes de cerrar',
+      ],
+    };
+  }
+  if (/(cumple|fiesta|evento|festejo|cena)/.test(norm)) {
+    return {
+      title: clean,
+      steps: [
+        'Confirmar fecha, horario y lista de invitados',
+        'Definir menú, bebida o regalo',
+        'Enviar recordatorio por WhatsApp 2 días antes',
+      ],
+    };
+  }
+  if (/(mes|cierre|factura|monotributo|impuesto|contador)/.test(norm)) {
+    return {
+      title: clean,
+      steps: [
+        'Reunir comprobantes de ingresos y gastos del mes',
+        'Verificar facturas emitidas y cobros pendientes',
+        'Chequear vencimiento de Monotributo e impuestos fijos',
+        'Separar ahorro del mes en tus frasquitos',
+      ],
+    };
+  }
+  return {
+    title: clean,
+    steps: suggestStepsForGoal(clean),
+  };
+}
+
+export function buildOfflineMessageDraft(question: string): string {
+  const norm = normalizeAgendaText(question);
+  if (/(reprogram|cambiar.*horario|mover.*turno|pasar.*clase|no\s+puedo\s+ir)/.test(norm)) {
+    return 'Te dejo un borrador listo para copiar:\n\n«¡Hola! ¿Cómo estás? Te escribo porque me surgió un imprevisto y necesito reprogramar nuestro encuentro. ¿Te quedaría bien pasarlo para [día y horario alternativo]? Avisame qué te sirve mejor, ¡muchas gracias!»';
+  }
+  if (/(pago|cobro|factura|abono|cuota|transferencia|recordar.*pag)/.test(norm)) {
+    return 'Te dejo un recordatorio amable listo para copiar:\n\n«¡Hola! ¿Cómo venís? Te paso un recordatorio amable sobre [detalle / factura del mes] con vencimiento [fecha]. Cualquier duda o si necesitás el alias/comprobante avisame. ¡Gracias!»';
+  }
+  if (/(confirmar|recordatorio.*turno|recordatorio.*clase|nos\s+vemos)/.test(norm)) {
+    return 'Te dejo un mensaje corto listo para copiar:\n\n«¡Hola! ¿Todo bien? Te confirmo nuestro encuentro de [actividad] el [día] a las [hora] en [lugar / link]. Si necesitás cambiar algo avisame con tiempo. ¡Nos vemos!»';
+  }
+  if (/(presupuesto|tarifa|precio|aumento|actualiz)/.test(norm)) {
+    return 'Te dejo un mensaje cercano listo para copiar:\n\n«¡Hola! ¿Cómo estás? Te cuento que a partir de [mes/fecha] actualizamos el valor de [servicio] a [nuevo monto] para seguir acompañándote con la misma dedicación. Cualquier consulta lo charlamos. ¡Gracias por elegirme!»';
+  }
+  if (/(gracias|agradec)/.test(norm)) {
+    return 'Te dejo un mensaje listo para copiar:\n\n«¡Hola! Quería agradecerte de corazón por [motivo]. Me alegra un montón compartir este espacio con vos. ¡Seguimos en contacto!»';
+  }
+  if (/(disculp|demor|tarde)/.test(norm)) {
+    return 'Te dejo un mensaje listo para copiar:\n\n«¡Hola! Perdón por la demora en responderte. Ya estoy con tu tema y te confirmo [detalle] a la brevedad. ¡Gracias por tu paciencia!»';
+  }
+  return 'Te dejo una base lista para copiar (y con Wi-Fi puedo personalizarla al detalle):\n\n«¡Hola! ¿Cómo estás? Te escribo por [tema breve]. Quería comentarte que [mensaje principal]. Avisame cómo lo ves y coordinamos. ¡Un abrazo!»';
+}
+
 export function inferAgendaCategory(rawText: string): AgendaCategory {
   const norm = normalizeAgendaText(rawText);
   if (/(cancelad[oa]|cancelacion|suspendid[oa]|se cancela|anulado|anulada)/.test(norm)) {
@@ -1164,9 +1427,80 @@ export function parseOfflineAgendaDirectives(params: {
   const trimmed = question.trim();
   const norm = normalizeAgendaText(trimmed);
 
-  // 1) Daily briefing query ("Mi día de hoy", "¿qué tengo hoy?", "resumen del día")
+  // 1) Weekly briefing ("resumen de mi semana", "¿cómo viene mi semana?")
   if (
-    /\b(mi\s+dia\s+de\s+hoy|resumen\s+(?:de\s+hoy|matutino|del\s+dia)|que\s+tengo\s+(?:hoy|agendado\s+hoy|para\s+hoy)|como\s+tengo\s+hoy|que\s+bloques?\s+libres?\s+tengo)\b/.test(
+    /\b(resumen\s+(?:de\s+)?(?:mi\s+|la\s+)?semana|como\s+(?:viene|tengo)\s+(?:mi\s+|la\s+)?semana|que\s+tengo\s+(?:esta|en\s+la)\s+semana|agenda\s+de\s+la\s+semana)\b/.test(
+      norm
+    )
+  ) {
+    const weekly = buildWeeklyBriefing({
+      startDate: todayYmd,
+      items: agendaItems,
+      calendarEvents,
+      reminders,
+    });
+    return { handled: true, actions: [], reply: weekly.summaryText };
+  }
+
+  // 1b) Upcoming days off ("¿cuándo es mi próximo franco / no trabajo / día libre?")
+  if (
+    /\b(proximo\s+(?:franco|dia\s+libre|no\s+trabajo)|cuando\s+(?:no\s+trabajo|descanso|tengo\s+franco|tengo\s+libre))\b/.test(
+      norm
+    )
+  ) {
+    const nextOffFromAgenda = agendaItems
+      .filter((i) => i.syncState !== 'pending_delete' && i.category === 'franco' && i.date >= todayYmd)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const nextOffFromCal = calendarEvents
+      .filter((ev) => ev.startDate >= todayYmd && isDayOffCalendarEvent(ev))
+      .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+    const bestDate =
+      nextOffFromAgenda && nextOffFromCal
+        ? nextOffFromAgenda.date <= nextOffFromCal.startDate
+          ? nextOffFromAgenda.date
+          : nextOffFromCal.startDate
+        : nextOffFromAgenda?.date || nextOffFromCal?.startDate || '';
+    if (bestDate) {
+      return {
+        handled: true,
+        actions: [],
+        reply: `Tu próximo día de descanso («No trabajo») agendado es el ${formatAgendaDateEs(bestDate, { long: true })}.`,
+      };
+    }
+    return {
+      handled: true,
+      actions: [],
+      reply: 'Todavía no tenés un día «No trabajo» cargado desde hoy. Si me decís la fecha, te lo agendo con su ícono.',
+    };
+  }
+
+  // 1c) Overdue & high-priority triage ("¿qué tengo pendiente o atrasado?", "prioridades")
+  if (
+    /\b(atrasad[oa]s?|vencid[oa]s?|prioridad(?:es)?|que\s+priorizo|pendientes?\s+(?:urgentes?|atrasados?|de\s+hoy))\b/.test(
+      norm
+    ) &&
+    !/\b(anot|agend|agreg|recorda|sum[aá]|cre[aá])\b/.test(norm)
+  ) {
+    const triage = buildOverdueAndPrioritySummary({ todayYmd, items: agendaItems });
+    return { handled: true, actions: [], reply: triage.summaryText };
+  }
+
+  // 1d) Free time blocks ("¿qué horarios/huecos libres tengo?", "¿cuándo tengo libre?")
+  if (
+    /\b((?:horarios?|bloques?|huecos?|espacios?)\s+libres?|cuando\s+tengo\s+(?:un\s+)?(?:hueco|lugar|tiempo\s+libre))\b/.test(
+      norm
+    )
+  ) {
+    return {
+      handled: true,
+      actions: [],
+      reply: findUpcomingFreeSlots({ todayYmd, items: agendaItems, days: 3 }),
+    };
+  }
+
+  // 1e) Daily briefing query ("Mi día de hoy", "¿qué tengo hoy?", "¿qué tengo mañana?")
+  if (
+    /\b(mi\s+dia\s+de\s+hoy|resumen\s+(?:de\s+hoy|matutino|del\s+dia|de\s+manana)|que\s+tengo\s+(?:hoy|manana|agendado\s+hoy|para\s+hoy|para\s+manana)|como\s+tengo\s+(?:hoy|manana))\b/.test(
       norm
     ) &&
     !/\b(anot|agend|agreg|recorda|sum[aá]|cre[aá])\b/.test(norm)
@@ -1178,10 +1512,77 @@ export function parseOfflineAgendaDirectives(params: {
       calendarEvents,
       reminders,
     });
+    const overdue =
+      targetDate === todayYmd
+        ? buildOverdueAndPrioritySummary({ todayYmd, items: agendaItems }).overdueItems
+        : [];
+    const extra =
+      overdue.length > 0
+        ? ` Además tenés ${overdue.length} pendiente${overdue.length === 1 ? '' : 's'} atrasado${overdue.length === 1 ? '' : 's'}.`
+        : '';
     return {
       handled: true,
       actions: [],
-      reply: briefing.summaryText,
+      reply: `${briefing.summaryText}${extra}`,
+    };
+  }
+
+  // 1f) Offline message / WhatsApp / email drafting
+  if (
+    /\b(redact[aá](?:me)?|escrib[ií](?:me)?|arm[aá](?:me)?)\s+(?:un\s+|una\s+)?(mensaje|whatsapp|mail|correo|respuesta|texto)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      handled: true,
+      actions: [],
+      reply: buildOfflineMessageDraft(trimmed),
+    };
+  }
+
+  // 1g) Topic checklist ("armame un checklist para...", "lista para...")
+  const checklistMatch = trimmed.match(
+    /(?:arm[aá](?:me)?|hac[eé](?:me)?|dame|cre[aá](?:me)?)\s+(?:una?\s+)?(?:checklist|lista(?:\s+de\s+chequeo)?)\s+(?:para|de)\s+(.+)/i
+  );
+  if (checklistMatch) {
+    const topicText = checklistMatch[1].replace(/\s+(?:y\s+agreg|y\s+sum|en\s+mi\s+agenda).*$/i, '').trim();
+    const shouldSave = /\b(agreg|sum|guard|anot|en\s+mi\s+agenda|en\s+mis\s+tareas)\b/i.test(trimmed);
+    const { title, steps } = buildChecklistForTopic(topicText);
+    const actions: ClaraDataAction[] = shouldSave
+      ? steps.map((step) => ({
+          actionType: 'create_agenda_item',
+          agendaKind: 'task',
+          agendaTitle: step,
+          agendaCategory: inferCategory(normalizeAgendaText(title)),
+          agendaPriority: 'media',
+          date: todayYmd,
+          summaryLabel: `Checklist: ${step}`,
+        }))
+      : [];
+    const reply = shouldSave
+      ? `Listo, armé tu checklist para «${title}» y lo sumé a tu lista de tareas:\n${steps.map((s) => `• ${s}`).join('\n')}`
+      : `Acá tenés tu checklist para «${title}»:\n${steps.map((s) => `• ${s}`).join('\n')}\n(Si querés, decime «agregalo a mis tareas» y te lo guardo en la Agenda.)`;
+    return { handled: true, actions, reply };
+  }
+
+  // 1h) Meeting / appointment prep ("preparame la reunión / turno / clase de...")
+  const prepMatch = trimmed.match(
+    /(?:prepar[aá](?:me)?|ayudame\s+a\s+preparar)\s+(?:la\s+|el\s+)?(?:reuni[oó]n|turno|clase|entrevista|llamada|call)\s+(?:de|con|para)?\s*(.+?)[.?!]?$/i
+  );
+  if (prepMatch) {
+    const qName = normalizeAgendaText(prepMatch[1]);
+    const matched = agendaItems.find(
+      (i) => i.syncState !== 'pending_delete' && qName.length >= 2 && normalizeAgendaText(i.title).includes(qName)
+    );
+    const { steps } = buildChecklistForTopic(`reunion ${prepMatch[1]}`);
+    const header = matched
+      ? `Para «${matched.title}» (${formatAgendaDateEs(matched.date)}${matched.startTime ? ` · ${matched.startTime}` : ''}${matched.location ? ` · ${matched.location}` : ''}):`
+      : `Para preparar «${prepMatch[1].trim()}»:`;
+    const notesHint = matched?.description ? `\nNota guardada: ${matched.description}` : '';
+    return {
+      handled: true,
+      actions: [],
+      reply: `${header}${notesHint}\n${steps.map((s) => `• ${s}`).join('\n')}`,
     };
   }
 
