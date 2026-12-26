@@ -464,7 +464,7 @@ export const ILLUSTRATIONS = {
   agregarAhorro: '/assets/illustrations/agregar_ahorro.png',
   crearMeta: '/assets/illustrations/crear_meta.png',
   vacaciones: '/assets/illustrations/vacaciones.png',
-  mudarmeSola: '/assets/illustrations/mudarme_sola.png',
+  mudarmeSola: '/assets/aistudio/IMG_2672_c54aa60a.png',
   jubilacion: '/assets/illustrations/jubilacion.png',
   autoregalo: '/assets/illustrations/autoregalo.png',
   cumpleanos: '/assets/illustrations/cumpleanos.png',

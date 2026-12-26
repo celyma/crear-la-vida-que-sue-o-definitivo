@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ProjectionIconKey } from '../../types.ts';
+import { ILLUSTRATIONS, type ProjectionIconKey } from '../../types.ts';
 
 interface KawaiiIconProps {
   className?: string;
@@ -31,71 +31,37 @@ function StickerBase({
   );
 }
 
-/** 1. Monoambiente: casita/edificio pequeño con llave kawaii y plantita */
+/** 1. Monoambiente / Mudarme sola: sticker de casita kawaii enviado por la usuaria */
 export function IconMonoambiente({ className = 'w-16 h-16' }: KawaiiIconProps) {
   return (
-    <StickerBase className={className} title="Alquilar un monoambiente">
-      <circle cx="48" cy="48" r="43" fill="#FFF3B0" stroke={STROKE} strokeWidth="2.8" />
-      <circle cx="48" cy="48" r="37" fill="#FFFDF5" opacity="0.6" />
-      {/* Sparkles */}
-      <path d="M18 28L20 23L22 28L27 30L22 32L20 37L18 32L13 30Z" fill="#FF9F43" stroke={STROKE} strokeWidth="1.6" strokeLinejoin="round" />
-      <circle cx="77" cy="24" r="3" fill="#FF7F50" />
-      {/* Building body */}
-      <rect x="26" y="34" width="38" height="40" rx="7" fill="#FFFDF5" stroke={STROKE} strokeWidth="2.8" />
-      {/* Roof awning */}
-      <path d="M21 36C21 29 27 25 34 25H56C63 25 69 29 69 36C69 39 66.5 41 63.5 41H26.5C23.5 41 21 39 21 36Z" fill="#FF7F50" stroke={STROKE} strokeWidth="2.8" strokeLinejoin="round" />
-      <path d="M32 25L29 40M45 25V40M58 25L61 40" stroke={STROKE} strokeWidth="2.2" strokeLinecap="round" opacity="0.55" />
-      {/* Door & kawaii face */}
-      <rect x="37" y="54" width="16" height="20" rx="5" fill="#FF9F43" stroke={STROKE} strokeWidth="2.4" />
-      <circle cx="49" cy="64" r="1.8" fill={STROKE} />
-      <circle cx="33" cy="49" r="2.2" fill={STROKE} />
-      <circle cx="57" cy="49" r="2.2" fill={STROKE} />
-      <path d="M41 49.5C43 52 47 52 49 49.5" stroke={STROKE} strokeWidth="2.2" strokeLinecap="round" />
-      <ellipse cx="31" cy="52" rx="3" ry="1.8" fill="#FF9AA2" opacity="0.7" />
-      <ellipse cx="59" cy="52" rx="3" ry="1.8" fill="#FF9AA2" opacity="0.7" />
-      {/* Little plant on balcony */}
-      <rect x="65" y="61" width="13" height="12" rx="3" fill="#FF9F43" stroke={STROKE} strokeWidth="2.2" />
-      <path d="M71.5 61C71.5 55 66 53 64 56C66 59 69 60 71.5 61Z" fill="#9EC084" stroke={STROKE} strokeWidth="2" strokeLinejoin="round" />
-      <path d="M71.5 61C71.5 54 77 51 80 54.5C78 58 74.5 60 71.5 61Z" fill="#B7E4C7" stroke={STROKE} strokeWidth="2" strokeLinejoin="round" />
-      {/* Kawaii golden key */}
-      <g transform="translate(6 49) rotate(-18)">
-        <circle cx="10" cy="10" r="7" fill="#FFD166" stroke={STROKE} strokeWidth="2.3" />
-        <circle cx="10" cy="10" r="2.4" fill="#FFFDF5" stroke={STROKE} strokeWidth="1.6" />
-        <path d="M16.5 10H29M25 10V14M28.5 10V13.5" stroke={STROKE} strokeWidth="2.5" strokeLinecap="round" />
-      </g>
-    </StickerBase>
+    <span
+      className={`relative inline-flex items-center justify-center aspect-square overflow-hidden rounded-[22%] bg-[#FAF7EE] shrink-0 select-none ${className}`}
+      role="img"
+      aria-label="Mudarme sola"
+    >
+      <img
+        src={ILLUSTRATIONS.mudarmeSola}
+        alt="Mudarme sola"
+        draggable={false}
+        loading="eager"
+        decoding="async"
+        className="block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[155%] h-[207%] max-w-none pointer-events-none select-none"
+      />
+    </span>
   );
 }
 
-/** 2. Jubilación: reposera/sillón cómodo con mate humeante y sol sonriente */
+/** 2. Jubilación: mismo sticker del sillón de la sección Metas */
 export function IconJubilacion({ className = 'w-16 h-16' }: KawaiiIconProps) {
   return (
-    <StickerBase className={className} title="Plan de jubilación">
-      <circle cx="48" cy="48" r="43" fill="#FFF3B0" stroke={STROKE} strokeWidth="2.8" />
-      {/* Smiling sun */}
-      <circle cx="67" cy="27" r="11" fill="#FF9F43" stroke={STROKE} strokeWidth="2.5" />
-      <path d="M67 11V13M79 15L77.5 16.8M83 27H81M79 39L77.5 37.2M55 15L56.5 16.8" stroke={STROKE} strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="63.5" cy="26" r="1.4" fill={STROKE} />
-      <circle cx="70.5" cy="26" r="1.4" fill={STROKE} />
-      <path d="M64.5 30C66 31.8 68 31.8 69.5 30" stroke={STROKE} strokeWidth="1.8" strokeLinecap="round" />
-      {/* Ground grass */}
-      <path d="M15 70C28 63 68 63 81 70C74 79 62 84 48 84C34 84 22 79 15 70Z" fill="#B7E4C7" stroke={STROKE} strokeWidth="2.4" />
-      {/* Lounge chair */}
-      <path d="M24 69L30 57M56 69L52 57" stroke={STROKE} strokeWidth="3" strokeLinecap="round" />
-      <path d="M18 46L30 60H60" stroke={STROKE} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M18 46L30 60H60" stroke="#FF7F50" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      {/* Pillow */}
-      <ellipse cx="26" cy="48" rx="6" ry="4" transform="rotate(32 26 48)" fill="#FFFDF5" stroke={STROKE} strokeWidth="2" />
-      {/* Cozy mate with bombilla & steam */}
-      <path d="M67 50C65 47 69 45 67 42M73 50C71 47 75 45 73 42" stroke="#7B583E" strokeWidth="1.8" strokeLinecap="round" opacity="0.65" />
-      <path d="M71 53L76 44" stroke="#C5C6C7" strokeWidth="3" strokeLinecap="round" />
-      <path d="M71 53L76 44" stroke={STROKE} strokeWidth="1.6" strokeLinecap="round" />
-      <ellipse cx="69" cy="61" rx="8.5" ry="9" fill="#9EC084" stroke={STROKE} strokeWidth="2.4" />
-      <ellipse cx="69" cy="54" rx="7" ry="2.6" fill="#7B583E" stroke={STROKE} strokeWidth="2" />
-      <circle cx="66" cy="61" r="1.3" fill={STROKE} />
-      <circle cx="72" cy="61" r="1.3" fill={STROKE} />
-      <path d="M67.2 64C68.5 65.5 69.5 65.5 70.8 64" stroke={STROKE} strokeWidth="1.6" strokeLinecap="round" />
-    </StickerBase>
+    <img
+      src={ILLUSTRATIONS.jubilacion}
+      alt="Plan de jubilación"
+      draggable={false}
+      loading="eager"
+      decoding="async"
+      className={`${className} object-contain object-center shrink-0 select-none pointer-events-none`}
+    />
   );
 }
 

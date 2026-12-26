@@ -41,6 +41,27 @@ export function IllustrationImg({
     setResolvedSrc(src);
   }, [src]);
 
+  if (resolvedSrc === ILLUSTRATIONS.mudarmeSola) {
+    return (
+      <span
+        className={`relative inline-flex items-center justify-center aspect-square overflow-hidden rounded-[22%] bg-[#FAF7EE] shrink-0 select-none ${className}`}
+        role={alt ? 'img' : undefined}
+        aria-label={alt || undefined}
+        aria-hidden={alt ? undefined : true}
+      >
+        <img
+          src={resolvedSrc}
+          alt={alt}
+          onError={() => setResolvedSrc(ILLUSTRATIONS.estrella)}
+          draggable={false}
+          loading="eager"
+          decoding="async"
+          className="block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[155%] h-[207%] max-w-none pointer-events-none select-none"
+        />
+      </span>
+    );
+  }
+
   const isPhoto = /\.(jpe?g|webp)$/i.test(resolvedSrc);
 
   return (
