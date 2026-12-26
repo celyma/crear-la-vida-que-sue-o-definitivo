@@ -132,7 +132,7 @@ export function MovimientosSection({
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="shrink-0 flex flex-wrap items-center justify-end md:justify-between gap-2">
         <div className="hidden md:flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.movimientos} alt="" className="w-14 h-14 lg:w-16 lg:h-16" />
+          <IllustrationImg src={ILLUSTRATIONS.movimientos} alt="" className="w-16 h-16 lg:w-20 lg:h-20" />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Movimientos
@@ -330,18 +330,18 @@ export function MovimientosSection({
                       src={getTransactionIconSrc(tx.type, tx.category)}
                       alt={`Ingreso ${tx.category}`}
                       framed
-                      className="w-11 h-11 sm:w-12 sm:h-12"
+                      className="w-14 h-14 sm:w-16 sm:h-16"
                     />
                   ) : (
                     <div
-                      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
+                      className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 p-0.5 ${
                         tx.type === 'income' ? 'bg-[#E8F2DF]' : 'bg-[#FCE79C]'
                       }`}
                     >
                       <IllustrationImg
                         src={getTransactionIconSrc(tx.type, tx.category)}
                         alt={tx.type === 'income' ? 'Ingreso' : 'Gasto'}
-                        className="w-8 h-8 sm:w-9 sm:h-9"
+                        className="w-11 h-11 sm:w-12 sm:h-12"
                       />
                     </div>
                   )}
@@ -442,13 +442,13 @@ export function MovimientosSection({
                     src={getTransactionIconSrc(detailTx.type, detailTx.category)}
                     alt=""
                     framed
-                    className="w-11 h-11"
+                    className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
                   />
                 ) : (
                   <IllustrationImg
                     src={getTransactionIconSrc(detailTx.type, detailTx.category)}
                     alt=""
-                    className="w-11 h-11"
+                    className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
                   />
                 )}
                 <div>

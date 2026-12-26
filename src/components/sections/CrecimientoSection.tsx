@@ -306,7 +306,7 @@ export function CrecimientoSection({
             src={ILLUSTRATIONS.crecimiento}
             alt="Crecimiento económico"
             framed
-            className="w-14 h-14 lg:w-16 lg:h-16"
+            className="w-16 h-16 lg:w-20 lg:h-20"
           />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
@@ -587,10 +587,10 @@ export function CrecimientoSection({
                               src={iconSrc}
                               alt=""
                               framed
-                              className="w-12 h-12 shrink-0"
+                              className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0"
                             />
                           ) : (
-                            <IllustrationImg src={iconSrc} alt="" className="w-12 h-12 shrink-0" />
+                            <IllustrationImg src={iconSrc} alt="" className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0" />
                           )}
                           <div className="min-w-0">
                             <h2 className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">

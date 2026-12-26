@@ -194,13 +194,13 @@ export function TransactionModal({
                 src={getTransactionIconSrc(type, category)}
                 alt=""
                 framed
-                className="w-9 h-9 sm:w-11 sm:h-11"
+                className="w-14 h-14 sm:w-16 sm:h-16"
               />
             ) : (
               <IllustrationImg
                 src={getTransactionIconSrc(type, category)}
                 alt=""
-                className="w-9 h-9 sm:w-11 sm:h-11"
+                className="w-14 h-14 sm:w-16 sm:h-16"
               />
             )}
             <div className="min-w-0">

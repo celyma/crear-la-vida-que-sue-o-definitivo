@@ -28,6 +28,7 @@ import {
   type UserSettings,
 } from '../../types.ts';
 import { IllustrationImg, PhotoIllustrationImg, SlimProgressBar } from '../DoodleChrome.tsx';
+import { IconProyeccion } from '../icons/ProyeccionIcons.tsx';
 import type { TransactionDraft } from '../TransactionModal.tsx';
 
 interface InicioSectionProps {
@@ -37,6 +38,7 @@ interface InicioSectionProps {
   transactions: Transaction[];
   budgets: Budget[];
   goals: Goal[];
+  projectionCount?: number;
   goalContributions?: GoalContribution[];
   invoices?: Invoice[];
   remindersOverview?: PaymentRemindersOverview;
@@ -54,8 +56,9 @@ interface SectionTile {
   title: string;
   shortTitle: string;
   subtitle: string;
-  iconSrc: string;
+  iconSrc?: string;
   isPhotoIcon?: boolean;
+  renderCustomIcon?: (className: string) => React.ReactNode;
   bgClass: string;
   group: 'daily' | 'planning' | 'system';
 }
@@ -67,6 +70,7 @@ export function InicioSection({
   transactions,
   budgets,
   goals,
+  projectionCount = 0,
   goalContributions = [],
   invoices = [],
   remindersOverview,
@@ -302,6 +306,18 @@ export function InicioSection({
         group: 'planning',
       },
       {
+        id: 'proyeccion',
+        title: 'Proyección',
+        shortTitle: 'Proyección',
+        subtitle:
+          projectionCount > 0
+            ? `${projectionCount} meta${projectionCount === 1 ? '' : 's'} en marcha`
+            : 'Tus metas en pasos simples',
+        renderCustomIcon: (className) => <IconProyeccion className={className} />,
+        bgClass: 'bg-[#FFF3B0]/85 hover:bg-[#FFF3B0]',
+        group: 'planning',
+      },
+      {
         id: 'presupuesto',
         title: 'Presupuesto',
         shortTitle: 'Presupuesto',
@@ -346,6 +362,7 @@ export function InicioSection({
       monthTransactions.length,
       monthInvoices.length,
       activeGoalsCount,
+      projectionCount,
       primarySummary,
       settings.defaultCurrency,
     ]
@@ -556,30 +573,30 @@ export function InicioSection({
                 <button
                   type="button"
                   onClick={() => onNavigate('agenda')}
-                  className="w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3.5 text-left bg-[#FFF3CF] hover:bg-[#FCE79C]"
+                  className="w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer p-3.5 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5 text-left bg-[#FFF3CF] hover:bg-[#FCE79C]"
                 >
-                  <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                  <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
                     <div className="relative shrink-0">
                       <PhotoIllustrationImg
                         src={ILLUSTRATIONS.agenda}
                         alt=""
                         framed
-                        className="w-14 h-14 sm:w-16 sm:h-16"
+                        className="w-20 h-20 sm:w-24 sm:h-24"
                       />
                       {agendaTodayStats.pendingTodayCount > 0 && (
                         <span
                           aria-hidden="true"
-                          className="absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-[#F58E3C] text-[#FFFDF7] border-2 border-[#4A2E1B] text-[10px] font-display font-bold flex items-center justify-center"
+                          className="absolute -top-1.5 -right-1.5 min-w-[26px] h-[26px] px-1.5 rounded-full bg-[#F58E3C] text-[#FFFDF7] border-2 border-[#4A2E1B] text-xs font-display font-bold flex items-center justify-center"
                         >
                           {agendaTodayStats.pendingTodayCount}
                         </span>
                       )}
                     </div>
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-display font-bold text-sm sm:text-base lg:text-lg text-[#4A2E1B] truncate">
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-display font-bold text-base sm:text-lg lg:text-xl text-[#4A2E1B] truncate">
                         Agenda y tareas
                       </p>
-                      <p className="text-xs sm:text-[13px] text-[#7B583E] truncate">
+                      <p className="text-xs sm:text-sm text-[#7B583E] line-clamp-2">
                         {agendaTodayStats.pendingTodayCount > 0
                           ? `${agendaTodayStats.pendingTodayCount} pendiente${agendaTodayStats.pendingTodayCount === 1 ? '' : 's'} hoy · ${agendaTodayStats.pendingTasksCount} tarea${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'} abierta${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'}`
                           : agendaTodayStats.pendingTasksCount > 0
@@ -601,19 +618,19 @@ export function InicioSection({
                     key={tile.id}
                     type="button"
                     onClick={() => onNavigate(tile.id)}
-                    className={`w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3.5 text-left ${tile.bgClass}`}
+                    className={`w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer p-3.5 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5 text-left ${tile.bgClass}`}
                   >
-                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                    <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
                       <IllustrationImg
-                        src={tile.iconSrc}
+                        src={tile.iconSrc || ''}
                         alt=""
-                        className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
+                        className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                       />
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="font-display font-bold text-sm sm:text-base lg:text-lg text-[#4A2E1B] truncate">
+                      <div className="min-w-0 space-y-1">
+                        <p className="font-display font-bold text-base sm:text-lg lg:text-xl text-[#4A2E1B] truncate">
                           {tile.title}
                         </p>
-                        <p className="text-xs sm:text-[13px] text-[#7B583E] truncate">
+                        <p className="text-xs sm:text-sm text-[#7B583E] line-clamp-2">
                           {tile.subtitle}
                         </p>
                       </div>
@@ -625,41 +642,49 @@ export function InicioSection({
                   </button>
                 ))
               ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                <div
+                  className={`grid grid-cols-2 gap-3 sm:gap-4 ${
+                    group.items.length === 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+                  }`}
+                >
                   {group.items.map((tile) => (
                     <button
                       key={tile.id}
                       type="button"
                       onClick={() => onNavigate(tile.id)}
-                      className={`doodle-card text-center md:text-left lg:text-center transition-all duration-150 active:scale-[0.98] cursor-pointer p-3 sm:p-4 flex flex-col md:flex-row lg:flex-col items-center justify-between md:justify-start lg:justify-between gap-2 sm:gap-2.5 md:gap-3.5 lg:gap-2.5 min-h-[128px] sm:min-h-[118px] lg:min-h-[156px] ${tile.bgClass}`}
+                      className={`doodle-card text-center transition-all duration-150 active:scale-[0.98] cursor-pointer p-3 sm:p-4 lg:p-5 flex flex-col items-center justify-between gap-2.5 sm:gap-3 min-h-[168px] sm:min-h-[192px] lg:min-h-[212px] ${tile.bgClass}`}
                     >
                       <div className="relative shrink-0">
-                        {tile.isPhotoIcon ? (
+                        {tile.renderCustomIcon ? (
+                          tile.renderCustomIcon(
+                            'w-20 h-20 min-[380px]:w-24 min-[380px]:h-24 sm:w-[104px] sm:h-[104px] lg:w-28 lg:h-28'
+                          )
+                        ) : tile.isPhotoIcon ? (
                           <PhotoIllustrationImg
-                            src={tile.iconSrc}
+                            src={tile.iconSrc || ''}
                             alt=""
                             framed
-                            className="w-14 h-14 min-[380px]:w-16 min-[380px]:h-16 xl:w-[74px] xl:h-[74px]"
+                            className="w-20 h-20 min-[380px]:w-24 min-[380px]:h-24 sm:w-[104px] sm:h-[104px] lg:w-28 lg:h-28"
                           />
                         ) : (
                           <IllustrationImg
-                            src={tile.iconSrc}
+                            src={tile.iconSrc || ''}
                             alt=""
-                            className="w-14 h-14 min-[380px]:w-16 min-[380px]:h-16 xl:w-[74px] xl:h-[74px]"
+                            className="w-20 h-20 min-[380px]:w-24 min-[380px]:h-24 sm:w-[104px] sm:h-[104px] lg:w-28 lg:h-28"
                           />
                         )}
                         {tile.id === 'avisos' && alertsCount > 0 && (
                           <span
                             aria-hidden="true"
-                            className="absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-[#C5422D] text-[#FFFDF7] border-2 border-[#4A2E1B] text-[10px] font-display font-bold flex items-center justify-center"
+                            className="absolute -top-1.5 -right-1.5 min-w-[26px] h-[26px] px-1.5 rounded-full bg-[#C5422D] text-[#FFFDF7] border-2 border-[#4A2E1B] text-xs font-display font-bold flex items-center justify-center"
                           >
                             {alertsCount}
                           </span>
                         )}
                       </div>
 
-                      <div className="min-w-0 flex-1 flex flex-col justify-center items-center md:items-start lg:items-center gap-0.5 w-full">
-                        <p className="font-display font-bold text-[13.5px] min-[380px]:text-[14.5px] sm:text-base text-[#4A2E1B] leading-tight truncate max-w-full">
+                      <div className="min-w-0 flex-1 flex flex-col justify-center items-center gap-0.5 w-full">
+                        <p className="font-display font-bold text-sm min-[380px]:text-[15px] sm:text-base text-[#4A2E1B] leading-tight truncate max-w-full">
                           <span className="sm:hidden">{tile.shortTitle}</span>
                           <span className="hidden sm:inline">{tile.title}</span>
                         </p>
@@ -667,11 +692,6 @@ export function InicioSection({
                           {tile.subtitle}
                         </p>
                       </div>
-
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="hidden md:block lg:hidden w-5 h-5 text-[#7B583E] shrink-0 ml-auto"
-                      />
                     </button>
                   ))}
                 </div>

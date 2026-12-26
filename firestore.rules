@@ -526,6 +526,58 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidProjectionGoal(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'templateType',
+          'iconKey',
+          'name',
+          'currency',
+          'targetAmount',
+          'savedAmount',
+          'annualReturnPct',
+          'analysisPeriodMonths',
+          'manualMonthlySavingsUsd',
+          'mepRateRef',
+          'detailsJson',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'templateType',
+          'iconKey',
+          'name',
+          'currency',
+          'targetAmount',
+          'savedAmount',
+          'annualReturnPct',
+          'analysisPeriodMonths',
+          'manualMonthlySavingsUsd',
+          'mepRateRef',
+          'detailsJson',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.templateType is string && data.templateType in ['monoambiente', 'jubilacion', 'fondo_emergencia', 'personalizada']
+        && data.iconKey is string && data.iconKey in ['monoambiente', 'jubilacion', 'fondo_emergencia', 'viaje', 'vivienda', 'meta_custom']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.currency is string && data.currency in ['ARS', 'USD']
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 999999999999
+        && data.savedAmount is number && data.savedAmount >= 0 && data.savedAmount <= 999999999999
+        && data.annualReturnPct is number && data.annualReturnPct >= 0 && data.annualReturnPct <= 50
+        && data.analysisPeriodMonths is number && data.analysisPeriodMonths in [0, 3, 6, 12]
+        && data.manualMonthlySavingsUsd is number && data.manualMonthlySavingsUsd >= 0 && data.manualMonthlySavingsUsd <= 999999999999
+        && data.mepRateRef is number && data.mepRateRef > 0 && data.mepRateRef <= 100000000
+        && data.detailsJson is string && data.detailsJson.size() <= 1500
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isAuthorizedOwner(userId);
       allow list: if false;
@@ -979,8 +1031,48 @@ service cloud.firestore {
             'updatedAt'
           ])
           && ownerExists(userId);
+        allow delete: if isValidId(itemId)
+          && isValidId(userId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /projections/{projectionId} {
+        allow get: if isValidId(userId) && isValidId(projectionId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(projectionId)
+          && isAuthorizedOwner(userId)
+          && isValidProjectionGoal(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(projectionId)
+          && isAuthorizedOwner(userId)
+          && isValidProjectionGoal(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'templateType',
+            'iconKey',
+            'name',
+            'currency',
+            'targetAmount',
+            'savedAmount',
+            'annualReturnPct',
+            'analysisPeriodMonths',
+            'manualMonthlySavingsUsd',
+            'mepRateRef',
+            'detailsJson',
+            'notes',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
         allow delete: if isValidId(userId)
-          && isValidId(itemId)
+          && isValidId(projectionId)
           && isAuthorizedOwner(userId)
           && existing().ownerId == request.auth.uid
           && ownerExists(userId);

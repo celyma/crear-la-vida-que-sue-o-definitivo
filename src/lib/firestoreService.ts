@@ -53,6 +53,9 @@ import type {
   AgendaRecurrence,
   AgendaSource,
   AgendaSyncState,
+  ProjectionGoal,
+  ProjectionIconKey,
+  ProjectionTemplateType,
 } from '../types.ts';
 import { deleteInvoiceFileBlob, saveInvoiceFileBlob } from './invoiceFileStore.ts';
 import { roundMoney } from './currency.ts';
@@ -2264,5 +2267,234 @@ export async function restoreAgendaItem(
   );
 }
 
+// =========================================================================
+// Projection Goals (Sección "Proyección" — Finanzas Personales Argentina)
+// =========================================================================
 
+const ALLOWED_PROJECTION_TEMPLATES = new Set<ProjectionTemplateType>([
+  'monoambiente',
+  'jubilacion',
+  'fondo_emergencia',
+  'personalizada',
+]);
 
+const ALLOWED_PROJECTION_ICONS = new Set<ProjectionIconKey>([
+  'monoambiente',
+  'jubilacion',
+  'fondo_emergencia',
+  'viaje',
+  'vivienda',
+  'meta_custom',
+]);
+
+const ALLOWED_PROJECTION_PERIODS = new Set<number>([0, 3, 6, 12]);
+
+export interface ProjectionGoalInput {
+  templateType: ProjectionTemplateType;
+  iconKey: ProjectionIconKey;
+  name: string;
+  currency: 'ARS' | 'USD';
+  targetAmount: number;
+  savedAmount: number;
+  annualReturnPct: number;
+  analysisPeriodMonths: 0 | 3 | 6 | 12;
+  manualMonthlySavingsUsd: number;
+  mepRateRef: number;
+  detailsJson: string;
+  notes: string;
+}
+
+function sanitizeProjectionNumber(val: number, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, roundMoney(num)));
+}
+
+function sanitizeProjectionCurrency(val: string): 'ARS' | 'USD' {
+  return val === 'USD' ? 'USD' : 'ARS';
+}
+
+export function subscribeProjectionGoals(
+  uid: string,
+  onData: (items: ProjectionGoal[]) => void,
+  onErrorMsg?: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/projections`;
+  const q = query(
+    collection(db, 'users', uid, 'projections'),
+    where('ownerId', '==', uid),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        const templateRaw = String(data.templateType || 'personalizada') as ProjectionTemplateType;
+        const iconRaw = String(data.iconKey || 'meta_custom') as ProjectionIconKey;
+        const periodRaw = Number(data.analysisPeriodMonths ?? 6);
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId || uid),
+          templateType: ALLOWED_PROJECTION_TEMPLATES.has(templateRaw) ? templateRaw : 'personalizada',
+          iconKey: ALLOWED_PROJECTION_ICONS.has(iconRaw) ? iconRaw : 'meta_custom',
+          name: String(data.name || ''),
+          currency: sanitizeProjectionCurrency(String(data.currency || 'USD')),
+          targetAmount: Number(data.targetAmount || 0),
+          savedAmount: Number(data.savedAmount || 0),
+          annualReturnPct: Number(data.annualReturnPct || 0),
+          analysisPeriodMonths: (ALLOWED_PROJECTION_PERIODS.has(periodRaw) ? periodRaw : 6) as 0 | 3 | 6 | 12,
+          manualMonthlySavingsUsd: Number(data.manualMonthlySavingsUsd || 0),
+          mepRateRef: Number(data.mepRateRef || 1250),
+          detailsJson: String(data.detailsJson || '{}'),
+          notes: String(data.notes || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        } as ProjectionGoal;
+      });
+      // Más recientes primero (tolera timestamps pendientes de servidor offline)
+      items.sort((a, b) => {
+        const ta =
+          typeof (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis === 'function'
+            ? (a.createdAt as { toMillis: () => number }).toMillis()
+            : 0;
+        const tb =
+          typeof (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis === 'function'
+            ? (b.createdAt as { toMillis: () => number }).toMillis()
+            : 0;
+        return tb - ta;
+      });
+      onData(items);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      console.error('Error subscribing projection goals:', err);
+      onErrorMsg?.('No se pudieron sincronizar tus metas de proyección.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function createProjectionGoal(
+  uid: string,
+  input: ProjectionGoalInput
+): Promise<ProjectionGoal> {
+  const id = assertSafeId('prj');
+  const path = `users/${uid}/projections/${id}`;
+  const name = clampStr(input.name, 100);
+  if (!name) throw new Error('Ingresá un nombre para tu meta.');
+  const targetAmount = sanitizeProjectionNumber(input.targetAmount, 0.01, 999999999999, 0);
+  if (targetAmount <= 0) throw new Error('El monto objetivo debe ser mayor a cero.');
+
+  const payload = {
+    ownerId: uid,
+    templateType: ALLOWED_PROJECTION_TEMPLATES.has(input.templateType)
+      ? input.templateType
+      : 'personalizada',
+    iconKey: ALLOWED_PROJECTION_ICONS.has(input.iconKey) ? input.iconKey : 'meta_custom',
+    name,
+    currency: sanitizeProjectionCurrency(input.currency),
+    targetAmount,
+    savedAmount: sanitizeProjectionNumber(input.savedAmount, 0, 999999999999, 0),
+    annualReturnPct: sanitizeProjectionNumber(input.annualReturnPct, 0, 50, 0),
+    analysisPeriodMonths: (ALLOWED_PROJECTION_PERIODS.has(input.analysisPeriodMonths)
+      ? input.analysisPeriodMonths
+      : 6) as 0 | 3 | 6 | 12,
+    manualMonthlySavingsUsd: sanitizeProjectionNumber(
+      input.manualMonthlySavingsUsd,
+      0,
+      999999999999,
+      0
+    ),
+    mepRateRef: sanitizeProjectionNumber(input.mepRateRef, 1, 100000000, 1250),
+    detailsJson: clampStr(input.detailsJson || '{}', 1500),
+    notes: clampStr(input.notes || '', 300),
+  };
+
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'projections', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    OperationType.CREATE,
+    path
+  );
+
+  return { id, ...payload };
+}
+
+export async function updateProjectionGoal(
+  uid: string,
+  id: string,
+  patch: Partial<ProjectionGoalInput>
+): Promise<void> {
+  const path = `users/${uid}/projections/${id}`;
+  const updateData: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (patch.templateType !== undefined && ALLOWED_PROJECTION_TEMPLATES.has(patch.templateType)) {
+    updateData.templateType = patch.templateType;
+  }
+  if (patch.iconKey !== undefined && ALLOWED_PROJECTION_ICONS.has(patch.iconKey)) {
+    updateData.iconKey = patch.iconKey;
+  }
+  if (patch.name !== undefined) {
+    const cleanName = clampStr(patch.name, 100);
+    if (!cleanName) throw new Error('El nombre de la meta no puede quedar vacío.');
+    updateData.name = cleanName;
+  }
+  if (patch.currency !== undefined) {
+    updateData.currency = sanitizeProjectionCurrency(patch.currency);
+  }
+  if (patch.targetAmount !== undefined) {
+    const cleanTarget = sanitizeProjectionNumber(patch.targetAmount, 0.01, 999999999999, 0);
+    if (cleanTarget <= 0) throw new Error('El monto objetivo debe ser mayor a cero.');
+    updateData.targetAmount = cleanTarget;
+  }
+  if (patch.savedAmount !== undefined) {
+    updateData.savedAmount = sanitizeProjectionNumber(patch.savedAmount, 0, 999999999999, 0);
+  }
+  if (patch.annualReturnPct !== undefined) {
+    updateData.annualReturnPct = sanitizeProjectionNumber(patch.annualReturnPct, 0, 50, 0);
+  }
+  if (
+    patch.analysisPeriodMonths !== undefined &&
+    ALLOWED_PROJECTION_PERIODS.has(patch.analysisPeriodMonths)
+  ) {
+    updateData.analysisPeriodMonths = patch.analysisPeriodMonths;
+  }
+  if (patch.manualMonthlySavingsUsd !== undefined) {
+    updateData.manualMonthlySavingsUsd = sanitizeProjectionNumber(
+      patch.manualMonthlySavingsUsd,
+      0,
+      999999999999,
+      0
+    );
+  }
+  if (patch.mepRateRef !== undefined) {
+    updateData.mepRateRef = sanitizeProjectionNumber(patch.mepRateRef, 1, 100000000, 1250);
+  }
+  if (patch.detailsJson !== undefined) {
+    updateData.detailsJson = clampStr(patch.detailsJson || '{}', 1500);
+  }
+  if (patch.notes !== undefined) {
+    updateData.notes = clampStr(patch.notes || '', 300);
+  }
+
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'projections', id), updateData),
+    OperationType.UPDATE,
+    path
+  );
+}
+
+export async function removeProjectionGoal(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/projections/${id}`;
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'projections', id)),
+    OperationType.DELETE,
+    path
+  );
+}

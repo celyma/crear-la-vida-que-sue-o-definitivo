@@ -843,7 +843,7 @@ export function AsistenteSection({
             src={ILLUSTRATIONS.contadoraAvatar}
             alt="Clara"
             framed
-            className="w-14 h-14 sm:w-16 sm:h-16"
+            className="w-16 h-16 sm:w-20 sm:h-20"
           />
           <div className="min-w-0">
             <h1 className="font-display text-lg lg:text-xl font-bold text-[#4A2E1B] truncate flex items-center gap-1.5">
@@ -1015,7 +1015,7 @@ export function AsistenteSection({
                 src={ILLUSTRATIONS.contadoraAvatar}
                 alt="Clara"
                 framed
-                className="w-12 h-12 sm:w-14 sm:h-14"
+                className="w-16 h-16 sm:w-20 sm:h-20"
               />
               <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-3 py-1.5 sm:py-2 flex items-start justify-between gap-2">
                 <p className="text-[11.5px] sm:text-xs font-semibold text-[#4A2E1B] leading-snug line-clamp-2 sm:line-clamp-3">
@@ -1097,10 +1097,10 @@ export function AsistenteSection({
                           src={st.iconSrc}
                           alt=""
                           framed
-                          className="w-11 h-11"
+                          className="w-14 h-14 sm:w-16 sm:h-16"
                         />
                       ) : (
-                        <IllustrationImg src={st.iconSrc} alt="" className="w-10 h-10" />
+                        <IllustrationImg src={st.iconSrc} alt="" className="w-14 h-14 sm:w-16 sm:h-16" />
                       )}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-xs text-[#4A2E1B] truncate">
@@ -1125,7 +1125,7 @@ export function AsistenteSection({
                       <PhotoIllustrationImg
                         src={INCOME_CATEGORY_ICONS[selectedStream]}
                         alt=""
-                        className="w-9 h-9"
+                        className="w-12 h-12"
                       />
                     )}
                     <span className="truncate">Sumar en: {selectedStream}</span>
@@ -1378,7 +1378,7 @@ export function AsistenteSection({
                               <IllustrationImg
                                 src={resolveGoalIllustrationSrc(goal)}
                                 alt={goal.name}
-                                className="w-8 h-8 shrink-0"
+                                className="w-12 h-12 shrink-0"
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1 min-w-0">

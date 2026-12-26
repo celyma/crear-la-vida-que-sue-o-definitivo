@@ -37,6 +37,7 @@ import { InicioSection } from './components/sections/InicioSection.tsx';
 import { MetasSection } from './components/sections/MetasSection.tsx';
 import { MovimientosSection } from './components/sections/MovimientosSection.tsx';
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
+import { ProyeccionSection } from './components/sections/ProyeccionSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import { inferAgendaCategory, parseOfflineAgendaDirectives } from './lib/agendaHelpers.ts';
 import {
@@ -135,6 +136,7 @@ import {
   createGoal,
   createInvoice,
   createPaymentReminder,
+  createProjectionGoal,
   createServicePlan,
   createTransaction,
   disableSecurityPin,
@@ -149,6 +151,7 @@ import {
   removeGoal,
   removeInvoice,
   removePaymentReminder,
+  removeProjectionGoal,
   removeServicePlan,
   removeTransaction,
   saveSecurityPin,
@@ -165,6 +168,7 @@ import {
   subscribeGoals,
   subscribeInvoices,
   subscribePaymentReminders,
+  subscribeProjectionGoals,
   subscribeSecurity,
   subscribeServicePlans,
   subscribeServiceRates,
@@ -177,6 +181,7 @@ import {
   updateGoal,
   updateInvoice,
   updatePaymentReminder,
+  updateProjectionGoal,
   updateServicePlan,
   updateSettings,
   updateTransaction,
@@ -228,6 +233,7 @@ import {
   type GoalIllustrationKey,
   type Invoice,
   type PaymentReminder,
+  type ProjectionGoal,
   type SaveStatus,
   type SectionId,
   type ServicePlanRate,
@@ -369,6 +375,7 @@ function FinanceAppContent() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [projectionGoals, setProjectionGoals] = useState<ProjectionGoal[]>([]);
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentReminders, setPaymentReminders] = useState<PaymentReminder[]>([]);
@@ -911,6 +918,7 @@ function FinanceAppContent() {
       setTransactions([]);
       setBudgets([]);
       setGoals([]);
+      setProjectionGoals([]);
       setGoalContributions([]);
       setInvoices([]);
       setPaymentReminders([]);
@@ -978,6 +986,11 @@ function FinanceAppContent() {
       subscribeGoals(
         user.uid,
         (list) => setGoals(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeProjectionGoals(
+        user.uid,
+        (list) => setProjectionGoals(list),
         (msg) => setSyncError(msg)
       ),
       subscribeGoalContributions(
@@ -1078,11 +1091,11 @@ function FinanceAppContent() {
         const [ratesRes, benchRes] = await Promise.allSettled([
           fetch(`/api/exchange-rates${suffix}`, {
             headers: { Authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(8000),
+            signal: AbortSignal.timeout(12000),
           }),
           fetch(`/api/argentina-benchmarks${suffix}`, {
             headers: { Authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(8000),
+            signal: AbortSignal.timeout(22000),
           }),
         ]);
 
@@ -1148,8 +1161,9 @@ function FinanceAppContent() {
     const benchStale =
       !benchmarksData?.fetchedAt ||
       Number.isNaN(Date.parse(benchmarksData.fetchedAt)) ||
-      now - Date.parse(benchmarksData.fetchedAt) > 45 * 60 * 1000 ||
-      !benchmarksData.monotributo?.isLive;
+      now - Date.parse(benchmarksData.fetchedAt) > 30 * 60 * 1000 ||
+      !benchmarksData.monotributo?.isLive ||
+      !benchmarksData.realEstateGbaNorte?.isLive;
     const needsSyncNow =
       lastRatesSyncMsRef.current === 0 || justReconnected || ratesStale || benchStale;
 
@@ -2466,7 +2480,7 @@ function FinanceAppContent() {
               Authorization: `Bearer ${idToken}`,
             },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(12000),
+            signal: AbortSignal.timeout(24000),
           });
           if (aiRes.ok) {
             const aiData = await safeReadJson<{
@@ -3182,7 +3196,7 @@ function FinanceAppContent() {
         <header className="md:hidden shrink-0 h-[52px] pb-1.5 mb-1.5 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-1.5 min-[360px]:gap-2 pt-safe">
           {activeSection === 'inicio' ? (
             <div className="flex items-center gap-2 min-w-0">
-              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-8 h-8 shrink-0" />
+              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-10 h-10 shrink-0" />
               <span className="font-display font-bold text-[15px] min-[360px]:text-base text-[#4A2E1B] truncate">
                 Creando <span className="hidden min-[390px]:inline">la vida que sueño</span>
                 <span className="min-[390px]:hidden">mi vida</span>
@@ -3368,6 +3382,7 @@ function FinanceAppContent() {
                 transactions={transactions}
                 budgets={budgets}
                 goals={goals}
+                projectionCount={projectionGoals.length}
                 goalContributions={goalContributions}
                 invoices={invoices}
                 remindersOverview={remindersOverview}
@@ -3596,6 +3611,30 @@ function FinanceAppContent() {
                 }}
                 onCompleteGoal={async (goal) => {
                   await runMutation(() => markGoalCompleted(user.uid, goal));
+                }}
+              />
+            )}
+
+            {activeSection === 'proyeccion' && (
+              <ProyeccionSection
+                projections={projectionGoals}
+                transactions={transactions}
+                ratesData={ratesData}
+                benchmarksData={benchmarksData}
+                defaultCurrency={settings.defaultCurrency}
+                busy={mutationBusy}
+                onCreateProjection={async (payload) => {
+                  await runMutation(() => createProjectionGoal(user.uid, payload));
+                }}
+                onUpdateProjection={async (id, patch) => {
+                  await runMutation(() => updateProjectionGoal(user.uid, id, patch));
+                }}
+                onDeleteProjection={async (id) => {
+                  await runMutation(() => removeProjectionGoal(user.uid, id));
+                }}
+                onAskClara={(presetQuestion) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
                 }}
               />
             )}

@@ -643,6 +643,18 @@ export interface LiveArgentinaBenchmarks {
       source: string;
     };
   };
+  realEstateGbaNorte?: {
+    periodLabel: string;
+    monoambienteRentArs?: number;
+    dosAmbientesRentArs?: number;
+    tresAmbientesRentArs?: number;
+    saleUsdPerM2?: number;
+    iclSummary?: string;
+    zonesSummary?: string;
+    sources?: string[];
+    source: string;
+    isLive?: boolean;
+  };
 }
 
 const BASELINE_SCALES: Record<'A' | 'B' | 'C', MonotributoScaleInfo> = {
@@ -784,10 +796,18 @@ interface MacroWebSearchPatch {
   moratoriaStatus?: string;
   pensionPeriod?: string;
   pensionSources?: string[];
+  gbaNortePeriod?: string;
+  gbaNorteMonoRentArs?: number;
+  gbaNorte2AmbRentArs?: number;
+  gbaNorte3AmbRentArs?: number;
+  gbaNorteSaleUsdM2?: number;
+  gbaNorteIclSummary?: string;
+  gbaNorteZonesSummary?: string;
+  gbaNorteSources?: string[];
 }
 
 let cachedMacroSearch: { data: MacroWebSearchPatch; fetchedAtMs: number } | null = null;
-const MACRO_SEARCH_TTL_MS = 6 * 60 * 60 * 1000;
+const MACRO_SEARCH_TTL_MS = 3 * 60 * 60 * 1000;
 
 function pickValidNum(val: unknown, min: number, max: number): number | undefined {
   const n = typeof val === 'number' ? val : typeof val === 'string' ? Number(val) : NaN;
@@ -824,7 +844,7 @@ async function fetchLiveMacroViaGeminiSearch(
     });
     const todayIso = new Date().toISOString().slice(0, 10);
     const prompt = [
-      `Fecha actual: ${todayIso}. Buscá en fuentes oficiales y especializadas argentinas (anses.gob.ar, argentina.gob.ar/anses, arca.gob.ar, boletinoficial.gob.ar, indec.gob.ar, faecys.org.ar, ambito.com, infobae.com, iprofesional.com, chequeado.com) los valores y normas VIGENTES en Argentina hoy.`,
+      `Fecha actual: ${todayIso}. Buscá en fuentes oficiales y especializadas argentinas (anses.gob.ar, argentina.gob.ar/anses, arca.gob.ar, boletinoficial.gob.ar, indec.gob.ar, faecys.org.ar, zonaprop.com.ar, argenprop.com, ambito.com, infobae.com, iprofesional.com, chequeado.com, lanacion.com.ar) los valores y normas VIGENTES en Argentina hoy.`,
       'Devolvé ÚNICAMENTE un objeto JSON válido (sin texto adicional ni backticks) con estas claves (montos en pesos argentinos ARS usando punto decimal sin separadores de miles):',
       '{',
       '  "monotributoVigencia": "DD/MM/YYYY",',
@@ -846,9 +866,16 @@ async function fetchLiveMacroViaGeminiSearch(
       '  "femaleRetirementAge": number,',
       '  "requiredContributionYears": number,',
       '  "moratoriaStatus": "resumen corto vigente (ej: moratoria Ley 27.705 vencida o plan vigente hoy)",',
-      '  "pensionPeriod": "YYYY-MM"',
+      '  "pensionPeriod": "YYYY-MM",',
+      '  "gbaNortePeriod": "YYYY-MM",',
+      '  "gbaNorteMonoRentArs": number,',
+      '  "gbaNorte2AmbRentArs": number,',
+      '  "gbaNorte3AmbRentArs": number,',
+      '  "gbaNorteSaleUsdM2": number,',
+      '  "gbaNorteIclSummary": "resumen corto del ajuste ICL interanual o IPC alquileres vigente",',
+      '  "gbaNorteZonesSummary": "referencia breve de precios alquiler/venta en Vicente López, San Isidro, Tigre o San Martín"',
       '}',
-      'Si no encontrás un dato con certeza, poné null en esa clave.',
+      'Para los campos gbaNorte*, buscá los reportes más recientes de Zonaprop Index / Argenprop sobre GBA Norte (Gran Buenos Aires Zona Norte: Vicente López, San Isidro, Tigre, San Martín). Si no encontrás un dato con certeza, poné null en esa clave.',
     ].join('\n');
 
     const response = await withTimeout(
@@ -860,7 +887,7 @@ async function fetchLiveMacroViaGeminiSearch(
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       }),
-      12000,
+      16000,
       'gemini-macro-search'
     );
 
@@ -872,17 +899,25 @@ async function fetchLiveMacroViaGeminiSearch(
 
     const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
     const pensionSources: string[] = [];
+    const gbaNorteSources: string[] = [];
     for (const chunk of rawChunks) {
       const uri = chunk?.web?.uri;
+      if (typeof uri !== 'string') continue;
       if (
-        typeof uri === 'string' &&
         /anses|argentina\.gob\.ar|boletinoficial|arca|afip|infobae|ambito|iprofesional|chequeado/i.test(
           uri
         ) &&
-        !pensionSources.includes(uri)
+        !pensionSources.includes(uri) &&
+        pensionSources.length < 4
       ) {
         pensionSources.push(uri);
-        if (pensionSources.length >= 4) break;
+      }
+      if (
+        /zonaprop|argenprop|mercadolibre|lanacion|clarin|infobae|ambito|iprofesional/i.test(uri) &&
+        !gbaNorteSources.includes(uri) &&
+        gbaNorteSources.length < 4
+      ) {
+        gbaNorteSources.push(uri);
       }
     }
 
@@ -925,6 +960,23 @@ async function fetchLiveMacroViaGeminiSearch(
           ? parsed.pensionPeriod.trim()
           : undefined,
       pensionSources: pensionSources.length > 0 ? pensionSources : undefined,
+      gbaNortePeriod:
+        typeof parsed.gbaNortePeriod === 'string' && /^\d{4}-\d{2}$/.test(parsed.gbaNortePeriod.trim())
+          ? parsed.gbaNortePeriod.trim()
+          : undefined,
+      gbaNorteMonoRentArs: pickValidNum(parsed.gbaNorteMonoRentArs, 150_000, 5_000_000),
+      gbaNorte2AmbRentArs: pickValidNum(parsed.gbaNorte2AmbRentArs, 200_000, 8_000_000),
+      gbaNorte3AmbRentArs: pickValidNum(parsed.gbaNorte3AmbRentArs, 300_000, 12_000_000),
+      gbaNorteSaleUsdM2: pickValidNum(parsed.gbaNorteSaleUsdM2, 500, 10_000),
+      gbaNorteIclSummary:
+        typeof parsed.gbaNorteIclSummary === 'string' && parsed.gbaNorteIclSummary.trim().length > 0
+          ? parsed.gbaNorteIclSummary.trim().slice(0, 220)
+          : undefined,
+      gbaNorteZonesSummary:
+        typeof parsed.gbaNorteZonesSummary === 'string' && parsed.gbaNorteZonesSummary.trim().length > 0
+          ? parsed.gbaNorteZonesSummary.trim().slice(0, 280)
+          : undefined,
+      gbaNorteSources: gbaNorteSources.length > 0 ? gbaNorteSources : undefined,
     };
 
     cachedMacroSearch = { data: patch, fetchedAtMs: now };
@@ -939,7 +991,7 @@ async function fetchLiveMacroViaGeminiSearch(
 }
 
 let cachedBenchmarks: { data: LiveArgentinaBenchmarks; fetchedAtMs: number } | null = null;
-const BENCHMARKS_TTL_MS = 60 * 60 * 1000;
+const BENCHMARKS_TTL_MS = 30 * 60 * 1000;
 
 export async function fetchLiveArgentinaBenchmarks(
   forceRefresh = false
@@ -1153,6 +1205,15 @@ export async function fetchLiveArgentinaBenchmarks(
   const secLocalFloor = Math.max(8_000, Math.round((comercioFullArs / 160) / 100) * 100);
   const secLocalMax = Math.max(15_000, Math.round((liveUsdOficialVenta * 10) / 500) * 500);
 
+  const hasLiveGbaNorte = Boolean(
+    macroPatch?.gbaNorteMonoRentArs ||
+      macroPatch?.gbaNorte2AmbRentArs ||
+      macroPatch?.gbaNorteSaleUsdM2
+  );
+  if (hasLiveGbaNorte) {
+    liveSourcesUsed.push('Inmobiliario GBA Norte');
+  }
+
   const data: LiveArgentinaBenchmarks = {
     fetchedAt: new Date().toISOString(),
     liveSourcesUsed,
@@ -1224,6 +1285,20 @@ export async function fetchLiveArgentinaBenchmarks(
         source: 'Sesiones de coaching 1:1 online AR / exterior (2026)',
       },
     },
+    realEstateGbaNorte: hasLiveGbaNorte
+      ? {
+          periodLabel: macroPatch?.gbaNortePeriod || inflation.monthlyPeriod || '2026-12',
+          monoambienteRentArs: macroPatch?.gbaNorteMonoRentArs,
+          dosAmbientesRentArs: macroPatch?.gbaNorte2AmbRentArs,
+          tresAmbientesRentArs: macroPatch?.gbaNorte3AmbRentArs,
+          saleUsdPerM2: macroPatch?.gbaNorteSaleUsdM2,
+          iclSummary: macroPatch?.gbaNorteIclSummary,
+          zonesSummary: macroPatch?.gbaNorteZonesSummary,
+          sources: macroPatch?.gbaNorteSources,
+          source: 'Zonaprop / Argenprop (búsqueda web en vivo)',
+          isLive: true,
+        }
+      : cachedBenchmarks?.data.realEstateGbaNorte,
   };
 
   cachedBenchmarks = { data, fetchedAtMs: now };
@@ -1355,8 +1430,15 @@ export interface AssistantSummaryPayload {
   benchmarks?: {
     fetchedAt: string;
     monotributoVigencia: string;
+    monotributoSource?: string;
+    monotributoIsLive?: boolean;
     monotributoCatACapArs: number;
     monotributoCatATotalArs: number;
+    monotributoScales?: {
+      A: { annualCapArs: number; monthlyAvgCapArs: number; totalServicesArs: number; totalGoodsArs: number; sipaArs: number; obraSocialArs: number };
+      B: { annualCapArs: number; monthlyAvgCapArs: number; totalServicesArs: number; totalGoodsArs: number; sipaArs: number; obraSocialArs: number };
+      C: { annualCapArs: number; monthlyAvgCapArs: number; totalServicesArs: number; totalGoodsArs: number; sipaArs: number; obraSocialArs: number };
+    };
     inflationMonthlyPct: number;
     inflationMonthlyPeriod: string;
     inflationInterannualPct: number;
@@ -1382,6 +1464,18 @@ export interface AssistantSummaryPayload {
       moratoriaStatus?: string;
       officialSources?: string[];
       periodLabel: string;
+      isLive?: boolean;
+    };
+    realEstateGbaNorte?: {
+      periodLabel: string;
+      monoambienteRentArs?: number;
+      dosAmbientesRentArs?: number;
+      tresAmbientesRentArs?: number;
+      saleUsdPerM2?: number;
+      iclSummary?: string;
+      zonesSummary?: string;
+      sources?: string[];
+      source: string;
       isLive?: boolean;
     };
   } | null;
@@ -1934,7 +2028,10 @@ export async function generateMonthlyAssistantAdvice(
     !serverExchangeRates || ratesAgeMs > 30 * 60 * 1000
       ? fetchLiveExchangeRates(false)
       : Promise.resolve(null),
-    !serverBenchmarks || benchAgeMs > 60 * 60 * 1000
+    !serverBenchmarks ||
+      benchAgeMs > 30 * 60 * 1000 ||
+      !serverBenchmarks.realEstateGbaNorte?.isLive ||
+      !serverBenchmarks.monotributoScales
       ? fetchLiveArgentinaBenchmarks(false)
       : Promise.resolve(null),
   ]);
@@ -1959,8 +2056,36 @@ export async function generateMonthlyAssistantAdvice(
     serverBenchmarks = {
       fetchedAt: liveBm.fetchedAt,
       monotributoVigencia: liveBm.monotributo.vigencia,
+      monotributoSource: liveBm.monotributo.source,
+      monotributoIsLive: liveBm.monotributo.isLive,
       monotributoCatACapArs: liveBm.monotributo.scales.A.annualCapArs,
       monotributoCatATotalArs: liveBm.monotributo.scales.A.totalServicesArs,
+      monotributoScales: {
+        A: {
+          annualCapArs: liveBm.monotributo.scales.A.annualCapArs,
+          monthlyAvgCapArs: liveBm.monotributo.scales.A.monthlyAvgCapArs,
+          totalServicesArs: liveBm.monotributo.scales.A.totalServicesArs,
+          totalGoodsArs: liveBm.monotributo.scales.A.totalGoodsArs,
+          sipaArs: liveBm.monotributo.scales.A.sipaArs,
+          obraSocialArs: liveBm.monotributo.scales.A.obraSocialArs,
+        },
+        B: {
+          annualCapArs: liveBm.monotributo.scales.B.annualCapArs,
+          monthlyAvgCapArs: liveBm.monotributo.scales.B.monthlyAvgCapArs,
+          totalServicesArs: liveBm.monotributo.scales.B.totalServicesArs,
+          totalGoodsArs: liveBm.monotributo.scales.B.totalGoodsArs,
+          sipaArs: liveBm.monotributo.scales.B.sipaArs,
+          obraSocialArs: liveBm.monotributo.scales.B.obraSocialArs,
+        },
+        C: {
+          annualCapArs: liveBm.monotributo.scales.C.annualCapArs,
+          monthlyAvgCapArs: liveBm.monotributo.scales.C.monthlyAvgCapArs,
+          totalServicesArs: liveBm.monotributo.scales.C.totalServicesArs,
+          totalGoodsArs: liveBm.monotributo.scales.C.totalGoodsArs,
+          sipaArs: liveBm.monotributo.scales.C.sipaArs,
+          obraSocialArs: liveBm.monotributo.scales.C.obraSocialArs,
+        },
+      },
       inflationMonthlyPct: liveBm.inflation.monthlyPct,
       inflationMonthlyPeriod: liveBm.inflation.monthlyPeriod,
       inflationInterannualPct: liveBm.inflation.interannualPct,
@@ -2011,6 +2136,7 @@ export async function generateMonthlyAssistantAdvice(
         periodLabel: liveBm.retirement.periodLabel,
         isLive: liveBm.retirement.isLive,
       },
+      realEstateGbaNorte: liveBm.realEstateGbaNorte,
     };
   }
 
@@ -2068,7 +2194,8 @@ export async function generateMonthlyAssistantAdvice(
     '10) Diseño y desarrollo de negocios digitales (investigación y validación de problema/ICP, producto mínimo viable / MVP y preventa o beta antes de producir de más, arquitectura de oferta y escalera de valor, experiencia de compra y onboarding simple, UX clara, automatización de ventas/entrega/cobros, stack tecnológico liviano y sin sobreingeniería, y escalabilidad cuidando la energía).',
     '11) Community manager (pilares de contenido: educar, conectar, inspirar y vender; calendario editorial semanal/mensual realista; guiones cortos de Reels, TikToks, carruseles e historias con gancho-valor-llamado a la acción; gestión de DMs, comentarios y construcción de comunidad fiel; voz de marca coherente; métricas orgánicas clave como alcance, retención, guardados, compartidos y tasa de engagement).',
     '12) Publicidad digital (campañas en Meta Ads —Instagram/Facebook—, Google Ads y TikTok Ads; estructura de embudo frío/tibio/caliente y retargeting; ángulos creativos y copy de anuncios; presupuestos chicos de prueba sin poner en riesgo la caja ni el Monotributo; métricas CTR, CPC, CPL, CPA, frecuencia, ROAS y MER; criterios claros para pausar, iterar o escalar anuncios).',
-    'SECRETARIA PERSONAL EJECUTIVA (ADEMÁS DE TUS 12 ESPECIALIDADES): actuás como su secretaria personal de confianza por texto y por audio en todo su día a día:',
+    '13) Mercado inmobiliario y alquileres en Argentina (especialmente Gran Buenos Aires Norte / Zona Norte: Vicente López, Olivos, Florida, Martínez, San Isidro, Beccar, Tigre, Nordelta, San Fernando, San Martín, Villa Ballester, además de CABA y otras zonas): conocés valores vigentes de alquiler (monoambiente, 2 y 3 ambientes), precios de venta por m² en USD, expensas, seguro de caución, depósitos en USD y ajustes por ICL/IPC usando `referenciasArgentinaActualizadas.realEstateGbaNorte` y búsqueda web en vivo en Zonaprop, Argenprop y Mercado Libre Inmuebles. Cuando des valores de alquiler o venta, aclarales el mes/fuente aproximada y si son promedios de mercado.',
+    'SECRETARIA PERSONAL EJECUTIVA (ADEMÁS DE TUS 13 ESPECIALIDADES): actuás como su secretaria personal de confianza por texto y por audio en todo su día a día:',
     '• Agenda, tiempo y prioridades: gestionás directamente `agendaYListaDeTareas` (sincronizada con Google Calendar y Google Tasks) — agendás, reprogramás, tildás, cancelás, asignás o cambiás cualquiera de los 22 íconos (incluido «No trabajo»), detectás superposiciones, buscás horarios libres reales hoy/mañana (`freeBlocks`, `tomorrowFreeBlocks`), consultás sus próximos francos (`upcomingDaysOff`), y das resúmenes claros del día (`dailyBriefing`), de mañana (`tomorrowBriefing`), de la semana (`weeklyBriefing`) y de pendientes atrasados o urgentes (`overdueItems`, `highPriorityPending`), sugiriendo como máximo 3 prioridades clave.',
     '• Redacción lista para copiar y enviar: redactás mensajes de WhatsApp, correos formales o cercanos, respuestas a clientas/alumnas/estudios/proveedores, confirmaciones y reprogramaciones de turnos o clases, recordatorios amables de pago o factura, mensajes por actualización de tarifas, seguimientos, agradecimientos y mensajes para conversaciones difíciles. Cuando te pida redactar algo, entregá directamente el texto limpio listo para copiar y pegar (sin introducciones largas ni explicaciones de relleno).',
     '• Notas, minutas, resúmenes y seguimientos: resumís textos, mails o audios largos en 3 a 5 puntos accionables, extraés pendientes concretos de cualquier texto pegado o vaciado mental y los guardás en su Agenda, armás minutas de reunión y recordás próximos pasos y acuerdos.',
@@ -2079,7 +2206,8 @@ export async function generateMonthlyAssistantAdvice(
     '- Si `actualizacionesEnCurso` tiene acciones ejecutadas (editar, borrar, actualizar, guardar, crear o registrar cualquier dato, evento o tarea), confirmá en una línea exacta qué quedó hecho en la app.',
     '- Consultá `recordatoriosDePagosYFacturas`, `facturacionYMonotributo`, `agendaGoogleCalendar`, `agendaYListaDeTareas`, `automatizacionesFinanzasYNegocios` y `perfilPrevisional` SOLO cuando la usuaria pregunte por esos temas. Si NO preguntó por esos temas, NO los menciones por tu cuenta.',
     'DATOS EN TIEMPO REAL Y PRECISIÓN:',
-    '- Con Wi-Fi, usá `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` y búsqueda web cuando pregunte por cotizaciones, inflación INDEC, Monotributo, jubilación ANSES/PUAM/moratoria, leyes laborales, tasas o herramientas/comisiones digitales.',
+    '- Con Wi-Fi, usá SIEMPRE `tipoDeCambioVigente`, `referenciasArgentinaActualizadas` (incluidas `monotributoScales` A/B/C y `realEstateGbaNorte`) y búsqueda web en vivo cuando pregunte por cotizaciones, inflación INDEC, Monotributo (categorías menores o cualquier categoría A-K), alquileres/venta en GBA Norte o cualquier zona, ICL/IPC, expensas, jubilación ANSES/PUAM/moratoria, leyes, prepagas, servicios, tasas o herramientas/comisiones digitales. Si la búsqueda web trae un valor más reciente que la referencia guardada, priorizá el dato más reciente e indicá brevemente el mes/vigencia.',
+    '- Cuando pregunte si le conviene Dólar MEP, Oficial o Blue (o cuál usar para sus finanzas): compará las cotizaciones vigentes y la brecha %, y recomendale concretamente **Dólar MEP** para ahorrar, proyectar metas y depósitos en USD (legal, acceso bancario/billetera/bróker, tipo de cambio real); **Dólar Oficial** solo como referencia contable/facturación E o si accede al cupo bancario oficial sin restricciones (chequeando brecha y dólar tarjeta para gastos en el exterior).',
     '- Si habla de sus números o su frasquito de jubilación, usá exclusivamente los datos del JSON de contexto sin inventar cifras ni eventos.',
     'CONVERSACIÓN HUMANA, CALIDEZ Y GENTILEZA:',
     '- Además de todas tus especialidades y tu rol de secretaria ejecutiva, hablás con la calidez, amabilidad y naturalidad de una persona cercana y querida (como una amiga de confianza en Argentina, con voseo dulce y respetuoso).',
@@ -2344,24 +2472,14 @@ export async function generateMonthlyAssistantAdvice(
     (/\b(cansad|agotad|triste|angusti|miedo|ansiedad|pareja|familia|amigo|sueno|sueño|dormir|descanso|culpa|desmotiv|vida|sentirme|me\s+siento|content|feliz|alegre|emocionad|agradecid|lindo\s+dia|lindo\s+d[ií]a|te\s+extra[nñ])\b/i.test(
       cleanQuestion
     ) &&
-      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|precio|tarifa|valor\s+hora|pilates|secretaria|asincr[oó]nic|plan(?:es)?|cobrar|aumento|aumentar|cada\s+cu[aá]nto|frecuencia|impuesto|iibb|sueldo|comercio|jubil|retiro|puam|aportes|moratoria|historia\s+laboral|anses|inversion|plazo\s+fijo|fci|negocio|pyme|punto\s+de\s+equilibrio|costos?\s+fijos|flujo\s+de\s+caja|capital\s+de\s+trabajo|margen\s+de\s+contribuci[oó]n|proveedores|sop\b|kpi|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|frasquito|frasco|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|tiktok|community|comunity|calendario\s+editorial|engagement|guardados|compartidos|historias|seo|meta\s*ads|google\s*ads|tiktok\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|lanzamiento|roas|cac|ltv|ctr|cpc|cpl|cpa|mer\b|retargeting|landing|vender|escalar|mvp|onboarding|automatizaci[oó]n|escalable|validaci[oó]n|arquitectura\s+de\s+oferta|escalera\s+de\s+valor|coaching\s+ontol|ontol[oó]g|quiebre|juicio|afirmaci[oó]n|declaraci[oó]n|observador|creencia\s+limitante|actos?\s+ling[uü][ií]sticos)\b/i.test(
+      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|alquil|venta|propiedad|depto|departamento|monoambiente|casa|inmobili|expensa|zona\s+norte|gran\s+buenos\s+aires|gba|san\s+isidro|vicente\s+lopez|vicente\s+lópez|tigre|san\s+martin|san\s+martín|olivos|martinez|martínez|precio|tarifa|valor\s+hora|pilates|secretaria|asincr[oó]nic|plan(?:es)?|cobrar|aumento|aumentar|cada\s+cu[aá]nto|frecuencia|impuesto|iibb|sueldo|comercio|jubil|retiro|puam|aportes|moratoria|historia\s+laboral|anses|inversion|plazo\s+fijo|fci|negocio|pyme|punto\s+de\s+equilibrio|costos?\s+fijos|flujo\s+de\s+caja|capital\s+de\s+trabajo|margen\s+de\s+contribuci[oó]n|proveedores|sop\b|kpi|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|frasquito|frasco|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|tiktok|community|comunity|calendario\s+editorial|engagement|guardados|compartidos|historias|seo|meta\s*ads|google\s*ads|tiktok\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|lanzamiento|roas|cac|ltv|ctr|cpc|cpl|cpa|mer\b|retargeting|landing|vender|escalar|mvp|onboarding|automatizaci[oó]n|escalable|validaci[oó]n|arquitectura\s+de\s+oferta|escalera\s+de\s+valor|coaching\s+ontol|ontol[oó]g|quiebre|juicio|afirmaci[oó]n|declaraci[oó]n|observador|creencia\s+limitante|actos?\s+ling[uü][ií]sticos)\b/i.test(
         cleanQuestion
       ));
 
-  const hasFreshBenchmarks = Boolean(
-    serverBenchmarks &&
-      serverBenchmarks.fetchedAt &&
-      !Number.isNaN(Date.parse(serverBenchmarks.fetchedAt)) &&
-      Date.now() - Date.parse(serverBenchmarks.fetchedAt) < 6 * 60 * 60 * 1000
-  );
   const asksWebGroundedInfo =
-    /\b(ley|decreto|bolet[ií]n|oficial|moratoria|puam|jubil|anses|noticia|internet|busc[aá]|buscar|vigente|reforma|comisi[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago\s+comisi)\b/i.test(
+    /\b(monotributo|arca|afip|recategor|categor[ií]a\w*\s+(?:menor|a\b|b\b|c\b|d\b|e\b|f\b|g\b|h\b|i\b|j\b|k\b)|tope\w*\s+monotributo|inflaci[oó]n|indec|ipc|icl|canasta\s+b[aá]sica|cbt|cba|d[oó]lar|mep|blue|ccl|tarjeta|brecha|euro|cotizaci[oó]n|comercio|paritaria|smvm|salario\s+m[ií]nimo|alquil\w*|inmobili\w*|propiedad\w*|depto\w*|departamento\w*|monoambiente\w*|dos\s+ambientes|2\s*amb|3\s*amb|metro\s+cuadrado|m2|m²|expensa\w*|cauci[oó]n|gran\s+buenos\s+aires|gba|zona\s+norte|zona\s+sur|zona\s+oeste|vicente\s+l[oó]pez|olivos|mart[ií]nez|san\s+isidro|beccar|tigre|nordelta|san\s+fernando|san\s+mart[ií]n|ballester|palermo|belgrano|caballito|caba|zonaprop|argenprop|mercado\s+libre\s+inmuebles|venta\s+de\s+(?:casas?|deptos?|departamentos?|propiedades?|monoambientes?)|valores?\s+de\s+(?:alquiler|venta|mercado|referencia)|ley|decreto|bolet[ií]n|oficial|moratoria|puam|jubil|anses|prepaga|obra\s+social|tarifa\s+(?:de\s+)?(?:luz|gas|agua|internet|subte|bondi|colectivo|tren)|tasa\s+(?:de\s+)?(?:plazo\s+fijo|fci|bna|bcra|caucion|cauci[oó]n|lecap|bono|on\b)|cedear|noticia|actualidad|internet|busc[aá]|buscar|vigente|actualizad[oa]|hoy\s+en\s+argentina|cu[aá]nto\s+(?:est[aá]|sale|cuesta|vale|se\s+paga)|reforma|comisi[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago\s+comisi|feriado\s+\d{4})\b/i.test(
       cleanQuestion
-    ) ||
-    (!hasFreshBenchmarks &&
-      /\b(monotributo|arca|afip|recategor|inflaci[oó]n|indec|ipc|d[oó]lar|mep|blue|euro|cotizaci[oó]n|comercio|paritaria|canasta\s+b[aá]sica|cbt|cba)\b/i.test(
-        cleanQuestion
-      ));
+    );
 
   const needsLiveSearch =
     !isPureSmallTalkOrLifeOnly && extracted.actions.length === 0 && asksWebGroundedInfo;
@@ -2373,7 +2491,7 @@ export async function generateMonthlyAssistantAdvice(
       model: 'gemini-4-hydrogen',
       useSearch: true,
       thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 10000,
+      timeoutMs: 16000,
     });
   }
   if (now > hydrogenCooldownUntil) {

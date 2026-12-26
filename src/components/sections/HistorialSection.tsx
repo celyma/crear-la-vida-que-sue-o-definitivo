@@ -280,7 +280,7 @@ export function HistorialSection({
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-y-auto overscroll-contain md:overflow-hidden">
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="hidden md:flex shrink-0 items-center gap-2">
-        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-14 h-14 lg:w-16 lg:h-16" />
+        <IllustrationImg src={ILLUSTRATIONS.historial} alt="" className="w-16 h-16 lg:w-20 lg:h-20" />
         <div className="min-w-0">
           <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Historial
@@ -574,10 +574,10 @@ export function HistorialSection({
                           src={ev.iconSrc}
                           alt=""
                           framed
-                          className="w-10 h-10 sm:w-11 sm:h-11"
+                          className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
                         />
                       ) : (
-                        <IllustrationImg src={ev.iconSrc} alt="" className="w-10 h-10 sm:w-11 sm:h-11 shrink-0" />
+                        <IllustrationImg src={ev.iconSrc} alt="" className="w-14 h-14 sm:w-16 sm:h-16 shrink-0" />
                       )}
                       <div className="min-w-0">
                         <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">

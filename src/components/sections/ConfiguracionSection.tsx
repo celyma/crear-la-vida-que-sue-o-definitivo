@@ -591,7 +591,7 @@ export function ConfiguracionSection({
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden">
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="hidden md:flex shrink-0 items-center gap-2">
-        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-14 h-14 lg:w-16 lg:h-16" />
+        <IllustrationImg src={ILLUSTRATIONS.configuracion} alt="" className="w-16 h-16 lg:w-20 lg:h-20" />
         <div className="min-w-0">
           <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
             Ajustes y tarifas
@@ -1402,7 +1402,7 @@ export function ConfiguracionSection({
                               src={ILLUSTRATIONS.agendaMiCumpleanos}
                               alt="Mi cumpleaños"
                               framed
-                              className="w-11 h-11 rounded-xl shrink-0"
+                              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0"
                             />
                           );
                         }
@@ -1412,7 +1412,7 @@ export function ConfiguracionSection({
                               src={specialMatch.icon}
                               alt={specialMatch.label}
                               framed
-                              className="w-11 h-11 rounded-xl shrink-0"
+                              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0"
                             />
                           );
                         }
@@ -1422,7 +1422,7 @@ export function ConfiguracionSection({
                               src={ILLUSTRATIONS.agendaNoTrabajo}
                               alt="No trabajo"
                               framed
-                              className="w-11 h-11 rounded-xl shrink-0"
+                              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0"
                             />
                           );
                         }
@@ -1432,7 +1432,7 @@ export function ConfiguracionSection({
                               src={getHolidayCalendarIcon(ev)}
                               alt="Feriado"
                               framed
-                              className="w-11 h-11 rounded-xl shrink-0"
+                              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0"
                             />
                           );
                         }

@@ -224,13 +224,13 @@ export function EmptyStateCard({
           src={illustration}
           alt={title}
           framed
-          className="w-24 h-24 sm:w-28 sm:h-28"
+          className="w-28 h-28 sm:w-32 sm:h-32"
         />
       ) : (
         <IllustrationImg
           src={illustration}
           alt={title}
-          className="w-24 h-24 sm:w-28 sm:h-28"
+          className="w-28 h-28 sm:w-32 sm:h-32"
         />
       )}
       <div className="space-y-1 max-w-md">
@@ -311,9 +311,9 @@ export function ConfirmModal({
         <div className="flex items-start gap-3">
           {illustration &&
             (/\.(jpe?g|webp)$/i.test(illustration) ? (
-              <PhotoIllustrationImg src={illustration} alt="" framed className="w-16 h-16 shrink-0" />
+              <PhotoIllustrationImg src={illustration} alt="" framed className="w-20 h-20 shrink-0" />
             ) : (
-              <IllustrationImg src={illustration} alt="" className="w-16 h-16 shrink-0" />
+              <IllustrationImg src={illustration} alt="" className="w-20 h-20 shrink-0" />
             ))}
           <div className="space-y-1">
             <h3 className="font-display text-lg font-bold text-[#4A2E1B]">{title}</h3>

@@ -389,6 +389,29 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "kind", "title", "description", "category", "priority", "date", "startTime", "endTime", "completed", "recurrence", "source", "externalId", "externalCalendarId", "syncState", "location", "parentTaskId", "completedAt", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "ProjectionGoal": {
+      "title": "ProjectionGoal",
+      "description": "Argentina financial projection goal with MEP USD reference, template breakdown, and compound interest rate",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "templateType": { "type": "string", "enum": ["monoambiente", "jubilacion", "fondo_emergencia", "personalizada"] },
+        "iconKey": { "type": "string", "enum": ["monoambiente", "jubilacion", "fondo_emergencia", "viaje", "vivienda", "meta_custom"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "currency": { "type": "string", "enum": ["ARS", "USD"] },
+        "targetAmount": { "type": "number" },
+        "savedAmount": { "type": "number" },
+        "annualReturnPct": { "type": "number" },
+        "analysisPeriodMonths": { "type": "number" },
+        "manualMonthlySavingsUsd": { "type": "number" },
+        "mepRateRef": { "type": "number" },
+        "detailsJson": { "type": "string", "maxLength": 1500 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "templateType", "iconKey", "name", "currency", "targetAmount", "savedAmount", "annualReturnPct", "analysisPeriodMonths", "manualMonthlySavingsUsd", "mepRateRef", "detailsJson", "notes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -455,6 +478,10 @@
     "/users/{userId}/agendaItems/{itemId}": {
       "schema": { "$ref": "#/entities/AgendaItem" },
       "description": "Unified calendar events, tasks, reminders, and notes with offline-first sync"
+    },
+    "/users/{userId}/projections/{projectionId}": {
+      "schema": { "$ref": "#/entities/ProjectionGoal" },
+      "description": "Financial projection goals (rental, retirement, emergency fund, custom) in ARS/USD MEP"
     }
   }
 }

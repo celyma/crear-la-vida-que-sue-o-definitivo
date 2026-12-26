@@ -8,6 +8,7 @@ export type SectionId =
   | 'movimientos'
   | 'facturacion'
   | 'metas'
+  | 'proyeccion'
   | 'presupuesto'
   | 'historial'
   | 'crecimiento'
@@ -400,6 +401,18 @@ export interface ArgentinaBenchmarksData {
       usdMax?: number;
       source?: string;
     };
+  };
+  realEstateGbaNorte?: {
+    periodLabel: string;
+    monoambienteRentArs?: number;
+    dosAmbientesRentArs?: number;
+    tresAmbientesRentArs?: number;
+    saleUsdPerM2?: number;
+    iclSummary?: string;
+    zonesSummary?: string;
+    sources?: string[];
+    source: string;
+    isLive?: boolean;
   };
 }
 
@@ -876,5 +889,39 @@ export interface ClaraDataAction {
   location?: string;
   parentTaskId?: string;
 }
+
+export type ProjectionTemplateType =
+  | 'monoambiente'
+  | 'jubilacion'
+  | 'fondo_emergencia'
+  | 'personalizada';
+
+export type ProjectionIconKey =
+  | 'monoambiente'
+  | 'jubilacion'
+  | 'fondo_emergencia'
+  | 'viaje'
+  | 'vivienda'
+  | 'meta_custom';
+
+export interface ProjectionGoal {
+  id: string;
+  ownerId: string;
+  templateType: ProjectionTemplateType;
+  iconKey: ProjectionIconKey;
+  name: string;
+  currency: 'ARS' | 'USD';
+  targetAmount: number;
+  savedAmount: number;
+  annualReturnPct: number;
+  analysisPeriodMonths: 0 | 3 | 6 | 12; // 0 = capacidad manual
+  manualMonthlySavingsUsd: number;
+  mepRateRef: number;
+  detailsJson: string;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 
 

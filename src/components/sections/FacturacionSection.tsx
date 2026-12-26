@@ -589,7 +589,7 @@ export function FacturacionSection({
             src={ILLUSTRATIONS.facturacion}
             alt="Carpetas de facturación"
             framed
-            className="w-14 h-14 lg:w-16 lg:h-16"
+            className="w-16 h-16 lg:w-20 lg:h-20"
           />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
@@ -940,7 +940,7 @@ export function FacturacionSection({
                           src={icon.src}
                           alt=""
                           framed
-                          className="w-12 h-12"
+                          className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
                         />
                         <div className="min-w-0">
                           <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
@@ -1086,7 +1086,7 @@ export function FacturacionSection({
                   src={ILLUSTRATIONS.facturacion}
                   alt=""
                   framed
-                  className="w-12 h-12"
+                  className="w-16 h-16 sm:w-20 sm:h-20"
                 />
                 <h2 className="font-display text-lg font-bold text-[#4A2E1B]">
                   {editingInvoice ? 'Editar factura' : 'Subir factura del mes'}
@@ -1162,7 +1162,7 @@ export function FacturacionSection({
                           src={icon.src}
                           alt=""
                           framed
-                          className="w-11 h-11"
+                          className="w-14 h-14 sm:w-16 sm:h-16"
                         />
                         <span className="truncate">{act}</span>
                       </button>

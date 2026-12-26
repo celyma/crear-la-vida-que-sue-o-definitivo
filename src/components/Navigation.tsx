@@ -15,14 +15,16 @@ import {
 } from 'lucide-react';
 import { ILLUSTRATIONS, type SaveStatus, type SectionId, type TransactionType } from '../types.ts';
 import { IllustrationImg, PhotoIllustrationImg } from './DoodleChrome.tsx';
+import { IconProyeccion } from './icons/ProyeccionIcons.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 export interface NavItem {
   id: SectionId;
   label: string;
   shortLabel: string;
-  iconSrc: string;
+  iconSrc?: string;
   isPhotoIcon?: boolean;
+  renderCustomIcon?: (className: string) => React.ReactNode;
   group: 'main' | 'planning' | 'system';
 }
 
@@ -72,6 +74,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Sueños y metas',
     shortLabel: 'Metas',
     iconSrc: ILLUSTRATIONS.metas,
+    group: 'planning',
+  },
+  {
+    id: 'proyeccion',
+    label: 'Proyección',
+    shortLabel: 'Proyec.',
+    renderCustomIcon: (className) => <IconProyeccion className={className} />,
     group: 'planning',
   },
   {
@@ -202,10 +211,12 @@ export function Navigation({
         }`}
       >
         <div className="relative shrink-0">
-          {item.isPhotoIcon ? (
-            <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-12 h-12" />
+          {item.renderCustomIcon ? (
+            item.renderCustomIcon('w-14 h-14')
+          ) : item.isPhotoIcon ? (
+            <PhotoIllustrationImg src={item.iconSrc || ''} alt="" framed className="w-14 h-14" />
           ) : (
-            <IllustrationImg src={item.iconSrc} alt="" className="w-12 h-12" />
+            <IllustrationImg src={item.iconSrc || ''} alt="" className="w-14 h-14" />
           )}
           {isAvisos && hasClaraAlerts && (
             <span
@@ -265,10 +276,12 @@ export function Navigation({
         }`}
       >
         <div className="relative">
-          {item.isPhotoIcon ? (
-            <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9" />
+          {item.renderCustomIcon ? (
+            item.renderCustomIcon('w-8 h-8 min-[360px]:w-9 min-[360px]:h-9')
+          ) : item.isPhotoIcon ? (
+            <PhotoIllustrationImg src={item.iconSrc || ''} alt="" className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9" />
           ) : (
-            <IllustrationImg src={item.iconSrc} alt="" className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9" />
+            <IllustrationImg src={item.iconSrc || ''} alt="" className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9" />
           )}
           {isAssistant && hasClaraAlerts && (
             <span
@@ -308,10 +321,12 @@ export function Navigation({
         }`}
       >
         <div className="relative">
-          {item.isPhotoIcon ? (
-            <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-10 h-10" />
+          {item.renderCustomIcon ? (
+            item.renderCustomIcon('w-12 h-12')
+          ) : item.isPhotoIcon ? (
+            <PhotoIllustrationImg src={item.iconSrc || ''} alt="" framed className="w-12 h-12" />
           ) : (
-            <IllustrationImg src={item.iconSrc} alt="" className="w-10 h-10" />
+            <IllustrationImg src={item.iconSrc || ''} alt="" className="w-12 h-12" />
           )}
           {isAvisos && hasClaraAlerts && (
             <span
@@ -421,7 +436,7 @@ export function Navigation({
             <IllustrationImg
               src={ILLUSTRATIONS.inicio}
               alt="Frasquito de ahorros"
-              className="w-14 h-14 shrink-0"
+              className="w-[72px] h-[72px] shrink-0"
             />
             <div className="min-w-0">
               <p className="font-display font-bold text-lg text-[#4A2E1B] leading-tight truncate">
@@ -739,27 +754,29 @@ export function Navigation({
                           onClick={() => handleSelectSection(item.id)}
                           className={`relative rounded-2xl border-2 transition-transform active:scale-95 cursor-pointer min-w-0 ${
                             isCompactSingle
-                              ? 'flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[68px]'
-                              : 'flex flex-col items-center justify-center gap-1.5 text-center p-2.5 min-h-[96px]'
+                              ? 'flex items-center justify-between gap-3 px-3.5 py-3 min-h-[82px]'
+                              : 'flex flex-col items-center justify-center gap-2 text-center p-3 min-h-[126px]'
                           } ${
                             active
                               ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D]'
                               : 'bg-[#FBF5E6] border-[#4A2E1B]/20 hover:border-[#4A2E1B]'
                           }`}
                         >
-                          <div className={`relative flex items-center ${isCompactSingle ? 'gap-3 min-w-0' : 'flex-col gap-1.5 max-w-full'}`}>
-                            {item.isPhotoIcon ? (
-                              <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-12 h-12" />
+                          <div className={`relative flex items-center ${isCompactSingle ? 'gap-3.5 min-w-0' : 'flex-col gap-2 max-w-full'}`}>
+                            {item.renderCustomIcon ? (
+                              item.renderCustomIcon('w-[72px] h-[72px]')
+                            ) : item.isPhotoIcon ? (
+                              <PhotoIllustrationImg src={item.iconSrc || ''} alt="" framed className="w-[72px] h-[72px]" />
                             ) : (
-                              <IllustrationImg src={item.iconSrc} alt="" className="w-12 h-12" />
+                              <IllustrationImg src={item.iconSrc || ''} alt="" className="w-[72px] h-[72px]" />
                             )}
                             {showAlertDot && (
                               <span
                                 aria-hidden="true"
-                                className="absolute -top-0.5 right-0 w-3 h-3 rounded-full bg-[#F58E3C] border-2 border-[#4A2E1B]"
+                                className="absolute -top-0.5 right-0 w-3.5 h-3.5 rounded-full bg-[#F58E3C] border-2 border-[#4A2E1B]"
                               />
                             )}
-                            <span className="font-display font-bold text-xs text-[#4A2E1B] leading-tight truncate max-w-full">
+                            <span className="font-display font-bold text-xs min-[380px]:text-[13px] text-[#4A2E1B] leading-tight truncate max-w-full">
                               {isCompactSingle ? 'Ajustes, tarifas y privacidad' : item.id === 'asistente' ? 'Clara' : item.label}
                             </span>
                           </div>

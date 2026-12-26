@@ -206,7 +206,7 @@ export function PresupuestoSection({
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="shrink-0 flex flex-wrap items-center justify-between md:justify-between gap-2">
         <div className="hidden md:flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-14 h-14 lg:w-16 lg:h-16" />
+          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-16 h-16 lg:w-20 lg:h-20" />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Presupuesto
@@ -262,7 +262,7 @@ export function PresupuestoSection({
                     <IllustrationImg
                       src={b.scope === 'general' ? ILLUSTRATIONS.estrella : ILLUSTRATIONS.presupuesto}
                       alt=""
-                      className="w-14 h-14 shrink-0"
+                      className="w-16 h-16 sm:w-20 sm:h-20 shrink-0"
                     />
                     <div className="min-w-0">
                       <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
@@ -399,7 +399,7 @@ export function PresupuestoSection({
           <div className="doodle-card w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-10 h-10" />
+                <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-14 h-14" />
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[#4A2E1B]">
                   {editing ? 'Editar presupuesto' : 'Nuevo presupuesto'}
                 </h2>

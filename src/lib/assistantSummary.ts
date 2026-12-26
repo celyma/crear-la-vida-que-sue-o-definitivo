@@ -163,8 +163,15 @@ export interface ClientAssistantRequestPayload {
   benchmarks?: {
     fetchedAt: string;
     monotributoVigencia: string;
+    monotributoSource?: string;
+    monotributoIsLive?: boolean;
     monotributoCatACapArs: number;
     monotributoCatATotalArs: number;
+    monotributoScales?: {
+      A: { annualCapArs: number; monthlyAvgCapArs: number; totalServicesArs: number; totalGoodsArs: number; sipaArs: number; obraSocialArs: number };
+      B: { annualCapArs: number; monthlyAvgCapArs: number; totalServicesArs: number; totalGoodsArs: number; sipaArs: number; obraSocialArs: number };
+      C: { annualCapArs: number; monthlyAvgCapArs: number; totalServicesArs: number; totalGoodsArs: number; sipaArs: number; obraSocialArs: number };
+    };
     inflationMonthlyPct: number;
     inflationMonthlyPeriod: string;
     inflationInterannualPct: number;
@@ -190,6 +197,18 @@ export interface ClientAssistantRequestPayload {
       moratoriaStatus?: string;
       officialSources?: string[];
       periodLabel: string;
+      isLive?: boolean;
+    };
+    realEstateGbaNorte?: {
+      periodLabel: string;
+      monoambienteRentArs?: number;
+      dosAmbientesRentArs?: number;
+      tresAmbientesRentArs?: number;
+      saleUsdPerM2?: number;
+      iclSummary?: string;
+      zonesSummary?: string;
+      sources?: string[];
+      source: string;
       isLive?: boolean;
     };
   } | null;
@@ -623,8 +642,36 @@ export function buildAssistantSummaryPayload(params: {
     ? {
         fetchedAt: benchmarks.fetchedAt,
         monotributoVigencia: benchmarks.monotributo.vigencia,
+        monotributoSource: benchmarks.monotributo.source,
+        monotributoIsLive: benchmarks.monotributo.isLive,
         monotributoCatACapArs: benchmarks.monotributo.scales.A.annualCapArs,
         monotributoCatATotalArs: benchmarks.monotributo.scales.A.totalServicesArs,
+        monotributoScales: {
+          A: {
+            annualCapArs: benchmarks.monotributo.scales.A.annualCapArs,
+            monthlyAvgCapArs: benchmarks.monotributo.scales.A.monthlyAvgCapArs,
+            totalServicesArs: benchmarks.monotributo.scales.A.totalServicesArs,
+            totalGoodsArs: benchmarks.monotributo.scales.A.totalGoodsArs,
+            sipaArs: benchmarks.monotributo.scales.A.sipaArs,
+            obraSocialArs: benchmarks.monotributo.scales.A.obraSocialArs,
+          },
+          B: {
+            annualCapArs: benchmarks.monotributo.scales.B.annualCapArs,
+            monthlyAvgCapArs: benchmarks.monotributo.scales.B.monthlyAvgCapArs,
+            totalServicesArs: benchmarks.monotributo.scales.B.totalServicesArs,
+            totalGoodsArs: benchmarks.monotributo.scales.B.totalGoodsArs,
+            sipaArs: benchmarks.monotributo.scales.B.sipaArs,
+            obraSocialArs: benchmarks.monotributo.scales.B.obraSocialArs,
+          },
+          C: {
+            annualCapArs: benchmarks.monotributo.scales.C.annualCapArs,
+            monthlyAvgCapArs: benchmarks.monotributo.scales.C.monthlyAvgCapArs,
+            totalServicesArs: benchmarks.monotributo.scales.C.totalServicesArs,
+            totalGoodsArs: benchmarks.monotributo.scales.C.totalGoodsArs,
+            sipaArs: benchmarks.monotributo.scales.C.sipaArs,
+            obraSocialArs: benchmarks.monotributo.scales.C.obraSocialArs,
+          },
+        },
         inflationMonthlyPct: benchmarks.inflation.monthlyPct,
         inflationMonthlyPeriod: benchmarks.inflation.monthlyPeriod,
         inflationInterannualPct: benchmarks.inflation.interannualPct,
@@ -681,6 +728,7 @@ export function buildAssistantSummaryPayload(params: {
               isLive: benchmarks.retirement.isLive,
             }
           : undefined,
+        realEstateGbaNorte: benchmarks.realEstateGbaNorte,
       }
     : null;
 

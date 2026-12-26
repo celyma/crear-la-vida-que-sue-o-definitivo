@@ -661,7 +661,7 @@ export function AgendaSection({
             }
           }}
           title={`${getAgendaKindLabel(item.kind)}: ${item.title} (arrastrá para reprogramar)`}
-          className={`group flex items-center gap-3 rounded-2xl border-2 px-3 py-2.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 shadow-[0_2px_0_rgba(74,46,27,0.08)] ${
+          className={`group relative flex items-center gap-3.5 sm:gap-4 rounded-2xl border-2 p-3 sm:p-3.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 shadow-[0_3px_0_rgba(74,46,27,0.09)] ${
             item.completed
               ? 'bg-[#F5EFE0] border-[#4A2E1B]/20 text-[#7B583E] line-through opacity-75'
               : item.category === 'cancelacion'
@@ -673,51 +673,53 @@ export function AgendaSection({
               : `${cat.bg} border-[#4A2E1B]/35 ${cat.text}`
           }`}
         >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              void onToggleComplete(item);
-            }}
-            aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
-            className="shrink-0 cursor-pointer hover:scale-110 transition-transform"
-          >
-            {item.completed ? (
-              <CheckCircle2 className="w-5 h-5 text-[#3C6E29]" />
-            ) : isTask ? (
-              <Circle className="w-5 h-5 text-[#7B583E]" />
-            ) : item.kind === 'reminder' ? (
-              <Bell className="w-5 h-5 text-[#C5422D]" />
-            ) : (
-              <Clock className="w-5 h-5 opacity-80" />
-            )}
-          </button>
-          <PhotoIllustrationImg
-            src={getAgendaItemIcon(item)}
-            alt={cat.label}
-            framed
-            className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
-          />
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-sm sm:text-[15px] font-display font-bold leading-snug truncate">
+          <div className="relative shrink-0">
+            <PhotoIllustrationImg
+              src={getAgendaItemIcon(item)}
+              alt={cat.label}
+              framed
+              className="w-20 h-20 sm:w-24 sm:h-24"
+            />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void onToggleComplete(item);
+              }}
+              aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
+              className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] shadow-xs flex items-center justify-center shrink-0 cursor-pointer hover:scale-110 transition-transform"
+            >
+              {item.completed ? (
+                <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
+              ) : isTask ? (
+                <Circle className="w-4 h-4 text-[#7B583E]" />
+              ) : item.kind === 'reminder' ? (
+                <Bell className="w-3.5 h-3.5 text-[#C5422D]" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 text-[#4A2E1B]" />
+              )}
+            </button>
+          </div>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="text-[15px] sm:text-base font-display font-bold leading-snug line-clamp-2">
               {item.title}
             </p>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold">
               {item.startTime && (
-                <span className="inline-flex items-center gap-0.5 opacity-90">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFDF7]/85 border border-[#4A2E1B]/20 text-[#4A2E1B] font-bold">
                   <Clock className="w-3 h-3" />
                   {item.startTime}
                   {item.endTime ? `–${item.endTime}` : ''}
                 </span>
               )}
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-[#4A2E1B]/15 bg-[#FFFDF7]/70 text-[#4A2E1B]`}>
+              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold border border-[#4A2E1B]/15 bg-[#FFFDF7]/80 text-[#4A2E1B]">
                 {cat.label}
               </span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${prio.badge}`}>
+              <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${prio.badge}`}>
                 {prio.label}
               </span>
               {item.location && (
-                <span className="inline-flex items-center gap-0.5 opacity-80 truncate max-w-[160px]">
+                <span className="inline-flex items-center gap-0.5 opacity-85 truncate max-w-[180px]">
                   <MapPin className="w-3 h-3 shrink-0" />
                   <span className="truncate">{item.location}</span>
                 </span>
@@ -727,7 +729,7 @@ export function AgendaSection({
           {item.syncState !== 'synced' && (
             <span
               title="Pendiente de sincronizar con Google Calendar"
-              className="w-2 h-2 rounded-full bg-[#F58E3C] shrink-0"
+              className="absolute top-2.5 right-2.5 w-2.5 h-2.5 rounded-full bg-[#F58E3C] shrink-0"
             />
           )}
         </div>
@@ -757,7 +759,7 @@ export function AgendaSection({
           }
         }}
         title={`${getAgendaKindLabel(item.kind)}: ${item.title} (arrastrá para reprogramar)`}
-        className={`group flex items-center gap-1.5 rounded-lg border px-1.5 py-1 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 ${
+        className={`group relative flex items-center gap-2 rounded-xl border px-1.5 py-1.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 ${
           item.completed
             ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 text-[#7B583E] line-through opacity-70'
             : item.category === 'cancelacion'
@@ -769,37 +771,45 @@ export function AgendaSection({
             : `${cat.bg} border-[#4A2E1B]/35 ${cat.text}`
         }`}
       >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            void onToggleComplete(item);
-          }}
-          aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
-          className="shrink-0 cursor-pointer hover:scale-110 transition-transform"
-        >
-          {item.completed ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#3C6E29]" />
-          ) : isTask ? (
-            <Circle className="w-3.5 h-3.5 text-[#7B583E]" />
-          ) : item.kind === 'reminder' ? (
-            <Bell className="w-3 h-3 text-[#C5422D]" />
-          ) : (
-            <Clock className="w-3 h-3 opacity-80" />
+        <div className="relative shrink-0">
+          <img
+            src={getAgendaItemIcon(item)}
+            alt=""
+            className={`${
+              compact ? 'w-7 h-7 rounded-lg' : 'w-12 h-12 rounded-xl'
+            } border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none`}
+            draggable={false}
+          />
+          {!compact && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void onToggleComplete(item);
+              }}
+              aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
+              className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-[#FFFDF7] border border-[#4A2E1B] flex items-center justify-center shrink-0 cursor-pointer hover:scale-110 transition-transform"
+            >
+              {item.completed ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#3C6E29]" />
+              ) : isTask ? (
+                <Circle className="w-3 h-3 text-[#7B583E]" />
+              ) : item.kind === 'reminder' ? (
+                <Bell className="w-3 h-3 text-[#C5422D]" />
+              ) : (
+                <Clock className="w-3 h-3 text-[#4A2E1B]" />
+              )}
+            </button>
           )}
-        </button>
-        <img
-          src={getAgendaItemIcon(item)}
-          alt=""
-          className={`${
-            compact ? 'w-5 h-5 rounded-md' : 'w-6 h-6 rounded-lg'
-          } border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none`}
-          draggable={false}
-        />
-        {!compact && item.startTime && (
-          <span className="text-[10.5px] font-bold shrink-0 opacity-85">{item.startTime}</span>
-        )}
-        <span className="text-[11px] font-semibold truncate flex-1">{item.title}</span>
+        </div>
+        <div className="min-w-0 flex-1">
+          {!compact && item.startTime && (
+            <span className="block text-[10.5px] font-bold opacity-85 leading-tight">{item.startTime}</span>
+          )}
+          <span className={`block font-semibold ${compact ? 'text-[11px] truncate' : 'text-xs leading-snug line-clamp-2'}`}>
+            {item.title}
+          </span>
+        </div>
         {item.syncState !== 'synced' && (
           <span
             title="Pendiente de sincronizar con Google Calendar"
@@ -819,7 +829,7 @@ export function AgendaSection({
             src={ILLUSTRATIONS.agenda}
             alt="Agenda y tareas"
             framed
-            className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0"
+            className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
           />
           <div className="min-w-0">
             <h1 className="font-display font-bold text-xl sm:text-2xl text-[#4A2E1B] leading-tight">
@@ -883,7 +893,7 @@ export function AgendaSection({
             src={ILLUSTRATIONS.contadoraAvatar}
             alt="Clara"
             framed
-            className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
+            className="w-16 h-16 sm:w-20 sm:h-20 shrink-0"
           />
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -1070,7 +1080,7 @@ export function AgendaSection({
                       if (dropTargetKey === `day:${cell.date}`) setDropTargetKey(null);
                     }}
                     onDrop={(e) => void handleDropOnDate(e, cell.date)}
-                    className={`min-h-[68px] sm:min-h-[96px] rounded-xl border p-1 sm:p-1.5 flex flex-col gap-1 transition-colors cursor-pointer min-w-0 ${
+                    className={`min-h-[82px] sm:min-h-[118px] rounded-xl border p-1 sm:p-1.5 flex flex-col gap-1 transition-colors cursor-pointer min-w-0 ${
                       isDropTarget
                         ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] border-dashed'
                         : isSelected
@@ -1082,7 +1092,7 @@ export function AgendaSection({
                         : 'bg-[#F5EFE0]/60 border-[#4A2E1B]/10 opacity-60'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between items-center gap-0.5 sm:gap-1">
                       <span
                         className={`text-xs sm:text-[13px] font-display font-bold leading-none ${
                           isToday
@@ -1092,105 +1102,107 @@ export function AgendaSection({
                       >
                         {dayNum}
                       </span>
-                      {(() => {
-                        let specialMatch = null as ReturnType<typeof matchSpecialCalendarEvent>;
-                        for (const ev of dayCal) {
-                          const m = matchSpecialCalendarEvent(ev);
-                          if (m) {
-                            specialMatch = m;
-                            break;
-                          }
-                        }
-                        if (!specialMatch) {
-                          for (const item of dayItems) {
-                            const m = matchSpecialCalendarEvent({
-                              title: item.title,
-                              description: item.description,
-                              startDate: item.date,
-                              kind: item.category === 'feriado' ? 'holiday' : undefined,
-                              category: item.category,
-                            });
+                      <div className="flex items-center justify-center gap-0.5 flex-wrap">
+                        {(() => {
+                          let specialMatch = null as ReturnType<typeof matchSpecialCalendarEvent>;
+                          for (const ev of dayCal) {
+                            const m = matchSpecialCalendarEvent(ev);
                             if (m) {
                               specialMatch = m;
                               break;
                             }
                           }
-                        }
-                        const hasDayOff =
-                          dayItems.some(
-                            (i) =>
-                              i.category === 'franco' ||
-                              isDayOffCalendarEvent({
+                          if (!specialMatch) {
+                            for (const item of dayItems) {
+                              const m = matchSpecialCalendarEvent({
+                                title: item.title,
+                                description: item.description,
+                                startDate: item.date,
+                                kind: item.category === 'feriado' ? 'holiday' : undefined,
+                                category: item.category,
+                              });
+                              if (m) {
+                                specialMatch = m;
+                                break;
+                              }
+                            }
+                          }
+                          const hasDayOff =
+                            dayItems.some(
+                              (i) =>
+                                i.category === 'franco' ||
+                                isDayOffCalendarEvent({
+                                  title: i.title,
+                                  description: i.description,
+                                  category: i.category,
+                                })
+                            ) || dayCal.some((e) => isDayOffCalendarEvent(e));
+                          const holidayCal = dayCal.find((e) => e.kind === 'holiday');
+                          if (specialMatch) {
+                            return (
+                              <PhotoIllustrationImg
+                                src={specialMatch.icon}
+                                alt={specialMatch.label}
+                                className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-[#4A2E1B]/20"
+                              />
+                            );
+                          }
+                          if (hasDayOff) {
+                            return (
+                              <PhotoIllustrationImg
+                                src={ILLUSTRATIONS.agendaNoTrabajo}
+                                alt="No trabajo"
+                                className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-[#4A2E1B]/20"
+                              />
+                            );
+                          }
+                          if (holidayCal) {
+                            return (
+                              <PhotoIllustrationImg
+                                src={getHolidayCalendarIcon(holidayCal)}
+                                alt="Feriado"
+                                className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-[#4A2E1B]/20"
+                              />
+                            );
+                          }
+                          return null;
+                        })()}
+                        {(() => {
+                          const hasMyBirthday =
+                            dayCal.some((e) => isMyBirthdayCalendarEvent(e)) ||
+                            dayItems.some((i) =>
+                              isMyBirthdayCalendarEvent({
                                 title: i.title,
                                 description: i.description,
-                                category: i.category,
+                                startDate: i.date,
+                                kind: i.category === 'cumpleanos' ? 'birthday' : undefined,
                               })
-                          ) || dayCal.some((e) => isDayOffCalendarEvent(e));
-                        const holidayCal = dayCal.find((e) => e.kind === 'holiday');
-                        if (specialMatch) {
-                          return (
-                            <PhotoIllustrationImg
-                              src={specialMatch.icon}
-                              alt={specialMatch.label}
-                              className="w-6 h-6 sm:w-7 sm:h-7"
-                            />
-                          );
-                        }
-                        if (hasDayOff) {
-                          return (
-                            <PhotoIllustrationImg
-                              src={ILLUSTRATIONS.agendaNoTrabajo}
-                              alt="No trabajo"
-                              className="w-6 h-6 sm:w-7 sm:h-7"
-                            />
-                          );
-                        }
-                        if (holidayCal) {
-                          return (
-                            <PhotoIllustrationImg
-                              src={getHolidayCalendarIcon(holidayCal)}
-                              alt="Feriado"
-                              className="w-6 h-6 sm:w-7 sm:h-7"
-                            />
-                          );
-                        }
-                        return null;
-                      })()}
-                      {(() => {
-                        const hasMyBirthday =
-                          dayCal.some((e) => isMyBirthdayCalendarEvent(e)) ||
-                          dayItems.some((i) =>
-                            isMyBirthdayCalendarEvent({
-                              title: i.title,
-                              description: i.description,
-                              startDate: i.date,
-                              kind: i.category === 'cumpleanos' ? 'birthday' : undefined,
-                            })
-                          );
-                        if (hasMyBirthday) {
-                          return (
-                            <PhotoIllustrationImg
-                              src={ILLUSTRATIONS.agendaMiCumpleanos}
-                              alt="Mi cumpleaños"
-                              className="w-6 h-6 sm:w-7 sm:h-7"
-                            />
-                          );
-                        }
-                        if (dayCal.some((e) => e.kind === 'birthday')) {
-                          return (
-                            <PhotoIllustrationImg
-                              src={ILLUSTRATIONS.cumpleanos}
-                              alt="Cumpleaños"
-                              className="w-6 h-6 sm:w-7 sm:h-7"
-                            />
-                          );
-                        }
-                        return null;
-                      })()}
+                            );
+                          if (hasMyBirthday) {
+                            return (
+                              <PhotoIllustrationImg
+                                src={ILLUSTRATIONS.agendaMiCumpleanos}
+                                alt="Mi cumpleaños"
+                                className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-[#4A2E1B]/20"
+                              />
+                            );
+                          }
+                          if (dayCal.some((e) => e.kind === 'birthday')) {
+                            return (
+                              <PhotoIllustrationImg
+                                src={ILLUSTRATIONS.cumpleanos}
+                                alt="Cumpleaños"
+                                className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-[#4A2E1B]/20"
+                              />
+                            );
+                          }
+                          return null;
+                        })()}
+                      </div>
                     </div>
 
                     {/* Desktop/Tablet chips */}
-                    <div className="hidden sm:flex flex-col gap-0.5 min-w-0">
+                    <div className="hidden sm:flex flex-col gap-1 min-w-0">
                       {dayItems.slice(0, 2).map((item) => renderItemChip(item, true))}
                       {dayItems.length < 2 &&
                         dayCal.slice(0, 2 - dayItems.length).map((ev) => {
@@ -1223,12 +1235,12 @@ export function AgendaSection({
                           return (
                           <div
                             key={ev.id}
-                            className={`flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10.5px] font-semibold truncate border ${chipTone}`}
+                            className={`flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[10.5px] font-semibold truncate border ${chipTone}`}
                           >
                             <PhotoIllustrationImg
                               src={getCalendarEventIcon(ev)}
                               alt=""
-                              className="w-3.5 h-3.5 shrink-0"
+                              className="w-6 h-6 shrink-0 rounded-md"
                             />
                             <span className="truncate">{ev.title}</span>
                           </div>
@@ -1296,52 +1308,54 @@ export function AgendaSection({
             {selectedDayItems.length === 0 &&
             selectedDayCalEvents.length === 0 &&
             selectedDayPayReminders.length === 0 ? (
-              <div className="py-5 text-center space-y-2 border-2 border-dashed border-[#4A2E1B]/15 rounded-2xl bg-[#FBF5E6]/60 px-3">
+              <div className="py-6 text-center space-y-2.5 border-2 border-dashed border-[#4A2E1B]/15 rounded-2xl bg-[#FBF5E6]/60 px-3">
                 <PhotoIllustrationImg
                   src={ILLUSTRATIONS.agendaEvento}
                   alt=""
                   framed
-                  className="w-16 h-16 mx-auto"
+                  className="w-24 h-24 mx-auto"
                 />
                 <p className="text-xs font-semibold text-[#7B583E]">
                   No tenés nada cargado este día. Tocá &ldquo;Sumar&rdquo; o arrastrá un elemento desde otro día.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {selectedDayItems.map((item) => {
                   const cat = getCategoryMeta(item.category);
                   const prio = getPriorityMeta(item.priority);
                   return (
                     <div
                       key={item.id}
-                      className={`p-2.5 rounded-2xl border-2 flex items-start gap-2.5 transition-colors ${
+                      className={`p-3 rounded-2xl border-2 flex items-center gap-3 transition-colors relative ${
                         item.completed
                           ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 opacity-75'
                           : 'bg-[#FFFDF7] border-[#4A2E1B]/25'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => void onToggleComplete(item)}
-                        aria-label={item.completed ? 'Marcar pendiente' : 'Marcar completado'}
-                        className="mt-0.5 shrink-0 cursor-pointer"
-                      >
-                        {item.completed ? (
-                          <CheckCircle2 className="w-5 h-5 text-[#3C6E29]" />
-                        ) : (
-                          <Circle className="w-5 h-5 text-[#7B583E]" />
-                        )}
-                      </button>
-                      <PhotoIllustrationImg
-                        src={getAgendaItemIcon(item)}
-                        alt=""
-                        framed
-                        className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="relative shrink-0">
+                        <PhotoIllustrationImg
+                          src={getAgendaItemIcon(item)}
+                          alt=""
+                          framed
+                          className="w-20 h-20"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void onToggleComplete(item)}
+                          aria-label={item.completed ? 'Marcar pendiente' : 'Marcar completado'}
+                          className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          {item.completed ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-[#7B583E]" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1.5 pr-6">
                         <p
-                          className={`text-sm font-display font-bold text-[#4A2E1B] leading-snug ${
+                          className={`text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B] leading-snug ${
                             item.completed ? 'line-through' : ''
                           }`}
                         >
@@ -1367,7 +1381,7 @@ export function AgendaSection({
                         type="button"
                         onClick={() => openEditModal(item)}
                         aria-label="Editar"
-                        className="p-1.5 rounded-full hover:bg-[#FCE79C] cursor-pointer shrink-0"
+                        className="absolute top-2 right-2 p-1.5 rounded-full hover:bg-[#FCE79C] cursor-pointer shrink-0"
                       >
                         <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
                       </button>
@@ -1378,19 +1392,19 @@ export function AgendaSection({
                 {selectedDayCalEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="p-2.5 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-start gap-2.5"
+                    className="p-3 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-center gap-3"
                   >
                     <PhotoIllustrationImg
                       src={getCalendarEventIcon(ev)}
                       alt=""
                       framed
-                      className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                      className="w-20 h-20 shrink-0"
                     />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-display font-bold text-[#4A2E1B] leading-snug">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B] leading-snug">
                         {ev.title}
                       </p>
-                      <p className="text-[11px] font-semibold text-[#7B583E]">
+                      <p className="text-xs font-semibold text-[#7B583E]">
                         Google Calendar {ev.startTimeLabel ? `· ${ev.startTimeLabel}` : '· Todo el día'}
                       </p>
                     </div>
@@ -1400,17 +1414,17 @@ export function AgendaSection({
                 {selectedDayPayReminders.map((r) => (
                   <div
                     key={r.id}
-                    className="p-2.5 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex items-start gap-2.5"
+                    className="p-3 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex items-center gap-3"
                   >
                     <PhotoIllustrationImg
                       src={ILLUSTRATIONS.avisos}
                       alt=""
                       framed
-                      className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                      className="w-20 h-20 shrink-0"
                     />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-display font-bold text-[#4A2E1B]">{r.name}</p>
-                      <p className="text-[11px] font-semibold text-[#7A2F22]">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B]">{r.name}</p>
+                      <p className="text-xs font-semibold text-[#7A2F22]">
                         Vencimiento mensual · {r.category}
                       </p>
                     </div>
@@ -1444,7 +1458,7 @@ export function AgendaSection({
 
       {/* WEEK VIEW */}
       {viewMode === 'week' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
           {weekDates.map((d) => {
             const isToday = d === todayStr;
             const isSelected = d === selectedDate;
@@ -1464,7 +1478,7 @@ export function AgendaSection({
                   if (dropTargetKey === `week:${d}`) setDropTargetKey(null);
                 }}
                 onDrop={(e) => void handleDropOnDate(e, d)}
-                className={`doodle-card p-2.5 min-h-[170px] flex flex-col gap-2 cursor-pointer transition-colors ${
+                className={`doodle-card p-3.5 min-h-[168px] flex flex-col gap-2.5 cursor-pointer transition-colors ${
                   isDrop
                     ? 'bg-[#FCE79C] border-dashed'
                     : isSelected
@@ -1474,8 +1488,8 @@ export function AgendaSection({
                     : 'bg-[#FFFDF7]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 pb-1 border-b border-[#4A2E1B]/10">
-                  <span className="font-display font-bold text-xs capitalize text-[#4A2E1B]">
+                <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-[#4A2E1B]/10">
+                  <span className="font-display font-bold text-sm capitalize text-[#4A2E1B]">
                     {formatAgendaDateEs(d)}
                   </span>
                   <button
@@ -1485,29 +1499,30 @@ export function AgendaSection({
                       openCreateModal({ date: d, kind: 'task' });
                     }}
                     aria-label={`Agregar el ${d}`}
-                    className="w-6 h-6 rounded-full bg-[#FCE79C] hover:bg-[#F6D55C] border border-[#4A2E1B]/40 flex items-center justify-center cursor-pointer"
+                    className="w-7 h-7 rounded-full bg-[#FCE79C] hover:bg-[#F6D55C] border border-[#4A2E1B]/40 flex items-center justify-center cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                    <Plus className="w-4 h-4 text-[#4A2E1B]" />
                   </button>
                 </div>
 
-                <div className="space-y-1.5 flex-1">
+                <div className="space-y-2 flex-1">
                   {dayItems.map((item) => renderItemChip(item))}
                   {dayCal.map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#FBF5E6] border border-[#4A2E1B]/20 px-1.5 py-1 text-[11px] font-semibold text-[#4A2E1B]"
+                      className="flex items-center gap-2.5 rounded-xl bg-[#FBF5E6] border border-[#4A2E1B]/20 p-2 text-xs font-semibold text-[#4A2E1B]"
                     >
                       <PhotoIllustrationImg
                         src={getCalendarEventIcon(ev)}
                         alt=""
-                        className="w-4 h-4 shrink-0"
+                        framed
+                        className="w-12 h-12 shrink-0"
                       />
-                      <span className="truncate">{ev.title}</span>
+                      <span className="line-clamp-2 leading-snug">{ev.title}</span>
                     </div>
                   ))}
                   {dayItems.length === 0 && dayCal.length === 0 && (
-                    <p className="text-[11px] text-[#7B583E]/70 italic pt-2">Libre</p>
+                    <p className="text-xs text-[#7B583E]/70 italic pt-2">Libre</p>
                   )}
                 </div>
               </div>
@@ -1518,9 +1533,9 @@ export function AgendaSection({
 
       {/* DAY VIEW */}
       {viewMode === 'day' && (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-          <div className="doodle-card p-3 sm:p-4 space-y-1">
-            <h2 className="font-display font-bold text-base text-[#4A2E1B] mb-2">
+        <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4">
+          <div className="doodle-card p-3 sm:p-4 space-y-1.5">
+            <h2 className="font-display font-bold text-base sm:text-lg text-[#4A2E1B] mb-2">
               Bloques horarios · Tocá una hora para agendar o arrastrá un evento
             </h2>
             <div className="divide-y divide-[#4A2E1B]/10">
@@ -1528,6 +1543,7 @@ export function AgendaSection({
                 const hourPrefix = hour.slice(0, 2);
                 const slotItems = selectedDayItems.filter((i) => i.startTime?.startsWith(hourPrefix));
                 const isDrop = dropTargetKey === `hour:${hour}`;
+                const hasItems = slotItems.length > 0;
                 return (
                   <div
                     key={hour}
@@ -1540,14 +1556,16 @@ export function AgendaSection({
                       if (dropTargetKey === `hour:${hour}`) setDropTargetKey(null);
                     }}
                     onDrop={(e) => void handleDropOnDate(e, selectedDate, hour)}
-                    className={`flex items-start gap-3 py-2.5 px-2.5 rounded-xl cursor-pointer transition-colors min-h-[64px] ${
+                    className={`flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 py-3 px-2 rounded-2xl cursor-pointer transition-colors ${
+                      hasItems ? 'min-h-[112px]' : 'min-h-[54px]'
+                    } ${
                       isDrop ? 'bg-[#FCE79C] ring-2 ring-[#4A2E1B] ring-inset' : 'hover:bg-[#FBF5E6]/80'
                     }`}
                   >
-                    <span className="w-12 shrink-0 text-xs sm:text-sm font-display font-bold text-[#7B583E] pt-3">
+                    <span className="self-start px-2.5 py-0.5 rounded-full bg-[#FBF5E6] border border-[#4A2E1B]/15 text-xs sm:text-sm font-display font-bold text-[#7B583E] sm:w-16 sm:text-center shrink-0 sm:mt-2">
                       {hour}
                     </span>
-                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                    <div className="flex-1 min-w-0 flex flex-col gap-2.5 w-full">
                       {slotItems.map((item) => renderItemChip(item, false, 'day'))}
                     </div>
                   </div>
@@ -1557,9 +1575,9 @@ export function AgendaSection({
           </div>
 
           <aside className="space-y-4">
-            <div className="doodle-card p-4 space-y-2.5">
+            <div className="doodle-card p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-sm text-[#4A2E1B]">
+                <h3 className="font-display font-bold text-base text-[#4A2E1B]">
                   Sin horario / Tareas del día
                 </h3>
                 <button
@@ -1573,7 +1591,7 @@ export function AgendaSection({
               {selectedDayItems.filter((i) => !i.startTime).length === 0 ? (
                 <p className="text-xs text-[#7B583E]">No hay tareas sin horario para hoy.</p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {selectedDayItems
                     .filter((i) => !i.startTime)
                     .map((item) => renderItemChip(item, false, 'day'))}
@@ -1582,20 +1600,25 @@ export function AgendaSection({
             </div>
 
             {selectedDayCalEvents.length > 0 && (
-              <div className="doodle-card p-4 space-y-2.5">
-                <h3 className="font-display font-bold text-sm text-[#4A2E1B]">Google Calendar</h3>
+              <div className="doodle-card p-4 space-y-3">
+                <h3 className="font-display font-bold text-base text-[#4A2E1B]">Google Calendar</h3>
                 <div className="space-y-2.5">
                   {selectedDayCalEvents.map((ev) => (
-                    <div key={ev.id} className="flex items-center gap-3">
+                    <div
+                      key={ev.id}
+                      className="flex items-center gap-3.5 p-2.5 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]"
+                    >
                       <PhotoIllustrationImg
                         src={getCalendarEventIcon(ev)}
                         alt=""
                         framed
-                        className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
+                        className="w-20 h-20 sm:w-[88px] sm:h-[88px] shrink-0"
                       />
-                      <div className="min-w-0">
-                        <p className="text-sm font-display font-bold text-[#4A2E1B] truncate">{ev.title}</p>
-                        <p className="text-xs text-[#7B583E]">
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[15px] font-display font-bold text-[#4A2E1B] leading-snug line-clamp-2">
+                          {ev.title}
+                        </p>
+                        <p className="text-xs font-semibold text-[#7B583E]">
                           {ev.startTimeLabel || 'Todo el día'}
                         </p>
                       </div>
@@ -1636,15 +1659,15 @@ export function AgendaSection({
         <div className="space-y-4">
           {/* Vaciado Mental */}
           <form onSubmit={handleBrainDumpSubmit} className="doodle-card p-4 bg-[#FFF8E3] space-y-2.5">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               <PhotoIllustrationImg
                 src={ILLUSTRATIONS.agendaTarea}
                 alt=""
                 framed
-                className="w-10 h-10 shrink-0"
+                className="w-16 h-16 sm:w-20 sm:h-20 shrink-0"
               />
               <div>
-                <h2 className="font-display font-bold text-base text-[#4A2E1B]">
+                <h2 className="font-display font-bold text-base sm:text-lg text-[#4A2E1B]">
                   Vaciado mental rápido
                 </h2>
                 <p className="text-xs text-[#7B583E]">
@@ -1684,7 +1707,7 @@ export function AgendaSection({
               <button
                 type="button"
                 onClick={() => setTaskCategoryFilter('all')}
-                className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer shrink-0 ${
+                className={`px-3.5 py-2 rounded-full text-xs font-display font-bold border-2 cursor-pointer shrink-0 ${
                   taskCategoryFilter === 'all'
                     ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
                     : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
@@ -1697,7 +1720,7 @@ export function AgendaSection({
                   key={cat.id}
                   type="button"
                   onClick={() => setTaskCategoryFilter(cat.id)}
-                  className={`inline-flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full text-xs font-display font-bold border-2 cursor-pointer shrink-0 ${
+                  className={`inline-flex items-center gap-2 pl-1.5 pr-3.5 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer shrink-0 ${
                     taskCategoryFilter === cat.id
                       ? `${cat.bg} border-[#4A2E1B] ${cat.text}`
                       : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'
@@ -1706,7 +1729,7 @@ export function AgendaSection({
                   <img
                     src={cat.icon}
                     alt=""
-                    className="w-6 h-6 rounded-lg border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none"
+                    className="w-8 h-8 rounded-lg border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none"
                     draggable={false}
                   />
                   <span>{cat.label}</span>
@@ -1747,70 +1770,73 @@ export function AgendaSection({
                       task.completed ? 'opacity-70 bg-[#F5EFE0]' : 'bg-[#FFFDF7]'
                     }`}
                   >
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        onClick={() => void onToggleComplete(task)}
-                        aria-label={task.completed ? 'Marcar pendiente' : 'Marcar completada'}
-                        className="mt-0.5 shrink-0 cursor-pointer"
-                      >
-                        {task.completed ? (
-                          <CheckCircle2 className="w-6 h-6 text-[#3C6E29]" />
-                        ) : (
-                          <Circle className="w-6 h-6 text-[#7B583E]" />
-                        )}
-                      </button>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                      <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                        <div className="relative shrink-0">
+                          <PhotoIllustrationImg
+                            src={getAgendaItemIcon(task)}
+                            alt=""
+                            framed
+                            className="w-20 h-20 sm:w-24 sm:h-24"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void onToggleComplete(task)}
+                            aria-label={task.completed ? 'Marcar pendiente' : 'Marcar completada'}
+                            className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            {task.completed ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
+                            ) : (
+                              <Circle className="w-4 h-4 text-[#7B583E]" />
+                            )}
+                          </button>
+                        </div>
 
-                      <PhotoIllustrationImg
-                        src={getAgendaItemIcon(task)}
-                        alt=""
-                        framed
-                        className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
-                      />
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p
-                          className={`font-display font-bold text-sm sm:text-base text-[#4A2E1B] ${
-                            task.completed ? 'line-through' : ''
-                          }`}
-                        >
-                          {task.title}
-                        </p>
-                        {task.description && (
-                          <p className="text-xs text-[#7B583E]">{task.description}</p>
-                        )}
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${cat.bg} ${cat.text}`}>
-                            {cat.label}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${prio.badge}`}>
-                            {prio.label}
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#7B583E]">
-                            {getAgendaKindLabel(task.kind)}
-                          </span>
-                          {task.date && (
-                            <span className="text-[11px] font-semibold text-[#63442F]">
-                              · {formatAgendaDateEs(task.date)}
-                            </span>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <p
+                            className={`font-display font-bold text-[15px] sm:text-base text-[#4A2E1B] leading-snug ${
+                              task.completed ? 'line-through' : ''
+                            }`}
+                          >
+                            {task.title}
+                          </p>
+                          {task.description && (
+                            <p className="text-xs text-[#7B583E] line-clamp-2">{task.description}</p>
                           )}
-                          {task.recurrence !== 'none' && (
-                            <span className="text-[11px] font-semibold text-[#63442F] inline-flex items-center gap-0.5">
-                              <Repeat className="w-3 h-3" />
-                              {RECURRENCE_LABELS[task.recurrence]}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${cat.bg} ${cat.text}`}>
+                              {cat.label}
                             </span>
-                          )}
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${prio.badge}`}>
+                              {prio.label}
+                            </span>
+                            <span className="text-[11px] font-semibold text-[#7B583E]">
+                              {getAgendaKindLabel(task.kind)}
+                            </span>
+                            {task.date && (
+                              <span className="text-[11px] font-semibold text-[#63442F]">
+                                · {formatAgendaDateEs(task.date)}
+                              </span>
+                            )}
+                            {task.recurrence !== 'none' && (
+                              <span className="text-[11px] font-semibold text-[#63442F] inline-flex items-center gap-0.5">
+                                <Repeat className="w-3 h-3" />
+                                {RECURRENCE_LABELS[task.recurrence]}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center justify-end gap-1.5 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-[#4A2E1B]/10 shrink-0">
                         {task.kind === 'task' && !task.completed && subSteps.length === 0 && (
                           <button
                             type="button"
                             disabled={splittingId === task.id}
                             onClick={() => void handleSplitIntoSteps(task)}
                             title="Dividir esta meta en pasos simples"
-                            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1.5 text-[11px] font-display font-bold cursor-pointer hidden sm:inline-flex items-center gap-1"
+                            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1.5 text-[11px] font-display font-bold cursor-pointer inline-flex items-center gap-1 mr-auto sm:mr-0"
                           >
                             {splittingId === task.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1903,7 +1929,7 @@ export function AgendaSection({
             className="doodle-card w-full max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-3.5">
                 <PhotoIllustrationImg
                   src={getAgendaItemIcon({
                     kind: draft.kind,
@@ -1914,9 +1940,9 @@ export function AgendaSection({
                   })}
                   alt=""
                   framed
-                  className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
+                  className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                 />
-                <h2 className="font-display font-bold text-lg text-[#4A2E1B]">
+                <h2 className="font-display font-bold text-lg sm:text-xl text-[#4A2E1B]">
                   {editingItem ? 'Editar en tu Agenda' : 'Nuevo en tu Agenda'}
                 </h2>
               </div>
@@ -1959,7 +1985,7 @@ export function AgendaSection({
                       date: draft.date,
                     })}
                     alt=""
-                    className="w-6 h-6 rounded-lg border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0"
+                    className="w-9 h-9 rounded-lg border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0"
                   />
                   <span>
                     {manualCategoryPicked ? 'Elegido' : 'Auto'} ·{' '}
@@ -2056,7 +2082,7 @@ export function AgendaSection({
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-5 gap-1.5 max-h-[296px] overflow-y-auto p-1.5 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]/60">
+              <div className="grid grid-cols-2 min-[380px]:grid-cols-3 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-[380px] overflow-y-auto p-2 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]/60">
                 {AGENDA_CATEGORIES.map((c) => {
                   const selected = (draft.category || 'personal') === c.id;
                   return (
@@ -2077,7 +2103,7 @@ export function AgendaSection({
                               : prev.recurrence || 'none',
                         }));
                       }}
-                      className={`flex flex-col items-center gap-1 p-1.5 rounded-2xl border-2 cursor-pointer transition-all active:scale-95 ${
+                      className={`flex flex-col items-center gap-1.5 p-2 rounded-2xl border-2 cursor-pointer transition-all active:scale-95 ${
                         selected
                           ? `${c.bg} border-[#4A2E1B] shadow-[0_2px_0_rgba(74,46,27,0.2)]`
                           : 'bg-[#FFFDF7] border-[#4A2E1B]/15 hover:border-[#4A2E1B]/45'
@@ -2086,10 +2112,10 @@ export function AgendaSection({
                       <img
                         src={c.icon}
                         alt=""
-                        className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none"
+                        className="w-20 h-20 sm:w-[88px] sm:h-[88px] rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none"
                         draggable={false}
                       />
-                      <span className="text-[10.5px] font-display font-bold text-[#4A2E1B] leading-tight text-center truncate max-w-full">
+                      <span className="text-[11px] font-display font-bold text-[#4A2E1B] leading-tight text-center truncate max-w-full">
                         {c.label}
                       </span>
                     </button>

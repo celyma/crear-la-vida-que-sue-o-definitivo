@@ -392,7 +392,7 @@ export function MetasSection({
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="shrink-0 flex flex-wrap items-center justify-end md:justify-between gap-2">
         <div className="hidden md:flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-14 h-14 lg:w-16 lg:h-16" />
+          <IllustrationImg src={ILLUSTRATIONS.metas} alt="" className="w-16 h-16 lg:w-20 lg:h-20" />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Sueños y metas
@@ -556,7 +556,7 @@ export function MetasSection({
                         <IllustrationImg
                           src={isCompleted ? ILLUSTRATIONS.exito : resolveGoalIllustrationSrc(goal)}
                           alt={goal.name}
-                          className="w-14 h-14 shrink-0"
+                          className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
@@ -728,7 +728,7 @@ export function MetasSection({
           <div className="doodle-card w-full sm:max-w-lg max-h-[94dvh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-10 h-10" />
+                <IllustrationImg src={ILLUSTRATIONS.crearMeta} alt="" className="w-14 h-14" />
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[#4A2E1B]">
                   {editingGoal ? 'Editar meta' : 'Nueva meta de ahorro'}
                 </h2>
@@ -764,8 +764,8 @@ export function MetasSection({
                           : 'bg-[#FBF5E6] border-transparent hover:border-[#4A2E1B]/30'
                       }`}
                     >
-                      <IllustrationImg src={opt.src} alt={opt.label} className="w-8 h-8" />
-                      <span className="text-[10px] font-bold text-center leading-tight truncate max-w-full">
+                      <IllustrationImg src={opt.src} alt={opt.label} className="w-14 h-14 sm:w-16 sm:h-16" />
+                      <span className="text-[11px] font-bold text-center leading-tight truncate max-w-full">
                         {opt.label}
                       </span>
                     </button>

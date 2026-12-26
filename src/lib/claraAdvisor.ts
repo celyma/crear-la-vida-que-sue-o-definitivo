@@ -1489,7 +1489,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     return 'hourly_rate';
   }
   if (
-    /\b(costo\s+de\s+vida|canasta\s+basica|cbt|cba|cuanto\s+cuesta\s+vivir|cuanto\s+necesito\s+para\s+vivir|inflacion)\b/.test(
+    /\b(costo\s+de\s+vida|canasta\s+basica|cbt|cba|cuanto\s+cuesta\s+vivir|cuanto\s+necesito\s+para\s+vivir|inflacion|alquil\w*|inmobili\w*|propiedad\w*|depto\w*|departamento\w*|monoambiente\w*|zona\s+norte|gran\s+buenos\s+aires|gba|san\s+isidro|vicente\s+lopez|tigre|san\s+martin|zonaprop|argenprop|metro\s+cuadrado)\b/.test(
       norm
     )
   ) {
@@ -3048,6 +3048,36 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
   // 3) COSTO DE VIDA HOY EN ARGENTINA / INFLACIÓN + CUESTIONAMIENTOS
   if (topic === 'cost_of_living') {
+    const asksRealEstate =
+      /\b(alquil\w*|inmobili\w*|propiedad\w*|depto\w*|departamento\w*|monoambiente\w*|zona\s+norte|gran\s+buenos\s+aires|gba|san\s+isidro|vicente\s+lopez|tigre|san\s+martin|zonaprop|argenprop|metro\s+cuadrado|venta)\b/.test(
+        normQ
+      );
+    if (asksRealEstate) {
+      const re = bm.realEstateGbaNorte;
+      if (re && (re.monoambienteRentArs || re.dosAmbientesRentArs || re.saleUsdPerM2)) {
+        const parts: string[] = [];
+        if (re.monoambienteRentArs) {
+          parts.push(`monoambiente desde ~**${formatMoney(re.monoambienteRentArs, 'ARS')}**/mes`);
+        }
+        if (re.dosAmbientesRentArs) {
+          parts.push(`2 ambientes ~**${formatMoney(re.dosAmbientesRentArs, 'ARS')}**/mes`);
+        }
+        if (re.tresAmbientesRentArs) {
+          parts.push(`3 ambientes ~**${formatMoney(re.tresAmbientesRentArs, 'ARS')}**/mes`);
+        }
+        if (re.saleUsdPerM2) {
+          parts.push(`venta promedio ~**US$ ${Math.round(re.saleUsdPerM2)}/m²**`);
+        }
+        const iclNote = re.iclSummary ? ` ${re.iclSummary}` : '';
+        return {
+          reply: `Según mi última referencia guardada de **GBA Norte** (${re.periodLabel}): ${parts.join(', ')}.${iclNote} Cuando vuelvas a tener Wi-Fi te lo chequeo actualizado al día en Zonaprop y Argenprop.`,
+        };
+      }
+      return {
+        reply: `Para darte valores precisos y actuales de alquiler o venta en **Gran Buenos Aires Norte** necesito buscar en vivo con Wi-Fi; apenas tengas conexión te reviso monoambientes, 2 y 3 ambientes y el USD/m² en Zonaprop y Argenprop.`,
+      };
+    }
+
     const cbtAdult = bm.costOfLiving.cbtAdultArs;
     const cbtFamily = bm.costOfLiving.cbtFamilyArs;
     const ipcMes = bm.inflation.monthlyPct.toLocaleString('es-AR', { maximumFractionDigits: 1 });
@@ -3975,6 +4005,25 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
       };
     }
 
+    const asksMultipleLower =
+      /\b(menores|primeras|todas|cuadro|tabla|escalas|a\s*,?\s*b\s*(?:y|,)?\s*c)\b/.test(normQ) &&
+      !/\b(cat\.?\s*c|categoria c|cat\.?\s*b|categoria b|cat\.?\s*a|categoria a)\b/.test(normQ);
+
+    if (asksMultipleLower) {
+      return {
+        reply: `En el **Monotributo categorías menores** (vigencia ${bm.monotributo.vigencia}, vence el ${MONOTRIBUTO_DUE_DAY}) los valores mensuales de servicios son: **Cat. A** ${formatMoney(
+          monoScales.A.totalServicesArs,
+          'ARS'
+        )} (tope anual ${formatMoney(monoScales.A.annualCapArs, 'ARS')}), **Cat. B** ${formatMoney(
+          monoScales.B.totalServicesArs,
+          'ARS'
+        )} (tope ${formatMoney(monoScales.B.annualCapArs, 'ARS')}) y **Cat. C** ${formatMoney(
+          monoScales.C.totalServicesArs,
+          'ARS'
+        )} (tope ${formatMoney(monoScales.C.annualCapArs, 'ARS')}).`,
+      };
+    }
+
     return {
       reply: pickNatural(
         [
@@ -4022,6 +4071,21 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
           asUsd,
           'USD'
         )} oficial** o **${formatMoney(asEur, 'EUR')}**.`,
+      };
+    }
+
+    const asksWhichBetter = /\b(conviene|conveniente|mejor|diferencia|cual\s+(?:uso|me\s+conviene|elegir)|mep\s+o\s+oficial|oficial\s+o\s+mep|mep\s+u\s+oficial)\b/.test(
+      normQ
+    );
+    if (asksWhichBetter) {
+      const ofVenta = ratesData.rates.ARS;
+      const mepVenta = ratesData.mepVenta || 0;
+      const spreadNote =
+        mepVenta > 0 && ofVenta > 0
+          ? ` (hoy Oficial **${arsPerUsd}** vs MEP **${formatMoney(mepVenta, 'ARS')}**, brecha del **${Math.round(((mepVenta - ofVenta) / ofVenta) * 100)}%**)`
+          : ` (hoy Oficial **${arsPerUsd}**${mepText})`;
+      return {
+        reply: `Para **ahorrar, proyectar metas y depósitos en dólares**, en general te conviene el **Dólar MEP** porque es legal, sin tope y refleja el valor real de compra${spreadNote}. Usá el **Oficial** solo como referencia contable o de facturación exterior; y para compras con tarjeta afuera, casi siempre rinde comprar MEP y pagar el resumen en dólares.`,
       };
     }
 
