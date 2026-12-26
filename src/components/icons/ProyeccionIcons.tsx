@@ -163,25 +163,23 @@ export function IconVivienda({ className = 'w-16 h-16' }: KawaiiIconProps) {
   );
 }
 
-/** 6. Meta personalizada: diana con flecha y estrella fugaz kawaii */
+/** 6. Meta personalizada / Otra meta: sticker de diana kawaii enviado por la usuaria */
 export function IconMetaCustom({ className = 'w-16 h-16' }: KawaiiIconProps) {
   return (
-    <StickerBase className={className} title="Meta personalizada">
-      <circle cx="48" cy="48" r="43" fill="#FCE7F3" stroke={STROKE} strokeWidth="2.8" />
-      {/* Target rings */}
-      <circle cx="46" cy="51" r="26" fill="#FF7F50" stroke={STROKE} strokeWidth="2.8" />
-      <circle cx="46" cy="51" r="19" fill="#FFFDF5" stroke={STROKE} strokeWidth="2.4" />
-      <circle cx="46" cy="51" r="12" fill="#FF9F43" stroke={STROKE} strokeWidth="2.4" />
-      {/* Bullseye kawaii face */}
-      <circle cx="42.5" cy="49.5" r="1.8" fill={STROKE} />
-      <circle cx="49.5" cy="49.5" r="1.8" fill={STROKE} />
-      <path d="M43.5 54C45 55.8 47 55.8 48.5 54" stroke={STROKE} strokeWidth="2" strokeLinecap="round" />
-      {/* Arrow */}
-      <line x1="48" y1="49" x2="73" y2="24" stroke={STROKE} strokeWidth="3.2" strokeLinecap="round" />
-      <path d="M68 29L68 20L76 21M68 29L77 29L76 21" fill="#FFF3B0" stroke={STROKE} strokeWidth="2" strokeLinejoin="round" />
-      {/* Shooting star sparkle */}
-      <path d="M22 21L24.2 26.5L30 27L25.5 30.8L27 36.5L22 33.4L17 36.5L18.5 30.8L14 27L19.8 26.5Z" fill="#FFD166" stroke={STROKE} strokeWidth="2" strokeLinejoin="round" />
-    </StickerBase>
+    <span
+      className={`relative inline-flex items-center justify-center aspect-square overflow-hidden rounded-[22%] bg-[#FAF5EF] shrink-0 select-none ${className}`}
+      role="img"
+      aria-label="Otra meta"
+    >
+      <img
+        src={ILLUSTRATIONS.crearMeta}
+        alt="Otra meta"
+        draggable={false}
+        loading="eager"
+        decoding="async"
+        className="block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[168%] h-[224%] max-w-none pointer-events-none select-none"
+      />
+    </span>
   );
 }
 
@@ -249,7 +247,6 @@ export const PROYECCION_ICON_OPTIONS: {
 }[] = [
   { key: 'monoambiente', label: 'Monoambiente' },
   { key: 'jubilacion', label: 'Jubilación' },
-  { key: 'fondo_emergencia', label: 'Emergencia' },
   { key: 'viaje', label: 'Viaje' },
   { key: 'vivienda', label: 'Vivienda' },
   { key: 'meta_custom', label: 'Meta libre' },

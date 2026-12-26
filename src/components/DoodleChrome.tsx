@@ -41,10 +41,17 @@ export function IllustrationImg({
     setResolvedSrc(src);
   }, [src]);
 
-  if (resolvedSrc === ILLUSTRATIONS.mudarmeSola) {
+  const customCrop =
+    resolvedSrc === ILLUSTRATIONS.mudarmeSola
+      ? { bg: 'bg-[#FAF7EE]', sizeClass: 'w-[155%] h-[207%]' }
+      : resolvedSrc === ILLUSTRATIONS.crearMeta
+      ? { bg: 'bg-[#FAF5EF]', sizeClass: 'w-[168%] h-[224%]' }
+      : null;
+
+  if (customCrop) {
     return (
       <span
-        className={`relative inline-flex items-center justify-center aspect-square overflow-hidden rounded-[22%] bg-[#FAF7EE] shrink-0 select-none ${className}`}
+        className={`relative inline-flex items-center justify-center aspect-square overflow-hidden rounded-[22%] ${customCrop.bg} shrink-0 select-none ${className}`}
         role={alt ? 'img' : undefined}
         aria-label={alt || undefined}
         aria-hidden={alt ? undefined : true}
@@ -56,7 +63,7 @@ export function IllustrationImg({
           draggable={false}
           loading="eager"
           decoding="async"
-          className="block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[155%] h-[207%] max-w-none pointer-events-none select-none"
+          className={`block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${customCrop.sizeClass} max-w-none pointer-events-none select-none`}
         />
       </span>
     );

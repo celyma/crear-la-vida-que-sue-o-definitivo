@@ -16,8 +16,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AvatarClaraProyeccion,
-  IconFondoEmergencia,
   IconJubilacion,
   IconMetaCustom,
   IconMonoambiente,
@@ -757,10 +755,9 @@ export function ProyeccionSection({
       {/* Active Goals or Empty State */}
       {projections.length === 0 ? (
         <section className="doodle-card bg-[#FFFDF5] p-5 sm:p-8 text-center space-y-5">
-          <div className="flex items-center justify-center gap-3 sm:gap-5 flex-wrap">
-            <IconMonoambiente className="w-20 h-20 sm:w-24 sm:h-24" />
-            <AvatarClaraProyeccion className="w-24 h-24 sm:w-28 sm:h-28" />
-            <IconJubilacion className="w-20 h-20 sm:w-24 sm:h-24" />
+          <div className="flex items-center justify-center gap-4 sm:gap-6 flex-wrap">
+            <IconMonoambiente className="w-24 h-24 sm:w-28 sm:h-28" />
+            <IconJubilacion className="w-24 h-24 sm:w-28 sm:h-28" />
           </div>
           <div className="max-w-lg mx-auto space-y-1.5">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[#3D2C2E]">
@@ -771,12 +768,11 @@ export function ProyeccionSection({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 max-w-4xl mx-auto pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl mx-auto pt-1">
             {(
               [
                 { key: 'monoambiente', Icon: IconMonoambiente },
                 { key: 'jubilacion', Icon: IconJubilacion },
-                { key: 'fondo_emergencia', Icon: IconFondoEmergencia },
                 { key: 'personalizada', Icon: IconMetaCustom },
               ] as const
             ).map(({ key, Icon }) => (
@@ -934,9 +930,8 @@ export function ProyeccionSection({
                 </div>
 
                 {/* Compact Clara note */}
-                <div className="rounded-2xl border-2 border-[#3D2C2E]/20 bg-[#FFFDF5] px-3 py-2 flex items-start gap-2.5">
-                  <AvatarClaraProyeccion className="w-11 h-11 shrink-0" />
-                  <p className="text-xs text-[#543E3F] leading-snug line-clamp-2 pt-0.5">
+                <div className="rounded-2xl border-2 border-[#3D2C2E]/20 bg-[#FFFDF5] px-3.5 py-2.5">
+                  <p className="text-xs text-[#543E3F] leading-snug line-clamp-2">
                     <strong className="font-display text-[#3D2C2E]">Clara:</strong> {diag.headline}.{' '}
                     {diag.tip}
                   </p>
@@ -1014,12 +1009,11 @@ export function ProyeccionSection({
             </div>
 
             {modalStep === 'templates' && !editingGoal ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 {(
                   [
                     { key: 'monoambiente', Icon: IconMonoambiente },
                     { key: 'jubilacion', Icon: IconJubilacion },
-                    { key: 'fondo_emergencia', Icon: IconFondoEmergencia },
                     { key: 'personalizada', Icon: IconMetaCustom },
                   ] as const
                 ).map(({ key, Icon }) => (
@@ -1438,7 +1432,7 @@ export function ProyeccionSection({
 
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-bold text-[#543E3F]">Elegí tu sticker kawaii</p>
-                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                         {PROYECCION_ICON_OPTIONS.map((opt) => (
                           <button
                             key={opt.key}
@@ -1786,19 +1780,16 @@ export function ProyeccionSection({
 
             {/* Bloque de diagnóstico de Clara */}
             <div className="rounded-3xl border-[2.5px] border-[#3D2C2E] bg-[#FFF3B0]/70 p-4 space-y-3">
-              <div className="flex items-start gap-3">
-                <AvatarClaraProyeccion className="w-20 h-20 shrink-0" />
-                <div className="min-w-0 space-y-1.5">
-                  <p className="font-display font-bold text-base text-[#3D2C2E] leading-tight">
-                    {detailMetrics.diagnostic.headline}
-                  </p>
-                  <p className="text-xs sm:text-sm text-[#4D383A] leading-relaxed">
-                    {detailMetrics.diagnostic.body}
-                  </p>
-                  <p className="text-xs font-semibold text-[#6F5347] leading-relaxed">
-                    Tip de Clara: {detailMetrics.diagnostic.tip}
-                  </p>
-                </div>
+              <div className="space-y-1.5">
+                <p className="font-display font-bold text-base text-[#3D2C2E] leading-tight">
+                  {detailMetrics.diagnostic.headline}
+                </p>
+                <p className="text-xs sm:text-sm text-[#4D383A] leading-relaxed">
+                  {detailMetrics.diagnostic.body}
+                </p>
+                <p className="text-xs font-semibold text-[#6F5347] leading-relaxed">
+                  Tip de Clara: {detailMetrics.diagnostic.tip}
+                </p>
               </div>
 
               <button
