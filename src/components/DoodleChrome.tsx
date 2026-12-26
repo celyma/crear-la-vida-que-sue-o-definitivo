@@ -54,7 +54,7 @@ export function IllustrationImg({
       }}
       className={`${className} max-w-full max-h-full ${
         isPhoto
-          ? 'object-cover rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4]'
+          ? 'object-contain rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4]'
           : 'object-contain'
       } object-center select-none pointer-events-none shrink-0`}
       draggable={false}
@@ -95,7 +95,7 @@ export function PhotoIllustrationImg({
             setResolvedSrc(ILLUSTRATIONS.estrella);
           }
         }}
-        className="w-full h-full object-cover object-center scale-[1.05] select-none pointer-events-none"
+        className="w-full h-full object-contain object-center select-none pointer-events-none"
         draggable={false}
         loading="eager"
         decoding="async"
@@ -224,13 +224,13 @@ export function EmptyStateCard({
           src={illustration}
           alt={title}
           framed
-          className="w-20 h-20 sm:w-24 sm:h-24"
+          className="w-24 h-24 sm:w-28 sm:h-28"
         />
       ) : (
         <IllustrationImg
           src={illustration}
           alt={title}
-          className="w-20 h-20 sm:w-24 sm:h-24"
+          className="w-24 h-24 sm:w-28 sm:h-28"
         />
       )}
       <div className="space-y-1 max-w-md">
@@ -311,9 +311,9 @@ export function ConfirmModal({
         <div className="flex items-start gap-3">
           {illustration &&
             (/\.(jpe?g|webp)$/i.test(illustration) ? (
-              <PhotoIllustrationImg src={illustration} alt="" framed className="w-14 h-14 shrink-0" />
+              <PhotoIllustrationImg src={illustration} alt="" framed className="w-16 h-16 shrink-0" />
             ) : (
-              <IllustrationImg src={illustration} alt="" className="w-14 h-14 shrink-0" />
+              <IllustrationImg src={illustration} alt="" className="w-16 h-16 shrink-0" />
             ))}
           <div className="space-y-1">
             <h3 className="font-display text-lg font-bold text-[#4A2E1B]">{title}</h3>

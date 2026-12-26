@@ -309,7 +309,7 @@ export function AvisosSection({
             src={ILLUSTRATIONS.avisos}
             alt="Avisos y tareas"
             framed
-            className="w-12 h-12 lg:w-14 lg:h-14"
+            className="w-14 h-14 lg:w-16 lg:h-16"
           />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
@@ -333,7 +333,7 @@ export function AvisosSection({
             src={ILLUSTRATIONS.agenda}
             alt=""
             framed
-            className="w-10 h-10 shrink-0"
+            className="w-12 h-12 shrink-0"
           />
           <div className="min-w-0">
             <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
@@ -620,7 +620,7 @@ export function AvisosSection({
                               : 'Feriado'
                           }
                           framed
-                          className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+                          className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
                         />
                       );
                     })()}
@@ -712,7 +712,8 @@ export function AvisosSection({
                         ? 'No trabajo'
                         : 'Feriado'
                     }
-                    className="w-8 h-8 rounded-xl shrink-0"
+                    framed
+                    className="w-11 h-11 rounded-xl shrink-0"
                   />
                 );
               })()}
@@ -913,7 +914,8 @@ export function AvisosSection({
                                 ? 'No trabajo'
                                 : 'Feriado'
                             }
-                            className="w-7 h-7 rounded-lg shrink-0"
+                            framed
+                            className="w-10 h-10 rounded-xl shrink-0"
                           />
                         );
                       })()}

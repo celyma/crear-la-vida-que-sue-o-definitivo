@@ -632,9 +632,108 @@ export function AgendaSection({
     }
   };
 
-  const renderItemChip = (item: AgendaItem, compact = false) => {
+  const renderItemChip = (item: AgendaItem, compact = false, variant: 'chip' | 'day' = 'chip') => {
     const cat = getCategoryMeta(item.category);
     const isTask = item.kind === 'task';
+
+    if (variant === 'day') {
+      const prio = getPriorityMeta(item.priority);
+      return (
+        <div
+          key={item.id}
+          draggable
+          onDragStart={(e) => handleDragStart(e, item.id)}
+          onDragEnd={() => {
+            setDraggingId(null);
+            setDropTargetKey(null);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            openEditModal(item);
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              openEditModal(item);
+            }
+          }}
+          title={`${getAgendaKindLabel(item.kind)}: ${item.title} (arrastrá para reprogramar)`}
+          className={`group flex items-center gap-3 rounded-2xl border-2 px-3 py-2.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 shadow-[0_2px_0_rgba(74,46,27,0.08)] ${
+            item.completed
+              ? 'bg-[#F5EFE0] border-[#4A2E1B]/20 text-[#7B583E] line-through opacity-75'
+              : item.category === 'cancelacion'
+              ? 'bg-[#F5E2DF]/85 border-[#C5422D]/40 text-[#8C3226] line-through opacity-85'
+              : isTask
+              ? 'bg-[#FFFDF7] border-dashed border-[#4A2E1B]/45 text-[#4A2E1B]'
+              : item.kind === 'reminder'
+              ? 'bg-[#FAD3CB]/65 border-[#C5422D]/40 text-[#4A2E1B]'
+              : `${cat.bg} border-[#4A2E1B]/35 ${cat.text}`
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void onToggleComplete(item);
+            }}
+            aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
+            className="shrink-0 cursor-pointer hover:scale-110 transition-transform"
+          >
+            {item.completed ? (
+              <CheckCircle2 className="w-5 h-5 text-[#3C6E29]" />
+            ) : isTask ? (
+              <Circle className="w-5 h-5 text-[#7B583E]" />
+            ) : item.kind === 'reminder' ? (
+              <Bell className="w-5 h-5 text-[#C5422D]" />
+            ) : (
+              <Clock className="w-5 h-5 opacity-80" />
+            )}
+          </button>
+          <PhotoIllustrationImg
+            src={getAgendaItemIcon(item)}
+            alt={cat.label}
+            framed
+            className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
+          />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="text-sm sm:text-[15px] font-display font-bold leading-snug truncate">
+              {item.title}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+              {item.startTime && (
+                <span className="inline-flex items-center gap-0.5 opacity-90">
+                  <Clock className="w-3 h-3" />
+                  {item.startTime}
+                  {item.endTime ? `–${item.endTime}` : ''}
+                </span>
+              )}
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-[#4A2E1B]/15 bg-[#FFFDF7]/70 text-[#4A2E1B]`}>
+                {cat.label}
+              </span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${prio.badge}`}>
+                {prio.label}
+              </span>
+              {item.location && (
+                <span className="inline-flex items-center gap-0.5 opacity-80 truncate max-w-[160px]">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{item.location}</span>
+                </span>
+              )}
+            </div>
+          </div>
+          {item.syncState !== 'synced' && (
+            <span
+              title="Pendiente de sincronizar con Google Calendar"
+              className="w-2 h-2 rounded-full bg-[#F58E3C] shrink-0"
+            />
+          )}
+        </div>
+      );
+    }
+
     return (
       <div
         key={item.id}
@@ -658,7 +757,7 @@ export function AgendaSection({
           }
         }}
         title={`${getAgendaKindLabel(item.kind)}: ${item.title} (arrastrá para reprogramar)`}
-        className={`group flex items-center gap-1 rounded-lg border px-1.5 py-0.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 ${
+        className={`group flex items-center gap-1.5 rounded-lg border px-1.5 py-1 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 ${
           item.completed
             ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 text-[#7B583E] line-through opacity-70'
             : item.category === 'cancelacion'
@@ -692,11 +791,13 @@ export function AgendaSection({
         <img
           src={getAgendaItemIcon(item)}
           alt=""
-          className="w-4 h-4 rounded-full border border-[#4A2E1B]/25 bg-[#FAF4E4] object-cover shrink-0 select-none pointer-events-none"
+          className={`${
+            compact ? 'w-5 h-5 rounded-md' : 'w-6 h-6 rounded-lg'
+          } border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none`}
           draggable={false}
         />
         {!compact && item.startTime && (
-          <span className="text-[10px] font-bold shrink-0 opacity-80">{item.startTime}</span>
+          <span className="text-[10.5px] font-bold shrink-0 opacity-85">{item.startTime}</span>
         )}
         <span className="text-[11px] font-semibold truncate flex-1">{item.title}</span>
         {item.syncState !== 'synced' && (
@@ -718,7 +819,7 @@ export function AgendaSection({
             src={ILLUSTRATIONS.agenda}
             alt="Agenda y tareas"
             framed
-            className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
+            className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0"
           />
           <div className="min-w-0">
             <h1 className="font-display font-bold text-xl sm:text-2xl text-[#4A2E1B] leading-tight">
@@ -782,7 +883,7 @@ export function AgendaSection({
             src={ILLUSTRATIONS.contadoraAvatar}
             alt="Clara"
             framed
-            className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
+            className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
           />
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -1031,7 +1132,7 @@ export function AgendaSection({
                             <PhotoIllustrationImg
                               src={specialMatch.icon}
                               alt={specialMatch.label}
-                              className="w-5 h-5"
+                              className="w-6 h-6 sm:w-7 sm:h-7"
                             />
                           );
                         }
@@ -1040,7 +1141,7 @@ export function AgendaSection({
                             <PhotoIllustrationImg
                               src={ILLUSTRATIONS.agendaNoTrabajo}
                               alt="No trabajo"
-                              className="w-5 h-5"
+                              className="w-6 h-6 sm:w-7 sm:h-7"
                             />
                           );
                         }
@@ -1049,7 +1150,7 @@ export function AgendaSection({
                             <PhotoIllustrationImg
                               src={getHolidayCalendarIcon(holidayCal)}
                               alt="Feriado"
-                              className="w-5 h-5"
+                              className="w-6 h-6 sm:w-7 sm:h-7"
                             />
                           );
                         }
@@ -1071,7 +1172,7 @@ export function AgendaSection({
                             <PhotoIllustrationImg
                               src={ILLUSTRATIONS.agendaMiCumpleanos}
                               alt="Mi cumpleaños"
-                              className="w-5 h-5"
+                              className="w-6 h-6 sm:w-7 sm:h-7"
                             />
                           );
                         }
@@ -1080,7 +1181,7 @@ export function AgendaSection({
                             <PhotoIllustrationImg
                               src={ILLUSTRATIONS.cumpleanos}
                               alt="Cumpleaños"
-                              className="w-5 h-5"
+                              className="w-6 h-6 sm:w-7 sm:h-7"
                             />
                           );
                         }
@@ -1199,7 +1300,8 @@ export function AgendaSection({
                 <PhotoIllustrationImg
                   src={ILLUSTRATIONS.agendaEvento}
                   alt=""
-                  className="w-12 h-12 mx-auto"
+                  framed
+                  className="w-16 h-16 mx-auto"
                 />
                 <p className="text-xs font-semibold text-[#7B583E]">
                   No tenés nada cargado este día. Tocá &ldquo;Sumar&rdquo; o arrastrá un elemento desde otro día.
@@ -1235,7 +1337,7 @@ export function AgendaSection({
                         src={getAgendaItemIcon(item)}
                         alt=""
                         framed
-                        className="w-10 h-10 shrink-0"
+                        className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
                       />
                       <div className="min-w-0 flex-1 space-y-1">
                         <p
@@ -1282,7 +1384,7 @@ export function AgendaSection({
                       src={getCalendarEventIcon(ev)}
                       alt=""
                       framed
-                      className="w-9 h-9 shrink-0"
+                      className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-display font-bold text-[#4A2E1B] leading-snug">
@@ -1303,7 +1405,8 @@ export function AgendaSection({
                     <PhotoIllustrationImg
                       src={ILLUSTRATIONS.avisos}
                       alt=""
-                      className="w-9 h-9 shrink-0"
+                      framed
+                      className="w-11 h-11 sm:w-12 sm:h-12 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-display font-bold text-[#4A2E1B]">{r.name}</p>
@@ -1437,15 +1540,15 @@ export function AgendaSection({
                       if (dropTargetKey === `hour:${hour}`) setDropTargetKey(null);
                     }}
                     onDrop={(e) => void handleDropOnDate(e, selectedDate, hour)}
-                    className={`flex items-start gap-3 py-2 px-2 rounded-xl cursor-pointer transition-colors min-h-[52px] ${
+                    className={`flex items-start gap-3 py-2.5 px-2.5 rounded-xl cursor-pointer transition-colors min-h-[64px] ${
                       isDrop ? 'bg-[#FCE79C] ring-2 ring-[#4A2E1B] ring-inset' : 'hover:bg-[#FBF5E6]/80'
                     }`}
                   >
-                    <span className="w-12 shrink-0 text-xs font-display font-bold text-[#7B583E] pt-1">
+                    <span className="w-12 shrink-0 text-xs sm:text-sm font-display font-bold text-[#7B583E] pt-3">
                       {hour}
                     </span>
-                    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                      {slotItems.map((item) => renderItemChip(item))}
+                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                      {slotItems.map((item) => renderItemChip(item, false, 'day'))}
                     </div>
                   </div>
                 );
@@ -1470,29 +1573,29 @@ export function AgendaSection({
               {selectedDayItems.filter((i) => !i.startTime).length === 0 ? (
                 <p className="text-xs text-[#7B583E]">No hay tareas sin horario para hoy.</p>
               ) : (
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {selectedDayItems
                     .filter((i) => !i.startTime)
-                    .map((item) => renderItemChip(item))}
+                    .map((item) => renderItemChip(item, false, 'day'))}
                 </div>
               )}
             </div>
 
             {selectedDayCalEvents.length > 0 && (
-              <div className="doodle-card p-4 space-y-2">
+              <div className="doodle-card p-4 space-y-2.5">
                 <h3 className="font-display font-bold text-sm text-[#4A2E1B]">Google Calendar</h3>
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {selectedDayCalEvents.map((ev) => (
-                    <div key={ev.id} className="flex items-center gap-2.5">
+                    <div key={ev.id} className="flex items-center gap-3">
                       <PhotoIllustrationImg
                         src={getCalendarEventIcon(ev)}
                         alt=""
                         framed
-                        className="w-8 h-8 shrink-0"
+                        className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#4A2E1B] truncate">{ev.title}</p>
-                        <p className="text-[11px] text-[#7B583E]">
+                        <p className="text-sm font-display font-bold text-[#4A2E1B] truncate">{ev.title}</p>
+                        <p className="text-xs text-[#7B583E]">
                           {ev.startTimeLabel || 'Todo el día'}
                         </p>
                       </div>
@@ -1603,7 +1706,7 @@ export function AgendaSection({
                   <img
                     src={cat.icon}
                     alt=""
-                    className="w-5 h-5 rounded-full border border-[#4A2E1B]/25 bg-[#FAF4E4] object-cover shrink-0 select-none pointer-events-none"
+                    className="w-6 h-6 rounded-lg border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none"
                     draggable={false}
                   />
                   <span>{cat.label}</span>
@@ -1662,7 +1765,7 @@ export function AgendaSection({
                         src={getAgendaItemIcon(task)}
                         alt=""
                         framed
-                        className="w-11 h-11 shrink-0"
+                        className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
                       />
 
                       <div className="min-w-0 flex-1 space-y-1">
@@ -1811,7 +1914,7 @@ export function AgendaSection({
                   })}
                   alt=""
                   framed
-                  className="w-12 h-12 shrink-0"
+                  className="w-14 h-14 sm:w-16 sm:h-16 shrink-0"
                 />
                 <h2 className="font-display font-bold text-lg text-[#4A2E1B]">
                   {editingItem ? 'Editar en tu Agenda' : 'Nuevo en tu Agenda'}
@@ -1856,7 +1959,7 @@ export function AgendaSection({
                       date: draft.date,
                     })}
                     alt=""
-                    className="w-5 h-5 rounded-md border border-[#4A2E1B]/25 bg-[#FAF4E4] object-cover shrink-0"
+                    className="w-6 h-6 rounded-lg border border-[#4A2E1B]/25 bg-[#FAF4E4] object-contain shrink-0"
                   />
                   <span>
                     {manualCategoryPicked ? 'Elegido' : 'Auto'} ·{' '}
@@ -1983,7 +2086,7 @@ export function AgendaSection({
                       <img
                         src={c.icon}
                         alt=""
-                        className="w-9 h-9 rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4] object-cover shrink-0 select-none pointer-events-none"
+                        className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl border border-[#4A2E1B]/20 bg-[#FAF4E4] object-contain shrink-0 select-none pointer-events-none"
                         draggable={false}
                       />
                       <span className="text-[10.5px] font-display font-bold text-[#4A2E1B] leading-tight text-center truncate max-w-full">

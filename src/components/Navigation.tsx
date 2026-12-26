@@ -203,9 +203,9 @@ export function Navigation({
       >
         <div className="relative shrink-0">
           {item.isPhotoIcon ? (
-            <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-11 h-11" />
+            <PhotoIllustrationImg src={item.iconSrc} alt="" framed className="w-12 h-12" />
           ) : (
-            <IllustrationImg src={item.iconSrc} alt="" className="w-11 h-11" />
+            <IllustrationImg src={item.iconSrc} alt="" className="w-12 h-12" />
           )}
           {isAvisos && hasClaraAlerts && (
             <span
@@ -266,9 +266,9 @@ export function Navigation({
       >
         <div className="relative">
           {item.isPhotoIcon ? (
-            <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8" />
+            <PhotoIllustrationImg src={item.iconSrc} alt="" className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9" />
           ) : (
-            <IllustrationImg src={item.iconSrc} alt="" className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8" />
+            <IllustrationImg src={item.iconSrc} alt="" className="w-8 h-8 min-[360px]:w-9 min-[360px]:h-9" />
           )}
           {isAssistant && hasClaraAlerts && (
             <span

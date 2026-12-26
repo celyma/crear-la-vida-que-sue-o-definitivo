@@ -206,7 +206,7 @@ export function PresupuestoSection({
       {/* Header (title on md+; mobile uses unified top app bar) */}
       <div className="shrink-0 flex flex-wrap items-center justify-between md:justify-between gap-2">
         <div className="hidden md:flex items-center gap-2 min-w-0">
-          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-11 h-11 lg:w-12 lg:h-12" />
+          <IllustrationImg src={ILLUSTRATIONS.presupuesto} alt="" className="w-14 h-14 lg:w-16 lg:h-16" />
           <div className="min-w-0">
             <h1 className="font-display text-xl lg:text-2xl font-bold text-[#4A2E1B] truncate">
               Presupuesto
@@ -262,7 +262,7 @@ export function PresupuestoSection({
                     <IllustrationImg
                       src={b.scope === 'general' ? ILLUSTRATIONS.estrella : ILLUSTRATIONS.presupuesto}
                       alt=""
-                      className="w-11 h-11 shrink-0"
+                      className="w-14 h-14 shrink-0"
                     />
                     <div className="min-w-0">
                       <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
