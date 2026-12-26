@@ -257,25 +257,23 @@ export function AvatarClaraProyeccion({ className = 'w-20 h-20' }: KawaiiIconPro
   );
 }
 
-/** Nav & section header emblem: brújula + gráfico kawaii ascendente */
+/** Nav & section header emblem: sticker de cohete kawaii enviado por la usuaria */
 export function IconProyeccion({ className = 'w-14 h-14' }: KawaiiIconProps) {
   return (
-    <StickerBase className={className} title="Proyección financiera">
-      <circle cx="48" cy="48" r="43" fill="#FFF3B0" stroke={STROKE} strokeWidth="2.8" />
-      {/* Bars */}
-      <rect x="22" y="54" width="11" height="19" rx="4" fill="#B7E4C7" stroke={STROKE} strokeWidth="2.5" />
-      <rect x="38" y="44" width="11" height="29" rx="4" fill="#FF9F43" stroke={STROKE} strokeWidth="2.5" />
-      <rect x="54" y="33" width="11" height="40" rx="4" fill="#FF7F50" stroke={STROKE} strokeWidth="2.5" />
-      {/* Rising arrow */}
-      <path d="M22 44C32 39 43 32 62 21" stroke={STROKE} strokeWidth="3.2" strokeLinecap="round" />
-      <path d="M54 20L64 19L61 29" fill="#FFD166" stroke={STROKE} strokeWidth="2.4" strokeLinejoin="round" />
-      {/* Sparkle star */}
-      <path d="M74 34L75.5 38L79.5 38.5L76.5 41L77.5 45L74 42.8L70.5 45L71.5 41L68.5 38.5L72.5 38Z" fill="#FFD166" stroke={STROKE} strokeWidth="1.8" strokeLinejoin="round" />
-      {/* Kawaii smile on middle bar */}
-      <circle cx="41.5" cy="54" r="1.3" fill={STROKE} />
-      <circle cx="45.5" cy="54" r="1.3" fill={STROKE} />
-      <path d="M41.8 57C43 58.3 44 58.3 45.2 57" stroke={STROKE} strokeWidth="1.7" strokeLinecap="round" />
-    </StickerBase>
+    <span
+      className={`relative inline-flex items-center justify-center aspect-square overflow-hidden rounded-[23%] bg-[#FAF5EF] shrink-0 select-none ${className}`}
+      role="img"
+      aria-label="Proyección"
+    >
+      <img
+        src="/assets/aistudio/IMG_2671_50642236.png"
+        alt="Proyección"
+        draggable={false}
+        loading="eager"
+        decoding="async"
+        className="block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[168%] h-[224%] max-w-none pointer-events-none select-none"
+      />
+    </span>
   );
 }
 
