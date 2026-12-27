@@ -46,6 +46,8 @@ export function IllustrationImg({
       ? { bg: 'bg-[#FAF7EE]', sizeClass: 'w-[155%] h-[207%]' }
       : resolvedSrc === ILLUSTRATIONS.crearMeta
       ? { bg: 'bg-[#FAF5EF]', sizeClass: 'w-[168%] h-[224%]' }
+      : resolvedSrc === ILLUSTRATIONS.findes
+      ? { bg: 'bg-[#FCF8ED]', sizeClass: 'w-[188%] h-[250%]' }
       : null;
 
   if (customCrop) {

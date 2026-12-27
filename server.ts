@@ -313,6 +313,13 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
     }
   });
 
+  app.use((req: Request, res: Response, next) => {
+    if (/\.jfif$/i.test(req.path)) {
+      res.setHeader('Content-Type', 'image/jpeg');
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -329,6 +336,9 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
     app.use(
       express.static(distDir, {
         setHeaders(res, filePath) {
+          if (/\.jfif$/i.test(filePath)) {
+            res.setHeader('Content-Type', 'image/jpeg');
+          }
           const base = path.basename(filePath);
           if (
             base === 'index.html' ||

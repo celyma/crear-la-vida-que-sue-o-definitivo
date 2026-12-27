@@ -479,6 +479,7 @@ export const ILLUSTRATIONS = {
   avisos: '/assets/aistudio/avisos_campanita.jpg',
   gym: '/assets/aistudio/gym_70b672b2.jpg',
   feriados: '/assets/aistudio/image_23a6b9f5_bc38d889.jpg',
+  findes: '/assets/aistudio/findes_4a249e2e.jfif',
   descanso: '/assets/aistudio/image_3384e1b3_f308bef9.jpg',
   agenda: '/assets/aistudio/agenda_icono.jpg',
   agendaEvento: '/assets/aistudio/agenda_evento.jpg',
@@ -586,6 +587,13 @@ export function resolveGoalIllustrationSrc(
   goal: Pick<Goal, 'name' | 'description' | 'illustration'>
 ): string {
   const key = resolveGoalIllustrationKey(goal);
+  const text = `${goal.name || ''} ${goal.description || ''}`;
+  if (
+    /\b(findes?|fines?\s+de\s+semana)\b/i.test(text) &&
+    (key === 'autoregalo' || key === 'metas' || key === 'crear_meta')
+  ) {
+    return ILLUSTRATIONS.findes;
+  }
   return GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
 }
 
