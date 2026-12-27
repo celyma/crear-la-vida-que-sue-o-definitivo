@@ -147,7 +147,7 @@ export function MovimientosSection({
           <button
             type="button"
             onClick={() => onOpenNew('income')}
-            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1.5 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
+            className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 min-[360px]:px-3 py-1.5 flex items-center gap-1 text-[11px] min-[360px]:text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[34px] sm:min-h-[38px]"
           >
             <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
             <span>+ Ingreso</span>
@@ -155,7 +155,7 @@ export function MovimientosSection({
           <button
             type="button"
             onClick={() => onOpenNew('expense')}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3 py-1.5 flex items-center gap-1 text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[38px]"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 min-[360px]:px-3 py-1.5 flex items-center gap-1 text-[11px] min-[360px]:text-xs sm:text-sm font-display font-bold cursor-pointer whitespace-nowrap min-h-[34px] sm:min-h-[38px]"
           >
             <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
             <span>+ Gasto</span>
@@ -164,9 +164,9 @@ export function MovimientosSection({
       </div>
 
       {/* Compact Native Search + Segmented Type Pills + Collapsible Filters */}
-      <div className="shrink-0 doodle-card p-2.5 space-y-2">
+      <div className="shrink-0 doodle-card p-2 min-[360px]:p-2.5 space-y-2">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div className="relative flex-1 min-w-[150px]">
+          <div className="relative flex-1 min-w-[120px] basis-full min-[420px]:basis-auto">
             <Search className="w-3.5 h-3.5 text-[#7B583E] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
@@ -188,7 +188,7 @@ export function MovimientosSection({
                 key={t.id}
                 type="button"
                 onClick={() => setTypeFilter(t.id)}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-colors ${
+                className={`px-2 min-[360px]:px-2.5 py-0.5 rounded-full text-[10.5px] min-[360px]:text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-colors ${
                   typeFilter === t.id
                     ? 'bg-[#FCE79C] border border-[#4A2E1B] text-[#4A2E1B]'
                     : 'text-[#7B583E] border border-transparent'
@@ -202,7 +202,7 @@ export function MovimientosSection({
           <button
             type="button"
             onClick={() => setShowMoreFilters((v) => !v)}
-            className={`doodle-pill-btn px-2.5 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer ${
+            className={`doodle-pill-btn px-2 min-[360px]:px-2.5 py-1 text-[10.5px] min-[360px]:text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer ml-auto min-[420px]:ml-0 ${
               showMoreFilters || categoryFilter !== 'ALL' || currencyFilter !== 'ALL' || dateFilter
                 ? 'bg-[#FCE79C]'
                 : 'bg-[#FFFDF7]'
@@ -275,14 +275,14 @@ export function MovimientosSection({
       {totalsByCurrency.length > 0 && (
         <div className="shrink-0 grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-2">
           {totalsByCurrency.slice(0, 3).map((row) => (
-            <div key={row.currency} className="doodle-card py-1.5 px-3 flex items-center justify-between gap-2 text-xs">
+            <div key={row.currency} className="doodle-card py-1.5 px-2.5 min-[360px]:px-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
               <div className="min-w-0">
                 <span className="font-display font-bold text-xs text-[#4A2E1B]">{row.currency}</span>
                 <span className="block font-numeric font-bold text-[11px] text-[#4A2E1B] truncate">
                   {formatMoney(row.net, row.currency)}
                 </span>
               </div>
-              <div className="text-right font-numeric text-[10px] leading-tight shrink-0">
+              <div className="text-right font-numeric text-[10px] leading-tight shrink-0 ml-auto">
                 <span className="block font-bold text-[#3C6E29]">+{formatMoney(row.income, row.currency)}</span>
                 <span className="block font-bold text-[#C5422D]">-{formatMoney(row.expense, row.currency)}</span>
               </div>
@@ -322,9 +322,9 @@ export function MovimientosSection({
             {pagedTransactions.map((tx) => (
               <div
                 key={tx.id}
-                className="py-2 px-2.5 sm:px-3.5 flex items-center justify-between gap-2 hover:bg-[#FBF5E6]/60 transition-colors"
+                className="py-2 px-2 min-[360px]:px-2.5 sm:px-3.5 flex flex-wrap min-[420px]:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 hover:bg-[#FBF5E6]/60 transition-colors"
               >
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   {hasCustomTransactionIcon(tx.type, tx.category) ? (
                     <PhotoIllustrationImg
                       src={getTransactionIconSrc(tx.type, tx.category)}
@@ -349,14 +349,14 @@ export function MovimientosSection({
                     <p className="font-display font-bold text-xs sm:text-sm text-[#4A2E1B] truncate">
                       {tx.description}
                     </p>
-                    <p className="text-[11px] text-[#7B583E] truncate">
+                    <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
                       {tx.category} · {formatDateShortEs(tx.date)} ·{' '}
                       {tx.type === 'income' ? 'Ingreso' : 'Gasto'}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 min-[360px]:gap-2 shrink-0 ml-auto">
                   <span
                     className={`font-numeric font-bold text-xs sm:text-sm ${
                       tx.type === 'income' ? 'text-[#3C6E29]' : 'text-[#C5422D]'

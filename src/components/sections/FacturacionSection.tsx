@@ -607,7 +607,7 @@ export function FacturacionSection({
               type="button"
               onClick={handleExportCsv}
               title={`Descargar detalle de ${getMonthNameShort(activePeriod)} en CSV`}
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#E8F2DF] px-2.5 py-1.5 flex items-center gap-1 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[38px]"
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#E8F2DF] px-2 min-[360px]:px-2.5 py-1 sm:py-1.5 flex items-center gap-1 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[34px] sm:min-h-[38px]"
             >
               <Download className="w-3.5 h-3.5 text-[#3C6E29]" />
               <span>CSV</span>
@@ -620,7 +620,7 @@ export function FacturacionSection({
                 '¿Cómo vengo con los valores actuales del Monotributo Categoría A según mi facturación de los últimos 12 meses y qué debo revisar este mes?'
               )
             }
-            className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[38px]"
+            className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 min-[360px]:px-3 py-1 sm:py-1.5 flex items-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[34px] sm:min-h-[38px]"
           >
             <MessageCircle className="w-3.5 h-3.5 text-[#F58E3C]" />
             <span className="hidden sm:inline">Consultar a mi Contadora</span>
@@ -629,7 +629,7 @@ export function FacturacionSection({
           <button
             type="button"
             onClick={openCreateModal}
-            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-3.5 py-1.5 flex items-center gap-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[38px]"
+            className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 min-[360px]:px-3.5 py-1 sm:py-1.5 flex items-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap min-h-[34px] sm:min-h-[38px]"
           >
             <Plus className="w-4 h-4" />
             <span>Subir factura</span>
@@ -933,7 +933,7 @@ export function FacturacionSection({
                   return (
                     <li
                       key={inv.id}
-                      className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-2.5 sm:px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
+                      className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6]/65 px-2 min-[360px]:px-2.5 sm:px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                         <PhotoIllustrationImg
@@ -947,7 +947,7 @@ export function FacturacionSection({
                             {inv.activity}
                             {contextDetail ? ` · ${contextDetail}` : ''}
                           </p>
-                          <p className="text-[11px] text-[#7B583E] truncate">
+                          <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
                             {inv.voucherType}
                             {inv.invoiceNumber ? ` N° ${inv.invoiceNumber}` : ''} ·{' '}
                             {formatDateShortEs(inv.date)}
@@ -956,7 +956,7 @@ export function FacturacionSection({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 ml-auto max-w-full">
                         {onSetInvoiceCollected && (
                           <button
                             type="button"

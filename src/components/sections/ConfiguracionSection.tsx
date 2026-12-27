@@ -616,7 +616,7 @@ export function ConfiguracionSection({
             key={tab.id}
             type="button"
             onClick={() => setMobileTab(tab.id)}
-            className={`min-h-[38px] py-1 px-1.5 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate whitespace-nowrap ${
+            className={`min-h-[36px] min-[360px]:min-h-[38px] py-1 px-1 min-[360px]:px-1.5 rounded-xl sm:rounded-full text-[10px] min-[360px]:text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-colors truncate whitespace-nowrap ${
               mobileTab === tab.id
                 ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                 : 'text-[#7B583E] border-2 border-transparent'

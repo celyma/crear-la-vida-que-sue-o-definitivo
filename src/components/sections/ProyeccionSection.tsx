@@ -699,18 +699,18 @@ export function ProyeccionSection({
       {/* Resumen simple de capacidad de ahorro + Ajustes opcionales colapsados */}
       <section
         aria-label="Resumen de ahorro"
-        className="shrink-0 doodle-card bg-[#FFFDF5] p-3.5 sm:p-4 space-y-3"
+        className="shrink-0 doodle-card bg-[#FFFDF5] p-2.5 min-[360px]:p-3.5 sm:p-4 space-y-2.5 sm:space-y-3"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0 space-y-0.5">
-            <p className="text-xs font-display font-bold text-[#6F5347]">
+            <p className="text-[11px] min-[360px]:text-xs font-display font-bold text-[#6F5347]">
               {globalPeriod === 0 ? 'Tu ahorro mensual elegido' : 'Tu ahorro mensual estimado'}
               {' · '}
               <span className="capitalize">{getMonthLabelEs(anchorPeriod)}</span>
             </p>
-            <div className="flex flex-wrap items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <p
-                className={`font-numeric font-bold text-2xl sm:text-3xl leading-tight ${
+                className={`font-numeric font-bold text-xl min-[360px]:text-2xl sm:text-3xl leading-tight ${
                   effectiveSummaryNetUsd > 0
                     ? 'text-[#3C6E29]'
                     : effectiveSummaryNetUsd < 0
@@ -720,16 +720,16 @@ export function ProyeccionSection({
               >
                 {fmtArsShort(effectiveSummaryNetArs)}/mes
               </p>
-              <span className="text-xs sm:text-sm font-semibold text-[#6F5347]">
+              <span className="text-[11px] min-[360px]:text-xs sm:text-sm font-semibold text-[#6F5347]">
                 ≈ {fmtUsdShort(effectiveSummaryNetUsd)}/mes
               </span>
             </div>
             {globalPeriod === 0 ? (
-              <p className="text-xs font-semibold text-[#6F5347]">
+              <p className="text-[11px] min-[360px]:text-xs font-semibold text-[#6F5347]">
                 Monto manual · Podés cambiarlo cuando quieras
               </p>
             ) : (
-              <p className="text-xs font-semibold text-[#6F5347]">
+              <p className="text-[11px] min-[360px]:text-xs font-semibold text-[#6F5347]">
                 Entran <strong className="font-numeric text-[#3C6E29]">{fmtArsShort(activeAverages.avgMonthlyIncomeArs)}</strong>
                 {' · '}
                 Salen <strong className="font-numeric text-[#A53B28]">{fmtArsShort(activeAverages.avgMonthlyExpenseArs)}</strong>
@@ -744,7 +744,7 @@ export function ProyeccionSection({
             type="button"
             onClick={() => setShowAdvancedCalc((v) => !v)}
             aria-expanded={showAdvancedCalc}
-            className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#3D2C2E]/30 bg-[#FFF3B0]/55 hover:bg-[#FFF3B0] px-3.5 py-2 text-xs font-display font-bold text-[#3D2C2E] cursor-pointer shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#3D2C2E]/30 bg-[#FFF3B0]/55 hover:bg-[#FFF3B0] px-2.5 min-[360px]:px-3.5 py-1.5 min-[360px]:py-2 text-[11px] min-[360px]:text-xs font-display font-bold text-[#3D2C2E] cursor-pointer shrink-0 transition-colors"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>{showAdvancedCalc ? 'Listo' : 'Ajustar cálculo'}</span>
@@ -770,7 +770,7 @@ export function ProyeccionSection({
                     type="month"
                     value={anchorPeriod}
                     onChange={(e) => handleAnchorPeriodChange(e.target.value)}
-                    className="rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-1 text-xs font-numeric font-bold text-[#3D2C2E] min-h-[34px]"
+                    className="max-w-full rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-1 text-xs font-numeric font-bold text-[#3D2C2E] min-h-[34px]"
                   />
                   {anchorPeriod !== todayPeriod && (
                     <button
@@ -925,21 +925,21 @@ export function ProyeccionSection({
 
       {/* Active Goals or Empty State */}
       {projections.length === 0 ? (
-        <section className="doodle-card bg-[#FFFDF5] p-5 sm:p-8 text-center space-y-5">
-          <div className="flex items-center justify-center gap-4 sm:gap-6 flex-wrap">
+        <section className="doodle-card bg-[#FFFDF5] p-3.5 min-[360px]:p-5 sm:p-8 text-center space-y-4 sm:space-y-5">
+          <div className="flex items-center justify-center gap-3 min-[360px]:gap-4 sm:gap-6 flex-wrap">
             <IconMonoambiente className="w-24 h-24 sm:w-28 sm:h-28" />
             <IconJubilacion className="w-24 h-24 sm:w-28 sm:h-28" />
           </div>
           <div className="max-w-lg mx-auto space-y-1.5">
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#3D2C2E]">
+            <h2 className="font-display text-lg min-[360px]:text-xl sm:text-2xl font-bold text-[#3D2C2E]">
               ¡Empezá a proyectar tu futuro con calma!
             </h2>
-            <p className="text-sm text-[#6F5347] leading-relaxed">
+            <p className="text-xs min-[360px]:text-sm text-[#6F5347] leading-relaxed">
               Elegí qué querés lograr y la app hace todas las cuentas por vos.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl mx-auto pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 max-w-3xl mx-auto pt-1">
             {(
               [
                 { key: 'monoambiente', Icon: IconMonoambiente },
@@ -956,7 +956,7 @@ export function ProyeccionSection({
                   setModalStep('form');
                   setModalOpen(true);
                 }}
-                className={`rounded-3xl border-[2.5px] border-[#3D2C2E] p-3.5 sm:p-4 flex flex-col items-center gap-2 text-center shadow-[0_3px_0_#3D2C2E] active:translate-y-0.5 active:shadow-[0_1px_0_#3D2C2E] transition-all cursor-pointer ${TEMPLATE_META[key].bgClass}`}
+                className={`rounded-3xl border-[2.5px] border-[#3D2C2E] p-3 sm:p-4 flex flex-col items-center gap-1.5 sm:gap-2 text-center shadow-[0_3px_0_#3D2C2E] active:translate-y-0.5 active:shadow-[0_1px_0_#3D2C2E] transition-all cursor-pointer ${TEMPLATE_META[key].bgClass}`}
               >
                 <Icon className="w-20 h-20 sm:w-[88px] sm:h-[88px]" />
                 <span className="font-display font-bold text-sm sm:text-base text-[#3D2C2E] leading-tight">
@@ -1005,20 +1005,20 @@ export function ProyeccionSection({
             return (
               <article
                 key={goal.id}
-                className="doodle-card bg-[#FFFDF5] border-[2.5px] border-[#3D2C2E] p-4 sm:p-5 flex flex-col gap-3.5"
+                className="doodle-card bg-[#FFFDF5] border-[2.5px] border-[#3D2C2E] p-3 min-[360px]:p-4 sm:p-5 flex flex-col gap-2.5 min-[360px]:gap-3.5"
               >
-                <div className="flex items-start gap-3.5">
+                <div className="flex items-start gap-2.5 min-[360px]:gap-3.5">
                   <ProyeccionGoalIcon
                     iconKey={goal.iconKey}
                     className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-1.5 min-[360px]:gap-2">
                       <div className="min-w-0">
-                        <span className="inline-block rounded-full border-2 border-[#3D2C2E] bg-[#FFF3B0] px-2.5 py-0.5 text-[10.5px] font-display font-bold text-[#3D2C2E] mb-1">
+                        <span className="inline-block rounded-full border-2 border-[#3D2C2E] bg-[#FFF3B0] px-2 min-[360px]:px-2.5 py-0.5 text-[10px] min-[360px]:text-[10.5px] font-display font-bold text-[#3D2C2E] mb-1">
                           {tplMeta.badge}
                         </span>
-                        <h2 className="font-display font-bold text-lg sm:text-xl text-[#3D2C2E] leading-tight truncate">
+                        <h2 className="font-display font-bold text-base min-[360px]:text-lg sm:text-xl text-[#3D2C2E] leading-snug line-clamp-2">
                           {goal.name}
                         </h2>
                       </div>
@@ -1027,7 +1027,7 @@ export function ProyeccionSection({
                           type="button"
                           onClick={() => openEditGoalModal(goal)}
                           aria-label={`Editar ${goal.name}`}
-                          className="w-8 h-8 rounded-full border-2 border-[#3D2C2E]/25 bg-[#FFFDF5] hover:bg-[#FFF3B0] flex items-center justify-center text-[#3D2C2E] cursor-pointer"
+                          className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#3D2C2E]/25 bg-[#FFFDF5] hover:bg-[#FFF3B0] flex items-center justify-center text-[#3D2C2E] cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -1035,14 +1035,14 @@ export function ProyeccionSection({
                           type="button"
                           onClick={() => setConfirmDeleteGoal(goal)}
                           aria-label={`Eliminar ${goal.name}`}
-                          className="w-8 h-8 rounded-full border-2 border-[#3D2C2E]/25 bg-[#FFFDF5] hover:bg-[#FAD3CB] flex items-center justify-center text-[#A53B28] cursor-pointer"
+                          className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#3D2C2E]/25 bg-[#FFFDF5] hover:bg-[#FAD3CB] flex items-center justify-center text-[#A53B28] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    <p className="text-xs font-semibold text-[#6F5347]">
+                    <p className="text-[11px] min-[360px]:text-xs font-semibold text-[#6F5347] leading-snug">
                       Ahorrás <strong className="font-numeric text-[#3D2C2E]">{fmtArsShort(eff.monthlyUsd * mepRate)}/mes</strong>{' '}
                       <span className="font-numeric">(≈ {fmtUsdShort(eff.monthlyUsd)}/mes)</span>
                     </p>
@@ -1097,7 +1097,7 @@ export function ProyeccionSection({
 
                 {/* Prominent estimated timeline */}
                 <div
-                  className={`rounded-2xl border-2 border-[#3D2C2E] px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                  className={`rounded-2xl border-2 border-[#3D2C2E] px-2.5 min-[360px]:px-3.5 py-2 min-[360px]:py-2.5 flex flex-wrap items-center justify-between gap-2 ${
                     timeline.alreadyReached
                       ? 'bg-[#E8F5E9]'
                       : timeline.monthsNeeded === null
@@ -1106,8 +1106,8 @@ export function ProyeccionSection({
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="text-[11px] font-display font-bold text-[#6F5347] inline-flex items-center gap-1">
-                      <CalendarClock className="w-3.5 h-3.5" />
+                    <p className="text-[10.5px] min-[360px]:text-[11px] font-display font-bold text-[#6F5347] inline-flex items-center gap-1">
+                      <CalendarClock className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {timeline.alreadyReached
                           ? 'Estado de tu meta'
@@ -1116,7 +1116,7 @@ export function ProyeccionSection({
                           : 'Tiempo estimado'}
                       </span>
                     </p>
-                    <p className="font-display font-bold text-lg sm:text-xl text-[#3D2C2E] leading-tight">
+                    <p className="font-display font-bold text-base min-[360px]:text-lg sm:text-xl text-[#3D2C2E] leading-tight">
                       {timeline.alreadyReached
                         ? '¡Meta alcanzada!'
                         : timeline.monthsNeeded === null
@@ -1125,9 +1125,9 @@ export function ProyeccionSection({
                     </p>
                   </div>
                   {!timeline.alreadyReached && timeline.monthsNeeded !== null && (
-                    <div className="text-right shrink-0">
-                      <p className="text-[10.5px] font-bold text-[#6F5347]">Llegás en</p>
-                      <p className="font-display font-bold text-sm sm:text-base text-[#FF7F50] capitalize">
+                    <div className="text-left min-[380px]:text-right shrink-0">
+                      <p className="text-[10px] min-[360px]:text-[10.5px] font-bold text-[#6F5347]">Llegás en</p>
+                      <p className="font-display font-bold text-xs min-[360px]:text-sm sm:text-base text-[#FF7F50] capitalize">
                         {timeline.estimatedCompletionLabel}
                       </p>
                     </div>
@@ -1135,15 +1135,15 @@ export function ProyeccionSection({
                 </div>
 
                 {/* Compact Clara note */}
-                <div className="rounded-2xl border-2 border-[#3D2C2E]/20 bg-[#FFFDF5] px-3.5 py-2.5">
-                  <p className="text-xs text-[#543E3F] leading-snug line-clamp-2">
+                <div className="rounded-2xl border-2 border-[#3D2C2E]/20 bg-[#FFFDF5] px-2.5 min-[360px]:px-3.5 py-2 min-[360px]:py-2.5">
+                  <p className="text-[11px] min-[360px]:text-xs text-[#543E3F] leading-snug line-clamp-2">
                     <strong className="font-display text-[#3D2C2E]">Clara:</strong> {diag.headline}.{' '}
                     {diag.tip}
                   </p>
                 </div>
 
                 {/* Actions */}
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="grid grid-cols-2 gap-1.5 min-[360px]:gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -1158,7 +1158,7 @@ export function ProyeccionSection({
                       setAddAmountStr('');
                       setAddError(null);
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] hover:bg-[#E8F5E9] px-3 py-2 font-display font-bold text-xs sm:text-sm text-[#3D2C2E] cursor-pointer min-h-[42px]"
+                    className="inline-flex items-center justify-center gap-1 min-[360px]:gap-1.5 rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] hover:bg-[#E8F5E9] px-2 min-[360px]:px-3 py-2 font-display font-bold text-[11px] min-[360px]:text-xs sm:text-sm text-[#3D2C2E] cursor-pointer min-h-[40px] sm:min-h-[42px] whitespace-nowrap"
                   >
                     <Wallet className="w-4 h-4 shrink-0" />
                     <span>Sumar ahorro</span>
@@ -1166,7 +1166,7 @@ export function ProyeccionSection({
                   <button
                     type="button"
                     onClick={() => openSimulator(goal)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-full border-2 border-[#3D2C2E] bg-[#FF9F43] hover:bg-[#FF8C24] px-3 py-2 font-display font-bold text-xs sm:text-sm text-[#FFFDF5] shadow-[0_2px_0_#3D2C2E] cursor-pointer min-h-[42px]"
+                    className="inline-flex items-center justify-center gap-1 min-[360px]:gap-1.5 rounded-full border-2 border-[#3D2C2E] bg-[#FF9F43] hover:bg-[#FF8C24] px-2 min-[360px]:px-3 py-2 font-display font-bold text-[11px] min-[360px]:text-xs sm:text-sm text-[#FFFDF5] shadow-[0_2px_0_#3D2C2E] cursor-pointer min-h-[40px] sm:min-h-[42px] whitespace-nowrap"
                   >
                     <SlidersHorizontal className="w-4 h-4 shrink-0" />
                     <span>Simular</span>
@@ -1236,11 +1236,11 @@ export function ProyeccionSection({
                       resetFormForTemplate(key);
                       setModalStep('form');
                     }}
-                    className={`rounded-3xl border-[2.5px] border-[#3D2C2E] p-4 text-left flex items-center gap-3.5 shadow-[0_3px_0_#3D2C2E] active:translate-y-0.5 active:shadow-[0_1px_0_#3D2C2E] transition-all cursor-pointer ${TEMPLATE_META[key].bgClass}`}
+                    className={`rounded-3xl border-[2.5px] border-[#3D2C2E] p-3 min-[360px]:p-4 text-left flex items-center gap-2.5 min-[360px]:gap-3.5 shadow-[0_3px_0_#3D2C2E] active:translate-y-0.5 active:shadow-[0_1px_0_#3D2C2E] transition-all cursor-pointer ${TEMPLATE_META[key].bgClass}`}
                   >
                     <Icon className="w-20 h-20 shrink-0" />
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-display font-bold text-base text-[#3D2C2E] leading-tight">
+                    <div className="min-w-0 space-y-0.5 min-[360px]:space-y-1">
+                      <p className="font-display font-bold text-sm min-[360px]:text-base text-[#3D2C2E] leading-tight">
                         {TEMPLATE_META[key].title}
                       </p>
                       <p className="text-xs text-[#543E3F] leading-snug">

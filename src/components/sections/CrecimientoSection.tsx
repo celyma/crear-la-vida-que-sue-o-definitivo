@@ -578,10 +578,10 @@ export function CrecimientoSection({
                   return (
                     <article
                       key={stream.category}
-                      className="doodle-card p-3 flex flex-col justify-between gap-2 min-w-0"
+                      className="doodle-card p-2.5 min-[360px]:p-3 flex flex-col justify-between gap-2 min-w-0"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex flex-wrap min-[380px]:flex-nowrap items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-[360px]:gap-2.5 min-w-0 flex-1">
                           {usePhoto ? (
                             <PhotoIllustrationImg
                               src={iconSrc}
@@ -602,7 +602,7 @@ export function CrecimientoSection({
                             </p>
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
+                        <div className="text-right shrink-0 ml-auto">
                           <p className="font-numeric font-bold text-xs sm:text-sm text-[#3C6E29]">
                             {formatMoney(stream.total, displayCurrency)}
                           </p>

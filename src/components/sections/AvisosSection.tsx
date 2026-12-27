@@ -326,9 +326,9 @@ export function AvisosSection({
       <button
         type="button"
         onClick={() => onNavigate('agenda')}
-        className="shrink-0 w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFF3CF] hover:bg-[#FCE79C] active:scale-[0.99] transition-all px-3 py-2.5 flex items-center justify-between gap-2.5 text-left cursor-pointer"
+        className="shrink-0 w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFF3CF] hover:bg-[#FCE79C] active:scale-[0.99] transition-all px-2.5 min-[360px]:px-3 py-2 min-[360px]:py-2.5 flex items-center justify-between gap-2 min-[360px]:gap-2.5 text-left cursor-pointer"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-[360px]:gap-2.5 min-w-0">
           <PhotoIllustrationImg
             src={ILLUSTRATIONS.agenda}
             alt=""

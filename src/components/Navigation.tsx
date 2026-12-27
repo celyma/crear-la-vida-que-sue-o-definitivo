@@ -702,7 +702,7 @@ export function Navigation({
                 }}
                 className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 flex items-center justify-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[42px] min-[360px]:min-h-[44px]"
               >
-                <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
+                <IllustrationImg src={ILLUSTRATIONS.agregarIngreso} alt="" className="w-5 h-5" />
                 <span>+ Ingreso</span>
               </button>
               <button
@@ -713,7 +713,7 @@ export function Navigation({
                 }}
                 className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 flex items-center justify-center gap-1 min-[360px]:gap-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[42px] min-[360px]:min-h-[44px]"
               >
-                <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
+                <IllustrationImg src={ILLUSTRATIONS.agregarGasto} alt="" className="w-5 h-5" />
                 <span>+ Gasto</span>
               </button>
             </div>
@@ -754,15 +754,15 @@ export function Navigation({
                           onClick={() => handleSelectSection(item.id)}
                           className={`relative rounded-2xl border-2 transition-transform active:scale-95 cursor-pointer min-w-0 ${
                             isCompactSingle
-                              ? 'flex items-center justify-between gap-3 px-3.5 py-3 min-h-[82px]'
-                              : 'flex flex-col items-center justify-center gap-2 text-center p-3 min-h-[126px]'
+                              ? 'flex items-center justify-between gap-2.5 min-[360px]:gap-3 px-2.5 min-[360px]:px-3.5 py-2.5 min-[360px]:py-3 min-h-[82px]'
+                              : 'flex flex-col items-center justify-center gap-1.5 min-[360px]:gap-2 text-center p-2 min-[360px]:p-3 min-h-[126px]'
                           } ${
                             active
                               ? 'bg-[#FCE79C] border-[#4A2E1B] shadow-[0_2px_0_#E5C86D]'
                               : 'bg-[#FBF5E6] border-[#4A2E1B]/20 hover:border-[#4A2E1B]'
                           }`}
                         >
-                          <div className={`relative flex items-center ${isCompactSingle ? 'gap-3.5 min-w-0' : 'flex-col gap-2 max-w-full'}`}>
+                          <div className={`relative flex items-center ${isCompactSingle ? 'gap-2.5 min-[360px]:gap-3.5 min-w-0' : 'flex-col gap-1.5 min-[360px]:gap-2 max-w-full'}`}>
                             {item.renderCustomIcon ? (
                               item.renderCustomIcon('w-[72px] h-[72px]')
                             ) : item.isPhotoIcon ? (

@@ -823,8 +823,8 @@ export function AgendaSection({
   return (
     <div className="h-full min-h-0 overflow-y-auto overscroll-contain pr-0.5 space-y-4 sm:space-y-5 pb-6">
       {/* HEADER */}
-      <header className="doodle-card p-4 sm:p-5 flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3.5 min-w-0">
+      <header className="doodle-card p-3 min-[360px]:p-4 sm:p-5 flex flex-col gap-3 sm:gap-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5 min-[360px]:gap-3.5 min-w-0">
           <PhotoIllustrationImg
             src={ILLUSTRATIONS.agenda}
             alt="Agenda y tareas"
@@ -832,7 +832,7 @@ export function AgendaSection({
             className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
           />
           <div className="min-w-0">
-            <h1 className="font-display font-bold text-xl sm:text-2xl text-[#4A2E1B] leading-tight">
+            <h1 className="font-display font-bold text-lg min-[360px]:text-xl sm:text-2xl text-[#4A2E1B] leading-tight">
               Agenda y tareas
             </h1>
             <p className="text-xs sm:text-sm text-[#7B583E] mt-0.5">
@@ -1392,7 +1392,7 @@ export function AgendaSection({
                 {selectedDayCalEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="p-3 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-center gap-3"
+                    className="p-2.5 min-[360px]:p-3 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-center gap-2.5 min-[360px]:gap-3"
                   >
                     <PhotoIllustrationImg
                       src={getCalendarEventIcon(ev)}
@@ -1414,7 +1414,7 @@ export function AgendaSection({
                 {selectedDayPayReminders.map((r) => (
                   <div
                     key={r.id}
-                    className="p-3 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex items-center gap-3"
+                    className="p-2.5 min-[360px]:p-3 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex items-center gap-2.5 min-[360px]:gap-3"
                   >
                     <PhotoIllustrationImg
                       src={ILLUSTRATIONS.avisos}

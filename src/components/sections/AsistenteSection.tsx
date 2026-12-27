@@ -1890,7 +1890,7 @@ export function AsistenteSection({
               />
 
               <div className="flex flex-wrap gap-2">
-                <label className="flex-1 min-w-[165px] flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
+                <label className="flex-1 min-w-[130px] flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={newGoalIsMP}
@@ -1899,7 +1899,7 @@ export function AsistenteSection({
                   />
                   <span>Es frasco de Mercado Pago</span>
                 </label>
-                <label className="flex-1 min-w-[165px] flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
+                <label className="flex-1 min-w-[130px] flex items-center gap-2 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FBF5E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#4A2E1B] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={newGoalFlexible}

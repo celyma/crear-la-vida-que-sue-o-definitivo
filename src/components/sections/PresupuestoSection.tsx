@@ -256,19 +256,19 @@ export function PresupuestoSection({
         <div className="flex-1 min-h-[240px] md:min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {pagedBudgets.map((b) => (
-              <article key={b.id} className="doodle-card p-3.5 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
+              <article key={b.id} className="doodle-card p-2.5 min-[360px]:p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-1.5 min-[360px]:gap-2">
+                  <div className="flex items-center gap-2 min-[360px]:gap-2.5 min-w-0">
                     <IllustrationImg
                       src={b.scope === 'general' ? ILLUSTRATIONS.estrella : ILLUSTRATIONS.presupuesto}
                       alt=""
                       className="w-16 h-16 sm:w-20 sm:h-20 shrink-0"
                     />
                     <div className="min-w-0">
-                      <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
+                      <h2 className="font-display text-sm min-[360px]:text-base font-bold text-[#4A2E1B] truncate">
                         {b.name}
                       </h2>
-                      <p className="text-[11px] text-[#7B583E] truncate">
+                      <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
                         {b.scope === 'general' ? 'General' : b.category} · {b.currency} ·{' '}
                         {getMonthLabelEs(b.period)}
                       </p>
@@ -279,7 +279,7 @@ export function PresupuestoSection({
                       type="button"
                       onClick={() => openEdit(b)}
                       aria-label={`Editar ${b.name}`}
-                      className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+                      className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -287,7 +287,7 @@ export function PresupuestoSection({
                       type="button"
                       onClick={() => setDeleteTarget(b)}
                       aria-label={`Eliminar ${b.name}`}
-                      className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+                      className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -314,20 +314,20 @@ export function PresupuestoSection({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-1.5 text-left min-[360px]:text-center rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6] p-2">
-                  <div className="min-w-0">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-1 min-[360px]:gap-1.5 text-left min-[360px]:text-center rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6] p-2">
+                  <div className="min-w-0 flex items-baseline justify-between gap-2 min-[360px]:block">
                     <p className="text-[10px] text-[#7B583E]">Límite</p>
                     <p className="font-numeric font-bold text-[11px] sm:text-xs text-[#4A2E1B] truncate">
                       {formatMoney(b.limitAmount, b.currency)}
                     </p>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-baseline justify-between gap-2 min-[360px]:block">
                     <p className="text-[10px] text-[#7B583E]">Gastado</p>
                     <p className="font-numeric font-bold text-[11px] sm:text-xs text-[#C5422D] truncate">
                       {formatMoney(b.spent, b.currency)}
                     </p>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-baseline justify-between gap-2 min-[360px]:block">
                     <p className="text-[10px] text-[#7B583E]">Disponible</p>
                     <p
                       className={`font-numeric font-bold text-[11px] sm:text-xs truncate ${

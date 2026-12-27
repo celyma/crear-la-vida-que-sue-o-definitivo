@@ -600,7 +600,7 @@ export function InicioSection({
             aria-label="Mes y año"
             value={selectedPeriod}
             onChange={(e) => onChangePeriod(e.target.value)}
-            className="doodle-pill-btn bg-[#FFFDF7] px-2.5 sm:px-3 py-1 sm:py-1.5 font-display font-semibold text-[11px] min-[360px]:text-xs text-[#4A2E1B] cursor-pointer min-h-[36px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-[#F58E3C] max-w-[148px] min-[360px]:max-w-none"
+            className="doodle-pill-btn bg-[#FFFDF7] px-2 min-[360px]:px-2.5 sm:px-3 py-1 sm:py-1.5 font-display font-semibold text-[11px] min-[360px]:text-xs text-[#4A2E1B] cursor-pointer min-h-[34px] min-[360px]:min-h-[36px] sm:min-h-[38px] focus:outline-none focus:ring-2 focus:ring-[#F58E3C] max-w-[144px] min-[360px]:max-w-none"
           >
             {availablePeriods.map((p) => (
               <option key={p} value={p}>
@@ -618,7 +618,7 @@ export function InicioSection({
           className="shrink-0 doodle-card px-2.5 py-2.5 min-[360px]:px-3.5 sm:px-4 sm:py-3 space-y-2"
         >
           {/* 1) Dinero disponible ahora */}
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2
@@ -643,7 +643,7 @@ export function InicioSection({
               {editingAvailable ? (
                 <form onSubmit={handleSaveAvailable} className="space-y-1.5 pt-0.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <div className="relative flex-1 min-w-[140px] max-w-[230px]">
+                    <div className="relative flex-1 min-w-[120px] max-w-[230px]">
                       <input
                         type="text"
                         inputMode="decimal"
@@ -664,7 +664,7 @@ export function InicioSection({
                     <button
                       type="submit"
                       disabled={savingAvailable}
-                      className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A2E1B] bg-[#FCE79C] hover:bg-[#F6D55C] disabled:opacity-60 px-2.5 py-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px]"
+                      className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A2E1B] bg-[#FCE79C] hover:bg-[#F6D55C] disabled:opacity-60 px-2 min-[360px]:px-2.5 py-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px]"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>{savingAvailable ? 'Guardando...' : 'Guardar'}</span>
@@ -676,7 +676,7 @@ export function InicioSection({
                         setEditingAvailable(false);
                         setAvailableError('');
                       }}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#F5E9CE] px-2 py-1.5 text-xs font-display font-bold text-[#7B583E] cursor-pointer min-h-[36px]"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#F5E9CE] px-2 py-1.5 text-[11px] min-[360px]:text-xs font-display font-bold text-[#7B583E] cursor-pointer min-h-[36px]"
                       aria-label="Cancelar edición"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -738,22 +738,23 @@ export function InicioSection({
                 </button>
               )}
 
-              <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
-                Entraron{' '}
-                <strong className="font-numeric text-[#3C6E29]">
-                  +{formatMoney(focusedSummary.income, focusedSummary.currency)}
-                </strong>
+              <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug">
+                <span>
+                  Entraron{' '}
+                  <strong className="font-numeric text-[#3C6E29]">
+                    +{formatMoney(focusedSummary.income, focusedSummary.currency)}
+                  </strong>
+                </span>
                 {focusedSummary.savedInGoals > 0 ? (
-                  <>
-                    {' '}
+                  <span>
                     · Apartado en metas{' '}
                     <strong className="font-numeric text-[#4A2E1B]">
                       {formatMoney(focusedSummary.savedInGoals, focusedSummary.currency)}
                     </strong>
-                  </>
+                  </span>
                 ) : null}
                 {focusedSummary.adjustmentTxs.length > 0 ? (
-                  <> · Incluye ajuste manual</>
+                  <span>· Incluye ajuste manual</span>
                 ) : null}
               </p>
             </div>
@@ -836,9 +837,9 @@ export function InicioSection({
                 <button
                   type="button"
                   onClick={() => onNavigate('agenda')}
-                  className="w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer p-3.5 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5 text-left bg-[#FFF3CF] hover:bg-[#FCE79C]"
+                  className="w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer p-2.5 min-[360px]:p-3.5 sm:p-5 flex items-center justify-between gap-2.5 min-[360px]:gap-3.5 sm:gap-5 text-left bg-[#FFF3CF] hover:bg-[#FCE79C]"
                 >
-                  <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-[360px]:gap-3.5 sm:gap-5 min-w-0">
                     <div className="relative shrink-0">
                       <PhotoIllustrationImg
                         src={ILLUSTRATIONS.agenda}
@@ -855,11 +856,11 @@ export function InicioSection({
                         </span>
                       )}
                     </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-display font-bold text-base sm:text-lg lg:text-xl text-[#4A2E1B] truncate">
+                    <div className="min-w-0 space-y-0.5 min-[360px]:space-y-1">
+                      <p className="font-display font-bold text-sm min-[360px]:text-base sm:text-lg lg:text-xl text-[#4A2E1B] truncate">
                         Agenda y tareas
                       </p>
-                      <p className="text-xs sm:text-sm text-[#7B583E] line-clamp-2">
+                      <p className="text-[11px] min-[360px]:text-xs sm:text-sm text-[#7B583E] line-clamp-2 leading-snug">
                         {agendaTodayStats.pendingTodayCount > 0
                           ? `${agendaTodayStats.pendingTodayCount} pendiente${agendaTodayStats.pendingTodayCount === 1 ? '' : 's'} hoy · ${agendaTodayStats.pendingTasksCount} tarea${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'} abierta${agendaTodayStats.pendingTasksCount === 1 ? '' : 's'}`
                           : agendaTodayStats.pendingTasksCount > 0
@@ -881,19 +882,19 @@ export function InicioSection({
                     key={tile.id}
                     type="button"
                     onClick={() => onNavigate(tile.id)}
-                    className={`w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer p-3.5 sm:p-5 flex items-center justify-between gap-3.5 sm:gap-5 text-left ${tile.bgClass}`}
+                    className={`w-full doodle-card transition-all duration-150 active:scale-[0.99] cursor-pointer p-2.5 min-[360px]:p-3.5 sm:p-5 flex items-center justify-between gap-2.5 min-[360px]:gap-3.5 sm:gap-5 text-left ${tile.bgClass}`}
                   >
-                    <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-[360px]:gap-3.5 sm:gap-5 min-w-0">
                       <IllustrationImg
                         src={tile.iconSrc || ''}
                         alt=""
                         className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                       />
-                      <div className="min-w-0 space-y-1">
-                        <p className="font-display font-bold text-base sm:text-lg lg:text-xl text-[#4A2E1B] truncate">
+                      <div className="min-w-0 space-y-0.5 min-[360px]:space-y-1">
+                        <p className="font-display font-bold text-sm min-[360px]:text-base sm:text-lg lg:text-xl text-[#4A2E1B] truncate">
                           {tile.title}
                         </p>
-                        <p className="text-xs sm:text-sm text-[#7B583E] line-clamp-2">
+                        <p className="text-[11px] min-[360px]:text-xs sm:text-sm text-[#7B583E] line-clamp-2 leading-snug">
                           {tile.subtitle}
                         </p>
                       </div>
@@ -906,7 +907,7 @@ export function InicioSection({
                 ))
               ) : (
                 <div
-                  className={`grid grid-cols-2 gap-3 sm:gap-4 ${
+                  className={`grid grid-cols-2 gap-2 min-[360px]:gap-3 sm:gap-4 ${
                     group.items.length === 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
                   }`}
                 >
@@ -915,7 +916,7 @@ export function InicioSection({
                       key={tile.id}
                       type="button"
                       onClick={() => onNavigate(tile.id)}
-                      className={`doodle-card text-center transition-all duration-150 active:scale-[0.98] cursor-pointer p-3 sm:p-4 lg:p-5 flex flex-col items-center justify-between gap-2.5 sm:gap-3 min-h-[168px] sm:min-h-[192px] lg:min-h-[212px] ${tile.bgClass}`}
+                      className={`doodle-card text-center transition-all duration-150 active:scale-[0.98] cursor-pointer p-2.5 min-[360px]:p-3 sm:p-4 lg:p-5 flex flex-col items-center justify-between gap-2 min-[360px]:gap-2.5 sm:gap-3 min-h-[168px] sm:min-h-[192px] lg:min-h-[212px] ${tile.bgClass}`}
                     >
                       <div className="relative shrink-0">
                         {tile.renderCustomIcon ? (

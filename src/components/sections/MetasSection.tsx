@@ -507,8 +507,8 @@ export function MetasSection({
 
       {/* Monthly Capacity Guidance Strip */}
       {selectedPeriod && defaultCurrencyGuide && (
-        <div className="shrink-0 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FCE79C]/45 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A2E1B]">
-          <span className="font-semibold truncate">
+        <div className="shrink-0 rounded-2xl border-2 border-[#4A2E1B]/25 bg-[#FCE79C]/45 px-2.5 min-[360px]:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A2E1B] leading-snug">
+          <span className="font-semibold">
             {defaultCurrencyGuide.availableToAllocate > 0
               ? `En ${getMonthLabelEs(selectedPeriod)} te quedan ${formatMoney(
                   defaultCurrencyGuide.availableToAllocate,
@@ -549,27 +549,27 @@ export function MetasSection({
               const currencyGuide = monthlyGuidanceByCurrency[goal.currency];
 
               return (
-                <article key={goal.id} className="doodle-card p-3.5 space-y-2 flex flex-col justify-between">
+                <article key={goal.id} className="doodle-card p-2.5 min-[360px]:p-3.5 space-y-2 flex flex-col justify-between">
                   <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-start justify-between gap-1.5 min-[360px]:gap-2">
+                      <div className="flex items-center gap-2 min-[360px]:gap-2.5 min-w-0">
                         <IllustrationImg
                           src={isCompleted ? ILLUSTRATIONS.exito : resolveGoalIllustrationSrc(goal)}
                           alt={goal.name}
                           className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <h2 className="font-display text-base font-bold text-[#4A2E1B] truncate">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                            <h2 className="font-display text-sm min-[360px]:text-base font-bold text-[#4A2E1B] leading-snug break-words">
                               {goal.name}
                             </h2>
                             {meta.isMercadoPago && (
-                              <span className="rounded-full border border-[#4A2E1B]/30 bg-[#E8F2DF] px-1.5 py-0 text-[9.5px] font-bold text-[#3C6E29] shrink-0 whitespace-nowrap">
+                              <span className="rounded-full border border-[#4A2E1B]/30 bg-[#E8F2DF] px-1.5 py-0 text-[9px] min-[360px]:text-[9.5px] font-bold text-[#3C6E29] shrink-0 whitespace-nowrap">
                                 Mercado Pago
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#7B583E] truncate">
+                          <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
                             {isCompleted
                               ? 'Meta cumplida'
                               : meta.isFlexibleTarget
@@ -586,7 +586,7 @@ export function MetasSection({
                             type="button"
                             onClick={() => openEditModal(goal)}
                             aria-label={`Editar ${goal.name}`}
-                            className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
+                            className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FCE79C] flex items-center justify-center cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -594,7 +594,7 @@ export function MetasSection({
                             type="button"
                             onClick={() => setDeleteTarget(goal)}
                             aria-label={`Eliminar ${goal.name}`}
-                            className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
+                            className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -604,7 +604,7 @@ export function MetasSection({
                           type="button"
                           onClick={() => setDeleteTarget(goal)}
                           aria-label={`Eliminar ${goal.name}`}
-                          className="w-8 h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer shrink-0"
+                          className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-full border-2 border-[#4A2E1B]/40 hover:border-[#4A2E1B] hover:bg-[#FAD3CB] flex items-center justify-center cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -632,8 +632,8 @@ export function MetasSection({
                         variant="goal"
                         heightClass="h-4"
                       />
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#7B583E] font-numeric">
-                        <span className="truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] font-numeric">
+                        <span>
                           {meta.isFlexibleTarget
                             ? 'Ahorro libre · sin tope'
                             : isCompleted
@@ -642,7 +642,7 @@ export function MetasSection({
                         </span>
                         {!isCompleted && currencyGuide && (
                           <span
-                            className={`truncate font-bold ${
+                            className={`font-bold ${
                               suggestedThisMonth > 0 ? 'text-[#3C6E29]' : 'text-[#B85B14]'
                             }`}
                           >
@@ -660,7 +660,7 @@ export function MetasSection({
                       <button
                         type="button"
                         onClick={() => setContribGoal(goal)}
-                        className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-3 py-1 flex items-center gap-1.5 text-[11px] font-display font-bold cursor-pointer"
+                        className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 min-[360px]:px-3 py-1 flex items-center gap-1 min-[360px]:gap-1.5 text-[11px] font-display font-bold cursor-pointer whitespace-nowrap"
                       >
                         <IllustrationImg src={ILLUSTRATIONS.agregarAhorro} alt="" className="w-5 h-5" />
                         <span>Registrar aporte</span>
@@ -668,7 +668,7 @@ export function MetasSection({
                       <button
                         type="button"
                         onClick={() => setCompleteTarget(goal)}
-                        className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-3 py-1 flex items-center gap-1 text-[11px] font-display font-bold cursor-pointer"
+                        className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 min-[360px]:px-3 py-1 flex items-center gap-1 text-[11px] font-display font-bold cursor-pointer whitespace-nowrap"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#3C6E29]" />
                         <span>Marcar cumplida</span>
@@ -764,7 +764,7 @@ export function MetasSection({
                           : 'bg-[#FBF5E6] border-transparent hover:border-[#4A2E1B]/30'
                       }`}
                     >
-                      <IllustrationImg src={opt.src} alt={opt.label} className="w-11 h-11 min-[360px]:w-14 min-[360px]:h-14 sm:w-16 sm:h-16" />
+                      <IllustrationImg src={opt.src} alt={opt.label} className="w-14 h-14 sm:w-16 sm:h-16" />
                       <span className="text-[9.5px] min-[360px]:text-[11px] font-bold text-center leading-tight truncate max-w-full">
                         {opt.label}
                       </span>
