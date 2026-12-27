@@ -45,7 +45,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
 
         {showIOSGuide && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#4A2E1B]/45 backdrop-blur-xs p-4"
+            className="fixed modal-overlay-vv z-50 flex items-center justify-center bg-[#4A2E1B]/45 backdrop-blur-xs p-4"
             role="dialog"
             aria-modal="true"
             onClick={(e) => {
@@ -68,15 +68,16 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               </div>
               <ol className="space-y-2 text-sm text-[#4A2E1B] list-decimal pl-5">
                 <li>
-                  Abrí esta página en <strong>Safari</strong> y tocá el botón{' '}
-                  <strong>Compartir</strong> (abajo en iPhone o arriba en iPad).
+                  Abrí esta página en <strong>Safari</strong> (ya podés usarla{' '}
+                  <strong>offline</strong> en Safari después de abrirla una vez con internet).
                 </li>
                 <li>
-                  Deslizá hacia abajo y elegí <strong>Agregar a inicio</strong>.
+                  Si querés tener el ícono en tu pantalla, tocá <strong>Compartir</strong> y elegí{' '}
+                  <strong>Agregar a inicio</strong>.
                 </li>
                 <li>
-                  Confirmá con <strong>Agregar</strong> y abrila desde tu pantalla de inicio para
-                  usarla <strong>offline</strong> y activar <strong>notificaciones</strong>.
+                  Confirmá con <strong>Agregar</strong> y abrila desde tu inicio para seguir
+                  usándola <strong>offline</strong> y activar <strong>notificaciones</strong>.
                 </li>
               </ol>
               <button

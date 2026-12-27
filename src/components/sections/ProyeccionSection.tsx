@@ -1181,7 +1181,7 @@ export function ProyeccionSection({
       {/* Modal: Elegir Plantilla / Crear o Editar Meta */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#3D2C2E]/45 backdrop-blur-xs"
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#3D2C2E]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={editingGoal ? 'Editar meta de proyección' : 'Nueva meta de proyección'}
@@ -1189,7 +1189,7 @@ export function ProyeccionSection({
             if (e.target === e.currentTarget && !busy) setModalOpen(false);
           }}
         >
-          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border-[3px] border-[#3D2C2E] bg-[#FFFDF5] p-4 sm:p-6 space-y-4 shadow-[0_10px_28px_rgba(61,44,46,0.28)]">
+          <div className="modal-card-vv w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border-[3px] border-[#3D2C2E] bg-[#FFFDF5] p-4 sm:p-6 space-y-4 shadow-[0_10px_28px_rgba(61,44,46,0.28)]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {!editingGoal && modalStep === 'form' && (
@@ -1912,7 +1912,7 @@ export function ProyeccionSection({
                     )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <div className="modal-footer-sticky-proy flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
@@ -1937,7 +1937,7 @@ export function ProyeccionSection({
       {/* Modal: Detalle + Simulador "¿Qué pasa si...?" + Diagnóstico de Clara */}
       {detailGoal && detailMetrics && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#3D2C2E]/45 backdrop-blur-xs"
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#3D2C2E]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={`Simulador de ${detailGoal.name}`}
@@ -1945,7 +1945,7 @@ export function ProyeccionSection({
             if (e.target === e.currentTarget) setDetailGoalId(null);
           }}
         >
-          <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl border-[3px] border-[#3D2C2E] bg-[#FFFDF5] p-4 sm:p-6 space-y-4 shadow-[0_10px_28px_rgba(61,44,46,0.28)]">
+          <div className="modal-card-vv w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border-[3px] border-[#3D2C2E] bg-[#FFFDF5] p-4 sm:p-6 space-y-4 shadow-[0_10px_28px_rgba(61,44,46,0.28)]">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <ProyeccionGoalIcon iconKey={detailGoal.iconKey} className="w-16 h-16 sm:w-20 sm:h-20 shrink-0" />
@@ -2174,7 +2174,7 @@ export function ProyeccionSection({
       {/* Quick "+ Sumar ahorro" Modal */}
       {addingToGoal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#3D2C2E]/45 backdrop-blur-xs"
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#3D2C2E]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={`Sumar ahorro a ${addingToGoal.name}`}
@@ -2184,7 +2184,7 @@ export function ProyeccionSection({
         >
           <form
             onSubmit={handleAddSavingSubmit}
-            className="w-full max-w-sm rounded-3xl border-[3px] border-[#3D2C2E] bg-[#FFFDF5] p-5 space-y-3.5 shadow-[0_10px_28px_rgba(61,44,46,0.28)]"
+            className="modal-card-vv w-full max-w-sm overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border-[3px] border-[#3D2C2E] bg-[#FFFDF5] p-5 space-y-3.5 shadow-[0_10px_28px_rgba(61,44,46,0.28)]"
           >
             <div className="flex items-center gap-3">
               <ProyeccionGoalIcon iconKey={addingToGoal.iconKey} className="w-14 h-14 shrink-0" />
@@ -2243,6 +2243,7 @@ export function ProyeccionSection({
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min={0.01}
                       step="any"
                       value={addAmountStr}
@@ -2271,18 +2272,18 @@ export function ProyeccionSection({
               );
             })()}
 
-            <div className="flex justify-end gap-2">
+            <div className="modal-footer-sticky-proy flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setAddingToGoal(null)}
-                className="rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] px-4 py-2 font-display font-bold text-xs cursor-pointer"
+                className="rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] px-4 py-2 font-display font-bold text-xs cursor-pointer min-h-[40px]"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-full border-2 border-[#3D2C2E] bg-[#FF9F43] hover:bg-[#FF8C24] text-[#FFFDF5] px-4 py-2 font-display font-bold text-xs shadow-[0_2px_0_#3D2C2E] cursor-pointer disabled:opacity-60"
+                className="rounded-full border-2 border-[#3D2C2E] bg-[#FF9F43] hover:bg-[#FF8C24] text-[#FFFDF5] px-4 py-2 font-display font-bold text-xs shadow-[0_2px_0_#3D2C2E] cursor-pointer disabled:opacity-60 min-h-[40px]"
               >
                 {busy ? 'Guardando...' : 'Sumar ahora'}
               </button>

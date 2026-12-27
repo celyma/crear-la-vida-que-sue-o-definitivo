@@ -35,7 +35,25 @@
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache, no-store, must-revalidate"
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(sw\\.js|sw-notifications\\.js)",
+      "headers": [
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)\\.jfif",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "image/jpeg"
         }
       ]
     }

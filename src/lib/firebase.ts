@@ -134,23 +134,25 @@ const firestoreDatabaseId =
 
 const app = initializeApp(firebaseConfig);
 
-function isAppleMobileSafari(): boolean {
+function isAppleSafariBrowser(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   if (/iP(hone|ad|od)/i.test(ua)) return true;
   // iPadOS 13+ reports Macintosh with touch points
-  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true;
+  // macOS Safari (exclude Chrome/Edge/Firefox/Opera/CriOS/FxiOS)
+  return /Safari/i.test(ua) && !/(Chrome|Chromium|Edg|OPR|Firefox|CriOS|FxiOS|EdgiOS)/i.test(ua);
 }
 
 function createResilientFirestore(): Firestore {
-  // iOS/iPadOS WebKit PWAs can stall multi-tab BroadcastChannel/IDB leases after background suspension.
-  // Single-tab persistence with forceOwnership is far more reliable offline on iPhone/iPad.
+  // Safari (iOS, iPadOS, and macOS) can stall multi-tab BroadcastChannel/IDB leases after backgrounding or offline use.
+  // Single-tab persistence with forceOwnership is far more reliable offline across all Safari versions.
   try {
     return initializeFirestore(
       app,
       {
         localCache: persistentLocalCache({
-          tabManager: isAppleMobileSafari()
+          tabManager: isAppleSafariBrowser()
             ? persistentSingleTabManager({ forceOwnership: true })
             : persistentMultipleTabManager(),
         }),

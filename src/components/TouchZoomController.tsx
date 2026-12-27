@@ -305,7 +305,45 @@ export function TouchZoomController() {
       setZoomAroundPoint(state.zoom * factor, e.clientX, e.clientY, false);
     };
 
+    const updateVisualViewport = () => {
+      const vv = window.visualViewport;
+      const html = document.documentElement;
+      if (!vv) return;
+      const inset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      if (inset > 60) {
+        html.classList.add('keyboard-open');
+        html.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+        html.style.setProperty('--vv-top', `${Math.round(vv.offsetTop)}px`);
+        html.style.setProperty('--keyboard-inset', `${inset}px`);
+      } else {
+        html.classList.remove('keyboard-open');
+        html.style.removeProperty('--vvh');
+        html.style.removeProperty('--vv-top');
+        html.style.removeProperty('--keyboard-inset');
+      }
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.matches('input, select, textarea') ||
+        target.matches('input[type="checkbox"], input[type="radio"], input[type="range"]')
+      ) {
+        return;
+      }
+      if (!target.closest('[role="dialog"]')) return;
+      window.setTimeout(() => {
+        try {
+          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch {
+          // Ignore older browser scroll errors
+        }
+      }, 280);
+    };
+
     const onResize = () => {
+      updateVisualViewport();
       const clamped = clampPan(state.panX, state.panY, state.zoom, window.innerWidth, window.innerHeight);
       state.panX = clamped.x;
       state.panY = clamped.y;
@@ -327,6 +365,7 @@ export function TouchZoomController() {
       }
     };
 
+    updateVisualViewport();
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
@@ -336,7 +375,13 @@ export function TouchZoomController() {
     window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+    window.addEventListener('focusin', onFocusIn);
     window.addEventListener('cely:zoom-control', onProgrammaticZoom);
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', updateVisualViewport);
+      vv.addEventListener('scroll', updateVisualViewport);
+    }
 
     return () => {
       if (state.rafId) window.cancelAnimationFrame(state.rafId);
@@ -349,7 +394,17 @@ export function TouchZoomController() {
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('cely:zoom-control', onProgrammaticZoom);
+      if (vv) {
+        vv.removeEventListener('resize', updateVisualViewport);
+        vv.removeEventListener('scroll', updateVisualViewport);
+      }
+      const html = document.documentElement;
+      html.classList.remove('keyboard-open');
+      html.style.removeProperty('--vvh');
+      html.style.removeProperty('--vv-top');
+      html.style.removeProperty('--keyboard-inset');
       root.style.transform = '';
       root.style.transformOrigin = '';
       root.style.width = '';

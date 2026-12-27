@@ -72,14 +72,14 @@ export function ContributeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+      className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="doodle-card w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-4 sm:p-6 space-y-2.5 sm:space-y-4">
+      <div className="doodle-card modal-card-vv w-full sm:max-w-md overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-4 sm:p-6 space-y-2.5 sm:space-y-4">
         <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-0.5 sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -144,6 +144,7 @@ export function ContributeModal({
               <input
                 id="contrib-amount"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
@@ -184,18 +185,18 @@ export function ContributeModal({
             />
           </div>
 
-          <div className="flex justify-end gap-3 pt-1">
+          <div className="modal-footer-sticky flex justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="doodle-pill-btn bg-[#FFFDF7] px-4 py-2 text-sm font-semibold cursor-pointer"
+              className="doodle-pill-btn bg-[#FFFDF7] px-4 py-2 text-sm font-semibold cursor-pointer min-h-[40px]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-sm font-display font-bold cursor-pointer disabled:opacity-50"
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-sm font-display font-bold cursor-pointer disabled:opacity-50 min-h-[40px]"
             >
               {busy ? 'Guardando...' : 'Guardar aporte'}
             </button>

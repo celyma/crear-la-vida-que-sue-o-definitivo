@@ -64,17 +64,18 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           importScripts: ['/sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/illustrations/*.png'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/illustrations/*.png'],
           globIgnores: ['src/**/*', 'node_modules/**/*'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/sw\.js$/, /^\/sw-notifications\.js$/, /^\/manifest\.webmanifest$/],
+          ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/],
           runtimeCaching: [
             {
               urlPattern: /\/api\/.*/i,
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /\.(?:png|jpg|jpeg|svg|webp|ico)$/i,
+              urlPattern: /\.(?:png|jpg|jpeg|jfif|svg|webp|ico)$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'local-images-cache',

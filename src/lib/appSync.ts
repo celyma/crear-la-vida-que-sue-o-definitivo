@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
-import { ILLUSTRATIONS } from '../types.ts';
+import { EXPENSE_CATEGORY_ICONS, ILLUSTRATIONS, INCOME_CATEGORY_ICONS } from '../types.ts';
 
 type SwUpdateTrigger = (reloadPage?: boolean) => Promise<void>;
 
@@ -13,6 +13,14 @@ let iconsWarmed = false;
 const SW_RELOAD_GUARD_KEY = 'cely_sw_reloaded_at_v1';
 const LOCAL_IMAGES_CACHE_NAME = 'local-images-cache';
 
+const EXTRA_OFFLINE_ICONS = [
+  '/assets/aistudio/IMG_2671_50642236.png',
+  '/apple-touch-icon.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
+];
+
 async function warmOfflineImageCache(): Promise<void> {
   if (iconsWarmed) return;
   if (typeof window === 'undefined' || !('caches' in window)) return;
@@ -22,7 +30,14 @@ async function warmOfflineImageCache(): Promise<void> {
   try {
     const cache = await window.caches.open(LOCAL_IMAGES_CACHE_NAME);
     const urls = Array.from(
-      new Set(Object.values(ILLUSTRATIONS).filter((u) => typeof u === 'string' && u.startsWith('/')))
+      new Set(
+        [
+          ...Object.values(ILLUSTRATIONS),
+          ...Object.values(EXPENSE_CATEGORY_ICONS),
+          ...Object.values(INCOME_CATEGORY_ICONS),
+          ...EXTRA_OFFLINE_ICONS,
+        ].filter((u) => typeof u === 'string' && u.startsWith('/'))
+      )
     );
     const batchSize = 4;
     for (let i = 0; i < urls.length; i += batchSize) {
@@ -38,7 +53,19 @@ async function warmOfflineImageCache(): Promise<void> {
             if (existing) return;
             const res = await fetch(url, { cache: 'default' });
             if (res.ok) {
-              await cache.put(url, res);
+              if (/\.jfif(\?|$)/i.test(url) && !(res.headers.get('content-type') || '').includes('image/')) {
+                const buf = await res.arrayBuffer();
+                await cache.put(
+                  url,
+                  new Response(buf, {
+                    status: res.status,
+                    statusText: res.statusText,
+                    headers: { 'Content-Type': 'image/jpeg' },
+                  })
+                );
+              } else {
+                await cache.put(url, res);
+              }
             }
           } catch {
             // Skip individual image errors so offline shell always stays healthy
@@ -181,10 +208,10 @@ export function registerAppAutoUpdates(): void {
 
       // Check for newer app version right away when online
       void checkForAppUpdate(true);
-      // Warm all compact icons into CacheFirst storage without risking atomic SW install on iOS Safari
+      // Warm all compact icons into CacheFirst storage without risking atomic SW install on Safari
       window.setTimeout(() => {
         void warmOfflineImageCache();
-      }, 1500);
+      }, 600);
 
       // Re-check periodically while open
       window.setInterval(() => {
@@ -211,6 +238,7 @@ export function registerAppAutoUpdates(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       void checkForAppUpdate(false);
+      void warmOfflineImageCache();
     }
   });
 

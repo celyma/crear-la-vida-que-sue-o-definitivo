@@ -1072,14 +1072,14 @@ export function FacturacionSection({
       {/* Create / Edit Invoice Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
             if (e.target === e.currentTarget && !busy) setModalOpen(false);
           }}
         >
-          <div className="doodle-card w-full sm:max-w-lg max-h-[94dvh] overflow-y-auto rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
+          <div className="doodle-card modal-card-vv w-full sm:max-w-lg overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <PhotoIllustrationImg
@@ -1341,18 +1341,18 @@ export function FacturacionSection({
                 </span>
               </label>
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="modal-footer-sticky flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="doodle-pill-btn bg-[#FFFDF7] px-4 py-1.5 text-xs font-bold cursor-pointer"
+                  className="doodle-pill-btn bg-[#FFFDF7] px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50"
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs font-display font-bold cursor-pointer disabled:opacity-50 min-h-[40px]"
                 >
                   {busy ? 'Guardando...' : editingInvoice ? 'Guardar cambios' : 'Guardar factura'}
                 </button>

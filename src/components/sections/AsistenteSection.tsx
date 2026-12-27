@@ -1855,14 +1855,14 @@ export function AsistenteSection({
       {/* Inline Occasional Goal / Mercado Pago Jar Creator Modal */}
       {newGoalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
             if (e.target === e.currentTarget && !busy) setNewGoalOpen(false);
           }}
         >
-          <div className="doodle-card max-w-md w-full p-5 space-y-3">
+          <div className="doodle-card modal-card-vv max-w-md w-full overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-[#4A2E1B]">
                 {newGoalIsMP ? 'Nuevo frasquito Mercado Pago' : 'Agregar meta o frasquito'}
@@ -1979,18 +1979,18 @@ export function AsistenteSection({
                 ))}
               </div>
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="modal-footer-sticky flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setNewGoalOpen(false)}
-                  className="doodle-pill-btn bg-[#FFFDF7] px-4 py-1.5 text-xs font-bold cursor-pointer"
+                  className="doodle-pill-btn bg-[#FFFDF7] px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-1.5 text-xs font-display font-bold cursor-pointer disabled:opacity-50"
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs font-display font-bold cursor-pointer disabled:opacity-50 min-h-[40px]"
                 >
                   {busy ? 'Guardando...' : newGoalIsMP ? 'Guardar frasquito' : 'Crear meta'}
                 </button>

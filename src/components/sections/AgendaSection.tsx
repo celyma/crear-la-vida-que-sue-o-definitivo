@@ -1917,7 +1917,7 @@ export function AgendaSection({
       {/* CREATE / EDIT MODAL */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -1926,7 +1926,7 @@ export function AgendaSection({
         >
           <form
             onSubmit={handleSaveModal}
-            className="doodle-card w-full max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4"
+            className="doodle-card modal-card-vv w-full max-w-lg overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3.5">
@@ -2202,12 +2202,12 @@ export function AgendaSection({
               <p className="text-xs font-bold text-[#C5422D]">{formError}</p>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#4A2E1B]/10">
+            <div className="modal-footer-sticky flex flex-wrap items-center justify-between gap-2">
               {editingItem ? (
                 <button
                   type="button"
                   onClick={() => setDeleteTarget(editingItem)}
-                  className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-3.5 py-2 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-3.5 py-2 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Eliminar</span>
@@ -2219,14 +2219,14 @@ export function AgendaSection({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 py-2 text-xs font-display font-bold cursor-pointer"
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 py-2 text-xs font-display font-bold cursor-pointer min-h-[40px]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-60"
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-60 min-h-[40px]"
                 >
                   {saving ? 'Guardando...' : editingItem ? 'Guardar cambios' : 'Agregar'}
                 </button>

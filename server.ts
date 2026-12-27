@@ -340,6 +340,9 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
             res.setHeader('Content-Type', 'image/jpeg');
           }
           const base = path.basename(filePath);
+          if (base === 'sw.js' || base === 'sw-notifications.js') {
+            res.setHeader('Service-Worker-Allowed', '/');
+          }
           if (
             base === 'index.html' ||
             base === 'sw.js' ||
@@ -348,7 +351,7 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
             base === 'manifest.webmanifest' ||
             base.startsWith('workbox-')
           ) {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           }
@@ -356,7 +359,7 @@ with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
       })
     );
     app.get('*', (_req: Request, res: Response) => {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

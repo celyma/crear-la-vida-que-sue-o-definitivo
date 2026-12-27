@@ -177,14 +177,14 @@ export function TransactionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+      className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="doodle-card w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-3.5 sm:p-5 space-y-2 sm:space-y-3">
+      <div className="doodle-card modal-card-vv w-full sm:max-w-lg overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-3.5 sm:p-5 space-y-2 sm:space-y-3">
         <div className="w-10 h-1.5 rounded-full bg-[#4A2E1B]/25 mx-auto -mt-0.5 sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -282,6 +282,7 @@ export function TransactionModal({
               <input
                 id="tx-amount"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
@@ -289,7 +290,7 @@ export function TransactionModal({
                 value={amountStr}
                 onChange={(e) => setAmountStr(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 sm:py-2 text-sm sm:text-base font-numeric font-bold text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+                className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 sm:py-2 text-base font-numeric font-bold text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
               />
             </div>
 
@@ -397,18 +398,18 @@ export function TransactionModal({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 sm:gap-3 pt-1">
+          <div className="modal-footer-sticky flex items-center justify-end gap-2 sm:gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold cursor-pointer"
+              className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold cursor-pointer min-h-[40px]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 sm:px-6 py-1.5 sm:py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50"
+              className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 sm:px-6 py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-50 min-h-[40px]"
             >
               {busy ? 'Guardando...' : editingTransaction ? 'Guardar cambios' : 'Guardar'}
             </button>
