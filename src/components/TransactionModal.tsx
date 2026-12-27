@@ -4,6 +4,7 @@ import { getTodayDateStr } from '../lib/currency.ts';
 import {
   CURRENCIES,
   EXPENSE_CATEGORIES,
+  EXPENSE_CATEGORY_ICONS,
   getTransactionIconSrc,
   hasCustomTransactionIcon,
   ILLUSTRATIONS,
@@ -366,6 +367,13 @@ export function TransactionModal({
                       src={INCOME_CATEGORY_ICONS[q]}
                       alt=""
                       className="w-5 h-5"
+                    />
+                  )}
+                  {type === 'expense' && EXPENSE_CATEGORY_ICONS[q] && (
+                    <IllustrationImg
+                      src={EXPENSE_CATEGORY_ICONS[q]}
+                      alt=""
+                      className="w-4 h-4 sm:w-5 sm:h-5"
                     />
                   )}
                   <span>{q}</span>

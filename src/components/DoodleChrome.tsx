@@ -52,6 +52,8 @@ export function IllustrationImg({
       ? { bg: 'bg-[#FCF8ED]', sizeClass: 'w-[172%] h-[230%]' }
       : resolvedSrc === ILLUSTRATIONS.aguinaldo
       ? { bg: 'bg-[#FCF8ED]', sizeClass: 'w-[178%] h-[238%]' }
+      : resolvedSrc === ILLUSTRATIONS.wifi
+      ? { bg: 'bg-[#FEFBF2]', sizeClass: 'w-[129%] h-[129%]' }
       : null;
 
   if (customCrop) {

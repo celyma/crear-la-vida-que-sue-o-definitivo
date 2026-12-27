@@ -482,6 +482,7 @@ export const ILLUSTRATIONS = {
   findes: '/assets/aistudio/findes_4a249e2e.jfif',
   fondoEmergencia: '/assets/aistudio/fondo_de_emergencia_11aec5a2.jfif',
   aguinaldo: '/assets/aistudio/aguinaldo_ab42f265.jfif',
+  wifi: '/assets/aistudio/IMG_2675_60e12cd0.png',
   descanso: '/assets/aistudio/image_3384e1b3_f308bef9.jpg',
   agenda: '/assets/aistudio/agenda_icono.jpg',
   agendaEvento: '/assets/aistudio/agenda_evento.jpg',
@@ -530,6 +531,10 @@ export const INCOME_CATEGORY_ICONS: Record<string, string> = {
   'Secretaria virtual': ILLUSTRATIONS.secretariaVirtual,
 };
 
+export const EXPENSE_CATEGORY_ICONS: Record<string, string> = {
+  Wifi: ILLUSTRATIONS.wifi,
+};
+
 export function hasCustomTransactionIcon(type: TransactionType, category?: string): boolean {
   return type === 'income' && Boolean(category && INCOME_CATEGORY_ICONS[category]);
 }
@@ -540,6 +545,9 @@ export function getTransactionIconSrc(type: TransactionType, category?: string):
       return INCOME_CATEGORY_ICONS[category];
     }
     return ILLUSTRATIONS.agregarIngreso;
+  }
+  if (category && EXPENSE_CATEGORY_ICONS[category]) {
+    return EXPENSE_CATEGORY_ICONS[category];
   }
   return ILLUSTRATIONS.agregarGasto;
 }
@@ -607,6 +615,12 @@ export function resolveGoalIllustrationSrc(
     (key === 'metas' || key === 'crear_meta' || key === 'autoregalo')
   ) {
     return ILLUSTRATIONS.aguinaldo;
+  }
+  if (
+    /\b(wifi|wi-fi|internet)\b/i.test(text) &&
+    (key === 'metas' || key === 'crear_meta' || key === 'autoregalo')
+  ) {
+    return ILLUSTRATIONS.wifi;
   }
   return GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
 }
