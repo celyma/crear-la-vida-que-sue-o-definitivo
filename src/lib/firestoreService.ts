@@ -501,11 +501,14 @@ export interface TransactionInput {
 export async function createTransaction(uid: string, input: TransactionInput): Promise<void> {
   const id = assertSafeId('tx');
   const path = `users/${uid}/transactions/${id}`;
-  const description = clampStr(input.description, 120);
   const category = clampStr(input.category, 50);
+  const description = clampStr(
+    (input.description || '').trim() || category || (input.type === 'income' ? 'Ingreso' : 'Gasto'),
+    120
+  );
   const notes = clampStr(input.notes || '', 300);
   const amount = roundMoney(input.amount);
-  if (!description || !category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+  if (!category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
     throw new Error('Revisa los datos del movimiento antes de guardar.');
   }
   await settleFirestoreWrite(
@@ -532,11 +535,14 @@ export async function updateTransaction(
   input: TransactionInput
 ): Promise<void> {
   const path = `users/${uid}/transactions/${id}`;
-  const description = clampStr(input.description, 120);
   const category = clampStr(input.category, 50);
+  const description = clampStr(
+    (input.description || '').trim() || category || (input.type === 'income' ? 'Ingreso' : 'Gasto'),
+    120
+  );
   const notes = clampStr(input.notes || '', 300);
   const amount = roundMoney(input.amount);
-  if (!description || !category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+  if (!category || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
     throw new Error('Revisa los datos del movimiento antes de guardar.');
   }
   await settleFirestoreWrite(

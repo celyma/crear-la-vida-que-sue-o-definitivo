@@ -48,6 +48,10 @@ export function IllustrationImg({
       ? { bg: 'bg-[#FAF5EF]', sizeClass: 'w-[168%] h-[224%]' }
       : resolvedSrc === ILLUSTRATIONS.findes
       ? { bg: 'bg-[#FCF8ED]', sizeClass: 'w-[188%] h-[250%]' }
+      : resolvedSrc === ILLUSTRATIONS.fondoEmergencia
+      ? { bg: 'bg-[#FCF8ED]', sizeClass: 'w-[172%] h-[230%]' }
+      : resolvedSrc === ILLUSTRATIONS.aguinaldo
+      ? { bg: 'bg-[#FCF8ED]', sizeClass: 'w-[178%] h-[238%]' }
       : null;
 
   if (customCrop) {

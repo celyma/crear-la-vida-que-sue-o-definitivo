@@ -148,10 +148,6 @@ export function TransactionModal({
     e.preventDefault();
     setError(null);
     const parsedAmount = Number(amountStr.replace(',', '.'));
-    if (!description.trim()) {
-      setError('Escribe una descripción para el movimiento.');
-      return;
-    }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setError('Ingresa un importe mayor a cero.');
       return;
@@ -160,10 +156,12 @@ export function TransactionModal({
       setError('Selecciona una fecha válida.');
       return;
     }
+    const resolvedDescription =
+      description.trim() || category.trim() || (type === 'income' ? 'Ingreso' : 'Gasto');
     try {
       await onSubmit({
         type,
-        description: description.trim(),
+        description: resolvedDescription,
         amount: parsedAmount,
         currency,
         category,
@@ -262,17 +260,15 @@ export function TransactionModal({
 
           <div className="space-y-0.5 sm:space-y-1">
             <label className="block text-[11px] sm:text-xs font-bold text-[#7B583E]" htmlFor="tx-desc">
-              ¿Qué fue? (Descripción)
+              ¿Qué fue? (Descripción opcional)
             </label>
             <input
               id="tx-desc"
               type="text"
               maxLength={120}
-              required
-              autoFocus
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={type === 'income' ? 'Ej. Sueldo mensual o proyecto' : 'Ej. Despensa del súper'}
+              placeholder={`Opcional — si lo dejás vacío usa "${category}"`}
               className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 sm:py-2.5 text-xs sm:text-sm text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
             />
           </div>
@@ -288,6 +284,7 @@ export function TransactionModal({
                 step="0.01"
                 min="0.01"
                 required
+                autoFocus
                 value={amountStr}
                 onChange={(e) => setAmountStr(e.target.value)}
                 placeholder="0.00"

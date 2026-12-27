@@ -480,6 +480,8 @@ export const ILLUSTRATIONS = {
   gym: '/assets/aistudio/gym_70b672b2.jpg',
   feriados: '/assets/aistudio/image_23a6b9f5_bc38d889.jpg',
   findes: '/assets/aistudio/findes_4a249e2e.jfif',
+  fondoEmergencia: '/assets/aistudio/fondo_de_emergencia_11aec5a2.jfif',
+  aguinaldo: '/assets/aistudio/aguinaldo_ab42f265.jfif',
   descanso: '/assets/aistudio/image_3384e1b3_f308bef9.jpg',
   agenda: '/assets/aistudio/agenda_icono.jpg',
   agendaEvento: '/assets/aistudio/agenda_evento.jpg',
@@ -593,6 +595,18 @@ export function resolveGoalIllustrationSrc(
     (key === 'autoregalo' || key === 'metas' || key === 'crear_meta')
   ) {
     return ILLUSTRATIONS.findes;
+  }
+  if (
+    /\b(emergencias?|fondo\s+de\s+emergencia|colch[oó]n)\b/i.test(text) &&
+    (key === 'metas' || key === 'crear_meta' || key === 'autoregalo')
+  ) {
+    return ILLUSTRATIONS.fondoEmergencia;
+  }
+  if (
+    /\baguinaldo\b/i.test(text) &&
+    (key === 'metas' || key === 'crear_meta' || key === 'autoregalo')
+  ) {
+    return ILLUSTRATIONS.aguinaldo;
   }
   return GOAL_ILLUSTRATION_OPTIONS.find((o) => o.key === key)?.src || ILLUSTRATIONS.metas;
 }
