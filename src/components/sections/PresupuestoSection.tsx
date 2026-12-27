@@ -512,7 +512,7 @@ export function PresupuestoSection({
                         key={c.code}
                         type="button"
                         onClick={() => setCurrency(c.code)}
-                        className={`py-2 rounded-2xl border-2 font-display font-bold text-xs transition-colors cursor-pointer ${
+                        className={`py-2 px-1 rounded-2xl border-2 font-display font-bold text-[11px] min-[360px]:text-xs transition-colors cursor-pointer ${
                           currency === c.code
                             ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
                             : 'bg-[#FFFDF7] border-[#4A2E1B]/30 text-[#7B583E] hover:border-[#4A2E1B]'

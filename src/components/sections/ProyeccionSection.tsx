@@ -1079,13 +1079,13 @@ export function ProyeccionSection({
                   </div>
                   {linkedGoals.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-semibold text-[#543E3F]">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#3D2C2E]/20 bg-[#E8F5E9]/85 px-2 py-0.5 text-[#3C6E29]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#3D2C2E]/20 bg-[#E8F5E9]/85 px-2 py-0.5 text-[#3C6E29] max-w-full min-w-0">
                         <IllustrationImg
                           src={resolveGoalIllustrationSrc(linkedGoals[0])}
                           alt=""
                           className="w-4 h-4 shrink-0"
                         />
-                        <span className="truncate max-w-[240px]">
+                        <span className="truncate min-w-0">
                           {linkedGoals.length === 1
                             ? `Tomado de tu frasco: ${linkedGoals[0].name}`
                             : `Tomado de ${linkedGoals.length} frasquitos`}
@@ -1769,7 +1769,7 @@ export function ProyeccionSection({
 
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-bold text-[#543E3F]">Elegí tu sticker kawaii</p>
-                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      <div className="grid grid-cols-2 min-[360px]:grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-2">
                         {PROYECCION_ICON_OPTIONS.map((opt) => (
                           <button
                             key={opt.key}

@@ -136,7 +136,7 @@ export function ContributeModal({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3">
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#7B583E]" htmlFor="contrib-amount">
                 Importe ({goal.currency})

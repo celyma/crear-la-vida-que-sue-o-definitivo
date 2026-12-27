@@ -1250,13 +1250,14 @@ export function FacturacionSection({
                   <label className="block text-xs font-bold text-[#7B583E] mb-0.5">Importe</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0.01"
                     required
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
                     placeholder="0.00"
-                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-sm font-numeric font-bold"
+                    className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-3 py-1.5 text-base sm:text-sm font-numeric font-bold"
                   />
                 </div>
                 <div>
@@ -1275,7 +1276,7 @@ export function FacturacionSection({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 min-[400px]:grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs font-bold text-[#7B583E] mb-0.5">Tipo</label>
                   <select
@@ -1301,7 +1302,7 @@ export function FacturacionSection({
                     className="w-full rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 py-1.5 text-xs font-numeric"
                   />
                 </div>
-                <div>
+                <div className="col-span-2 min-[400px]:col-span-1">
                   <label className="block text-xs font-bold text-[#7B583E] mb-0.5">Fecha</label>
                   <input
                     type="date"

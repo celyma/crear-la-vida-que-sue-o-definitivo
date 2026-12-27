@@ -764,8 +764,8 @@ export function MetasSection({
                           : 'bg-[#FBF5E6] border-transparent hover:border-[#4A2E1B]/30'
                       }`}
                     >
-                      <IllustrationImg src={opt.src} alt={opt.label} className="w-14 h-14 sm:w-16 sm:h-16" />
-                      <span className="text-[11px] font-bold text-center leading-tight truncate max-w-full">
+                      <IllustrationImg src={opt.src} alt={opt.label} className="w-11 h-11 min-[360px]:w-14 min-[360px]:h-14 sm:w-16 sm:h-16" />
+                      <span className="text-[9.5px] min-[360px]:text-[11px] font-bold text-center leading-tight truncate max-w-full">
                         {opt.label}
                       </span>
                     </button>

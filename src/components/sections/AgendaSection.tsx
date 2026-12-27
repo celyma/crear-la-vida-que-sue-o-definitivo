@@ -1028,7 +1028,7 @@ export function AgendaSection({
             >
               Hoy
             </button>
-            <span className="font-display font-bold text-sm sm:text-base text-[#4A2E1B] px-1 capitalize text-center min-w-[140px]">
+            <span className="font-display font-bold text-xs min-[360px]:text-sm sm:text-base text-[#4A2E1B] px-1 capitalize text-center flex-1 min-w-0 truncate">
               {periodTitle}
             </span>
             <button
@@ -1955,13 +1955,13 @@ export function AgendaSection({
               </button>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-1.5">
               {(['event', 'task', 'reminder', 'note'] as AgendaItemKind[]).map((k) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setDraft((prev) => ({ ...prev, kind: k }))}
-                  className={`py-2 px-1 rounded-xl border-2 text-xs font-display font-bold cursor-pointer ${
+                  className={`py-2 px-1.5 rounded-xl border-2 text-[11px] min-[360px]:text-xs font-display font-bold cursor-pointer truncate ${
                     draft.kind === k
                       ? 'bg-[#FCE79C] border-[#4A2E1B] text-[#4A2E1B]'
                       : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E]'

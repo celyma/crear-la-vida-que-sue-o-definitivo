@@ -50,6 +50,13 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  select,
+  input,
+  textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   h1,
   h2,
   h3,
@@ -68,15 +75,22 @@
 .doodle-card {
   background-color: #fffdf7;
   border: 2px solid #4a2e1b;
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: 0 3px 0 #eadcc0;
 }
 
 .doodle-card-orange {
   background-color: #f58e3c;
   border: 2px solid #4a2e1b;
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: 0 3px 0 #d9782b;
+}
+
+@media (max-width: 359px) {
+  .doodle-card,
+  .doodle-card-orange {
+    border-radius: 14px;
+  }
 }
 
 @media (min-width: 640px) {

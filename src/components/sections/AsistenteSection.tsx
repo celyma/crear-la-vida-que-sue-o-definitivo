@@ -989,7 +989,7 @@ export function AsistenteSection({
               key={s.id}
               type="button"
               onClick={() => goToStep(s.id)}
-              className={`py-1 px-1 rounded-full text-[9.5px] min-[380px]:text-[10.5px] sm:text-xs font-display font-bold cursor-pointer transition-colors whitespace-nowrap truncate inline-flex items-center justify-center gap-1 ${
+              className={`py-1 px-0.5 min-[360px]:px-1 rounded-full text-[9px] min-[340px]:text-[9.5px] min-[380px]:text-[10.5px] sm:text-xs font-display font-bold cursor-pointer transition-colors whitespace-nowrap truncate inline-flex items-center justify-center gap-1 ${
                 active
                   ? 'bg-[#FCE79C] border-2 border-[#4A2E1B] text-[#4A2E1B]'
                   : done

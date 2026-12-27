@@ -3195,13 +3195,13 @@ function FinanceAppContent() {
         onSignOut={() => void handleSignOut()}
       />
 
-      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-3 sm:px-5 lg:px-7 py-2 sm:py-3 lg:py-4 overflow-hidden flex flex-col max-w-[1360px] mx-auto w-full">
+      <main className="order-1 md:order-2 flex-1 min-w-0 min-h-0 relative z-10 px-2 min-[360px]:px-3 sm:px-5 lg:px-7 py-1.5 min-[360px]:py-2 sm:py-3 lg:py-4 overflow-hidden flex flex-col max-w-[1360px] mx-auto w-full">
         {/* 1) MOBILE NATIVE TOP APP BAR (< 768px) — adapts cleanly down to 300px-360px screens */}
-        <header className="md:hidden shrink-0 h-[52px] pb-1.5 mb-1.5 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-1.5 min-[360px]:gap-2 pt-safe">
+        <header className="md:hidden shrink-0 h-[48px] min-[360px]:h-[52px] pb-1.5 mb-1.5 border-b border-[#4A2E1B]/12 flex items-center justify-between gap-1 min-[360px]:gap-2 pt-safe">
           {activeSection === 'inicio' ? (
-            <div className="flex items-center gap-2 min-w-0">
-              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-10 h-10 shrink-0" />
-              <span className="font-display font-bold text-[15px] min-[360px]:text-base text-[#4A2E1B] truncate">
+            <div className="flex items-center gap-1.5 min-[360px]:gap-2 min-w-0">
+              <IllustrationImg src={ILLUSTRATIONS.inicio} alt="" className="w-8 h-8 min-[360px]:w-10 min-[360px]:h-10 shrink-0" />
+              <span className="font-display font-bold text-[13.5px] min-[360px]:text-base text-[#4A2E1B] truncate">
                 Creando <span className="hidden min-[390px]:inline">la vida que sueño</span>
                 <span className="min-[390px]:hidden">mi vida</span>
               </span>
@@ -3211,7 +3211,7 @@ function FinanceAppContent() {
               type="button"
               onClick={navigateBack}
               aria-label={`Volver a ${backButtonLabel}`}
-              className="inline-flex items-center justify-center gap-0.5 pl-1.5 pr-1.5 min-[360px]:pr-2.5 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px] min-w-[36px] shrink-0 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-0.5 pl-1.5 pr-1.5 min-[360px]:pr-2.5 py-1 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 active:scale-95 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[34px] min-w-[34px] min-[360px]:min-h-[36px] min-[360px]:min-w-[36px] shrink-0 whitespace-nowrap"
             >
               <ChevronLeft className="w-4 h-4 min-[360px]:-ml-0.5 shrink-0" />
               <span className="hidden min-[360px]:inline max-w-[68px] truncate">{backButtonLabel}</span>
@@ -3219,7 +3219,7 @@ function FinanceAppContent() {
           )}
 
           {activeSection !== 'inicio' && (
-            <span className="font-display font-bold text-[13.5px] min-[360px]:text-[14px] text-[#4A2E1B] truncate px-1 text-center flex-1 min-w-0">
+            <span className="font-display font-bold text-[13px] min-[360px]:text-[14px] text-[#4A2E1B] truncate px-1 text-center flex-1 min-w-0">
               {activeNavMeta?.shortLabel || activeNavMeta?.label || ''}
             </span>
           )}
@@ -3234,13 +3234,17 @@ function FinanceAppContent() {
               title={discreetMode ? 'Mostrar montos' : 'Ocultar montos (modo discreto)'}
               className={`${
                 activeSection === 'inicio' ? 'flex' : 'hidden min-[380px]:flex'
-              } w-10 h-10 rounded-full border-2 active:scale-95 items-center justify-center cursor-pointer shrink-0 ${
+              } w-8 h-8 min-[360px]:w-10 min-[360px]:h-10 rounded-full border-2 active:scale-95 items-center justify-center cursor-pointer shrink-0 ${
                 discreetMode
                   ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B]'
                   : 'border-[#4A2E1B]/30 bg-[#FFFDF7] text-[#4A2E1B]'
               }`}
             >
-              {discreetMode ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              {discreetMode ? (
+                <EyeOff className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
+              ) : (
+                <Eye className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
+              )}
             </button>
 
             {activeSection !== 'asistente' && (
@@ -3249,7 +3253,7 @@ function FinanceAppContent() {
                 onClick={() => setFloatingChatOpen(true)}
                 aria-label="Abrir chat rápido con Clara"
                 title="Consultar a Clara"
-                className="relative w-10 h-10 rounded-full border-2 border-[#4A2E1B] bg-[#FAF4E4] active:scale-95 flex items-center justify-center cursor-pointer shrink-0 overflow-hidden"
+                className="relative w-8 h-8 min-[360px]:w-10 min-[360px]:h-10 rounded-full border-2 border-[#4A2E1B] bg-[#FAF4E4] active:scale-95 flex items-center justify-center cursor-pointer shrink-0 overflow-hidden"
               >
                 <img
                   src={ILLUSTRATIONS.contadoraAvatar}
@@ -3266,9 +3270,9 @@ function FinanceAppContent() {
                 onClick={handleLock}
                 aria-label="Bloquear app"
                 title="Bloquear app"
-                className="w-10 h-10 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
+                className="w-8 h-8 min-[360px]:w-10 min-[360px]:h-10 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B]/30 hover:bg-[#FCE79C] active:scale-95 flex items-center justify-center text-[#4A2E1B] cursor-pointer shrink-0"
               >
-                <Lock className="w-5 h-5" />
+                <Lock className="w-4 h-4 min-[360px]:w-5 min-[360px]:h-5" />
               </button>
             ) : (
               <button
