@@ -1,6 +1,7 @@
 import type {
   ArgentinaBenchmarksData,
   ExchangeRatesData,
+  Goal,
   ProjectionGoal,
   ProjectionTemplateType,
   Transaction,
@@ -34,6 +35,8 @@ export type ProjectionDetailsParsed = {
   monoambiente?: MonoambienteDetails;
   jubilacion?: JubilacionDetails;
   fondo_emergencia?: FondoEmergenciaDetails;
+  /** IDs explícitos de frasquitos/metas de Sueños y metas vinculados. Si es undefined, se vinculan automáticamente los que coincidan. */
+  linkedGoalIds?: string[];
 };
 
 export interface SavingsAverages {
@@ -467,6 +470,194 @@ export function getGoalAmountsInUsd(
   };
 }
 
+function normalizeForMatch(value: string): string {
+  return (value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const MATCH_STOPWORDS = new Set([
+  'para',
+  'como',
+  'meta',
+  'metas',
+  'sueno',
+  'suenos',
+  'frasco',
+  'frasquito',
+  'mercado',
+  'pago',
+  'ahorro',
+  'ahorros',
+  'propio',
+  'propia',
+  'fondo',
+  'plan',
+  'solo',
+  'sola',
+  'quiero',
+  'primer',
+  'primera',
+  'tranquila',
+  'tranquilo',
+  'mi',
+  'mis',
+  'los',
+  'las',
+  'del',
+  'con',
+  'por',
+  'usd',
+  'ars',
+  'eur',
+]);
+
+function extractMatchTokens(value: string): string[] {
+  return normalizeForMatch(value)
+    .split(' ')
+    .filter((tok) => tok.length >= 4 && !MATCH_STOPWORDS.has(tok));
+}
+
+export function inferMatchingGoalIds(
+  projectionLike: Pick<ProjectionGoal, 'templateType' | 'name'>,
+  goals: Goal[],
+  excludeGoalIds?: Set<string>
+): string[] {
+  if (!goals || goals.length === 0) return [];
+  const activeGoals = goals.filter(
+    (g) => g.status !== 'completed' && !(excludeGoalIds && excludeGoalIds.has(g.id))
+  );
+  const projNormName = normalizeForMatch(projectionLike.name);
+  const projTokens = extractMatchTokens(projectionLike.name);
+  const matched: string[] = [];
+
+  for (const g of activeGoals) {
+    const gName = normalizeForMatch(g.name);
+    const gText = `${gName} ${normalizeForMatch(g.description)}`;
+
+    if (projectionLike.templateType === 'jubilacion') {
+      if (/\b(jubil\w*|retiro\w*)\b/.test(gText)) {
+        matched.push(g.id);
+      }
+      continue;
+    }
+
+    if (projectionLike.templateType === 'monoambiente') {
+      if (
+        /\b(mudar\w*|monoambiente|alquil\w*|depto|departamento|vivienda|casa\s+propia)\b/.test(
+          gText
+        )
+      ) {
+        matched.push(g.id);
+      }
+      continue;
+    }
+
+    if (projectionLike.templateType === 'fondo_emergencia') {
+      if (
+        /\b(emergencia\w*|colchon\w*|respaldo)\b/.test(gText) &&
+        !/\bferiad\w*\b/.test(gText)
+      ) {
+        matched.push(g.id);
+      }
+      continue;
+    }
+
+    // personalizada: coincidencia clara con el nombre de la meta/frasco
+    if (
+      gName.length >= 4 &&
+      projNormName.length >= 4 &&
+      (projNormName.includes(gName) || gName.includes(projNormName))
+    ) {
+      matched.push(g.id);
+      continue;
+    }
+
+    if (projTokens.length > 0) {
+      const gTokens = new Set(extractMatchTokens(g.name));
+      if (projTokens.some((tok) => gTokens.has(tok))) {
+        matched.push(g.id);
+      }
+    }
+  }
+
+  return matched.slice(0, 20);
+}
+
+export function resolveProjectionLinkedGoals(
+  projectionLike: Pick<ProjectionGoal, 'templateType' | 'name' | 'detailsJson'>,
+  goals: Goal[],
+  mepRate: number,
+  ratesData: ExchangeRatesData | null
+): {
+  linkedGoals: Goal[];
+  linkedSavedUsd: number;
+  isAutoLinked: boolean;
+  details: ProjectionDetailsParsed;
+} {
+  const safeMep = mepRate > 0 ? mepRate : DEFAULT_MEP_FALLBACK;
+  const details = parseProjectionDetails(projectionLike.detailsJson);
+  const hasExplicit = Array.isArray(details.linkedGoalIds);
+  const ids = hasExplicit
+    ? details.linkedGoalIds!.filter((id): id is string => typeof id === 'string')
+    : inferMatchingGoalIds(projectionLike, goals);
+  const idSet = new Set(ids);
+  const linkedGoals = goals.filter((g) => idSet.has(g.id) && g.status !== 'completed');
+  const linkedSavedUsd = roundMoney(
+    linkedGoals.reduce(
+      (sum, g) => sum + convertTxAmountToMepUsd(Math.max(0, g.savedAmount), g.currency, safeMep, ratesData),
+      0
+    )
+  );
+  return {
+    linkedGoals,
+    linkedSavedUsd,
+    isAutoLinked: !hasExplicit && linkedGoals.length > 0,
+    details,
+  };
+}
+
+export function getGoalAmountsWithLinkedUsd(
+  goal: Pick<
+    ProjectionGoal,
+    'templateType' | 'name' | 'detailsJson' | 'targetAmount' | 'savedAmount' | 'currency' | 'mepRateRef'
+  >,
+  goals: Goal[],
+  currentMepRate: number,
+  ratesData: ExchangeRatesData | null
+): {
+  targetUsd: number;
+  baseSavedUsd: number;
+  linkedSavedUsd: number;
+  linkedGoals: Goal[];
+  isAutoLinked: boolean;
+  savedUsd: number;
+  progressPct: number;
+} {
+  const safeMep = currentMepRate > 0 ? currentMepRate : goal.mepRateRef || DEFAULT_MEP_FALLBACK;
+  const base = getGoalAmountsInUsd(goal, safeMep);
+  const linked = resolveProjectionLinkedGoals(goal, goals, safeMep, ratesData);
+  // Fuente única de verdad: si hay frasquitos vinculados, se usa SOLO el saldo real del frasco
+  // (nunca se suma encima del número manual para evitar contar el mismo dinero dos veces).
+  const savedUsd =
+    linked.linkedGoals.length > 0 ? linked.linkedSavedUsd : base.savedUsd;
+  const progressPct =
+    base.targetUsd > 0 ? Math.min(100, Math.round((savedUsd / base.targetUsd) * 100)) : 0;
+  return {
+    targetUsd: base.targetUsd,
+    baseSavedUsd: linked.linkedGoals.length > 0 ? 0 : base.savedUsd,
+    linkedSavedUsd: linked.linkedSavedUsd,
+    linkedGoals: linked.linkedGoals,
+    isAutoLinked: linked.isAutoLinked,
+    savedUsd,
+    progressPct,
+  };
+}
+
 export function getGoalEffectiveMonthlyUsd(
   goal: Pick<ProjectionGoal, 'analysisPeriodMonths' | 'manualMonthlySavingsUsd'>,
   transactions: Transaction[],
@@ -677,6 +868,7 @@ export function buildClaraChatPromptForGoal(params: {
   extraMonthlyArs?: number;
   variableExpenseCutPct?: number;
   simulatedAnnualRatePct?: number;
+  linkedGoalsSummary?: string;
 }): string {
   const { goal, targetUsd, savedUsd, monthlyUsd, mepRate, timeline } = params;
   const parsed = parseProjectionDetails(goal.detailsJson);
@@ -696,6 +888,10 @@ export function buildClaraChatPromptForGoal(params: {
     extraContext = ` Cobertura: ${parsed.fondo_emergencia.monthsCoverage} meses de egresos promedio.`;
   }
 
+  const linkedContext = params.linkedGoalsSummary
+    ? ` Incluye frasquitos/metas vinculadas: ${params.linkedGoalsSummary}.`
+    : '';
+
   const simContext =
     (params.extraMonthlyArs && params.extraMonthlyArs > 0) ||
     (params.variableExpenseCutPct && params.variableExpenseCutPct > 0) ||
@@ -703,5 +899,5 @@ export function buildClaraChatPromptForGoal(params: {
       ? ` Escenario simulado: +$${Math.round(params.extraMonthlyArs || 0)}/mes extra, -${params.variableExpenseCutPct || 0}% gastos variables, tasa ${params.simulatedAnnualRatePct ?? goal.annualReturnPct}% anual en USD.`
       : '';
 
-  return `Clara, quiero charlar sobre mi meta de Proyección "${goal.name}" (${templateLabel[goal.templateType]}). Objetivo: US$ ${Math.round(targetUsd)} (Dólar MEP ref: $${Math.round(mepRate)}). Acumulado hoy: US$ ${Math.round(savedUsd)}. Capacidad de ahorro estimada: US$ ${Math.round(monthlyUsd)}/mes. Tasa actual: ${goal.annualReturnPct}% anual en USD. Tiempo estimado: ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}).${extraContext}${simContext} ¿Cómo me recomendás optimizarla en el contexto de Argentina?`;
+  return `Clara, quiero charlar sobre mi meta de Proyección "${goal.name}" (${templateLabel[goal.templateType]}). Objetivo: US$ ${Math.round(targetUsd)} (Dólar MEP ref: $${Math.round(mepRate)}). Acumulado hoy: US$ ${Math.round(savedUsd)}.${linkedContext} Capacidad de ahorro estimada: US$ ${Math.round(monthlyUsd)}/mes. Tasa actual: ${goal.annualReturnPct}% anual en USD. Tiempo estimado: ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}).${extraContext}${simContext} ¿Cómo me recomendás optimizarla en el contexto de Argentina?`;
 }

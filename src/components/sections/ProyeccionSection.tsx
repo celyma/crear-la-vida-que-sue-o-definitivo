@@ -15,6 +15,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { IllustrationImg } from '../DoodleChrome.tsx';
 import {
   IconJubilacion,
   IconMetaCustom,
@@ -23,7 +24,7 @@ import {
   PROYECCION_ICON_OPTIONS,
   ProyeccionGoalIcon,
 } from '../icons/ProyeccionIcons.tsx';
-import { formatMoney, getMonthLabelEs, roundMoney } from '../../lib/currency.ts';
+import { formatMoney, getMonthLabelEs, getTodayDateStr, roundMoney } from '../../lib/currency.ts';
 import { getOwnerCurrentAge } from '../../lib/assistantSummary.ts';
 import type { ProjectionGoalInput } from '../../lib/firestoreService.ts';
 import {
@@ -34,11 +35,13 @@ import {
   calculateMonthsToGoal,
   calculateMonoambienteTotal,
   computeSavingsAverages,
+  convertTxAmountToMepUsd,
   formatTimelineFromMonths,
   getDefaultAnchorPeriod,
-  getGoalAmountsInUsd,
+  getGoalAmountsWithLinkedUsd,
   getGoalEffectiveMonthlyUsd,
   getSuggestedMepRate,
+  inferMatchingGoalIds,
   isValidYearMonth,
   loadSavedAnchorPeriod,
   loadSavedMepPreference,
@@ -51,18 +54,22 @@ import {
   type JubilacionDetails,
   type MonoambienteDetails,
 } from '../../lib/proyeccionEngine.ts';
-import type {
-  ArgentinaBenchmarksData,
-  CurrencyCode,
-  ExchangeRatesData,
-  ProjectionGoal,
-  ProjectionIconKey,
-  ProjectionTemplateType,
-  Transaction,
+import {
+  parseGoalMeta,
+  resolveGoalIllustrationSrc,
+  type ArgentinaBenchmarksData,
+  type CurrencyCode,
+  type ExchangeRatesData,
+  type Goal,
+  type ProjectionGoal,
+  type ProjectionIconKey,
+  type ProjectionTemplateType,
+  type Transaction,
 } from '../../types.ts';
 
 interface ProyeccionSectionProps {
   projections: ProjectionGoal[];
+  goals?: Goal[];
   transactions: Transaction[];
   ratesData: ExchangeRatesData | null;
   benchmarksData: ArgentinaBenchmarksData | null;
@@ -72,6 +79,7 @@ interface ProyeccionSectionProps {
   onCreateProjection: (input: ProjectionGoalInput) => Promise<void>;
   onUpdateProjection: (id: string, patch: Partial<ProjectionGoalInput>) => Promise<void>;
   onDeleteProjection: (id: string) => Promise<void>;
+  onContributeGoal?: (goal: Goal, amount: number, date: string, note: string) => Promise<void>;
   onAskClara: (prompt: string) => void;
 }
 
@@ -161,6 +169,7 @@ function fmtArsShort(amount: number): string {
 
 export function ProyeccionSection({
   projections,
+  goals = [],
   transactions,
   ratesData,
   benchmarksData,
@@ -169,6 +178,7 @@ export function ProyeccionSection({
   onCreateProjection,
   onUpdateProjection,
   onDeleteProjection,
+  onContributeGoal,
   onAskClara,
 }: ProyeccionSectionProps) {
   const todayPeriod = useMemo(() => getDefaultAnchorPeriod(), []);
@@ -215,7 +225,27 @@ export function ProyeccionSection({
   const [formPeriod, setFormPeriod] = useState<0 | 3 | 6 | 12>(6);
   const [formManualUsd, setFormManualUsd] = useState('250');
   const [formNotes, setFormNotes] = useState('');
+  const [formLinkedGoalIds, setFormLinkedGoalIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const activeSavingsGoals = useMemo(
+    () => goals.filter((g) => g.status !== 'completed'),
+    [goals]
+  );
+
+  const formLinkedSavedUsd = useMemo(() => {
+    if (formLinkedGoalIds.length === 0) return 0;
+    const idSet = new Set(formLinkedGoalIds);
+    return roundMoney(
+      activeSavingsGoals
+        .filter((g) => idSet.has(g.id))
+        .reduce(
+          (sum, g) =>
+            sum + convertTxAmountToMepUsd(Math.max(0, g.savedAmount), g.currency, mepRate, ratesData),
+          0
+        )
+    );
+  }, [formLinkedGoalIds, activeSavingsGoals, mepRate, ratesData]);
 
   // Template specific states
   const [monoDetails, setMonoDetails] = useState<MonoambienteDetails>(DEFAULT_MONOAMBIENTE);
@@ -232,8 +262,23 @@ export function ProyeccionSection({
 
   // Quick "+ Sumar ahorro" modal
   const [addingToGoal, setAddingToGoal] = useState<ProjectionGoal | null>(null);
+  const [addTargetJarId, setAddTargetJarId] = useState<string>('');
   const [addAmountStr, setAddAmountStr] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
+
+  // Mapa de qué frasquito ya está asignado a otra proyección para nunca duplicarlo
+  const usedJarToProjection = useMemo(() => {
+    const map = new Map<string, { projectionId: string; projectionName: string }>();
+    for (const p of projections) {
+      const info = getGoalAmountsWithLinkedUsd(p, activeSavingsGoals, mepRate, ratesData);
+      for (const lg of info.linkedGoals) {
+        if (!map.has(lg.id)) {
+          map.set(lg.id, { projectionId: p.id, projectionName: p.name });
+        }
+      }
+    }
+    return map;
+  }, [projections, activeSavingsGoals, mepRate, ratesData]);
 
   // Delete confirmation
   const [confirmDeleteGoal, setConfirmDeleteGoal] = useState<ProjectionGoal | null>(null);
@@ -273,10 +318,12 @@ export function ProyeccionSection({
     setFormNotes('');
     setFormSaved('0');
 
+    let initialName = '';
     if (tpl === 'monoambiente') {
       const baseMono: MonoambienteDetails = { ...DEFAULT_MONOAMBIENTE };
       setMonoDetails(baseMono);
-      setFormName('Mi primer monoambiente');
+      initialName = 'Mi primer monoambiente';
+      setFormName(initialName);
       setFormCurrency('USD');
       setFormAnnualReturn(4);
       const calc = calculateMonoambienteTotal(baseMono, mepRate);
@@ -284,7 +331,8 @@ export function ProyeccionSection({
     } else if (tpl === 'jubilacion') {
       const baseJub = getInitialJubilacion(benchmarksData, mepRate, anchorPeriod);
       setJubDetails(baseJub);
-      setFormName('Mi jubilación tranquila');
+      initialName = 'Mi jubilación tranquila';
+      setFormName(initialName);
       setFormCurrency('USD');
       setFormAnnualReturn(7);
       const calc = calculateJubilacionTarget(baseJub, benchmarksData, mepRate, anchorPeriod);
@@ -292,7 +340,8 @@ export function ProyeccionSection({
     } else if (tpl === 'fondo_emergencia') {
       const cov = 6;
       setEmDetails({ monthsCoverage: cov });
-      setFormName('Fondo de emergencia');
+      initialName = 'Fondo de emergencia';
+      setFormName(initialName);
       setFormCurrency('USD');
       setFormAnnualReturn(0);
       const avgExp = Math.max(300, Math.round(activeAverages.avgMonthlyExpenseUsd));
@@ -303,6 +352,14 @@ export function ProyeccionSection({
       setFormAnnualReturn(4);
       setFormTarget('');
     }
+    const alreadyUsedIds = new Set<string>(Array.from(usedJarToProjection.keys()));
+    setFormLinkedGoalIds(
+      inferMatchingGoalIds(
+        { templateType: tpl, name: initialName },
+        activeSavingsGoals,
+        alreadyUsedIds
+      )
+    );
   };
 
   const openNewGoalModal = () => {
@@ -336,6 +393,23 @@ export function ProyeccionSection({
 
     if (parsed.fondo_emergencia) setEmDetails(parsed.fondo_emergencia);
     else setEmDetails({ monthsCoverage: 6 });
+
+    if (Array.isArray(parsed.linkedGoalIds)) {
+      const activeSet = new Set(activeSavingsGoals.map((g) => g.id));
+      setFormLinkedGoalIds(parsed.linkedGoalIds.filter((id) => activeSet.has(id)));
+    } else {
+      const usedByOthers = new Set<string>();
+      usedJarToProjection.forEach((entry, jarId) => {
+        if (entry.projectionId !== goal.id) usedByOthers.add(jarId);
+      });
+      setFormLinkedGoalIds(
+        inferMatchingGoalIds(
+          { templateType: goal.templateType, name: goal.name },
+          activeSavingsGoals,
+          usedByOthers
+        )
+      );
+    }
 
     setShowAdvancedForm(false);
     setModalStep('form');
@@ -388,7 +462,8 @@ export function ProyeccionSection({
       resolvedFormCurrency === 'USD'
         ? resolvedFormTargetAmount
         : resolvedFormTargetAmount / mepRate;
-    const savedUsd = resolvedFormCurrency === 'USD' ? savedRaw : savedRaw / mepRate;
+    const baseSavedUsd = resolvedFormCurrency === 'USD' ? savedRaw : savedRaw / mepRate;
+    const savedUsd = formLinkedGoalIds.length > 0 ? formLinkedSavedUsd : baseSavedUsd;
     const monthlyUsd =
       formPeriod === 0
         ? Math.max(0, Number(formManualUsd.replace(',', '.')) || 0)
@@ -402,10 +477,12 @@ export function ProyeccionSection({
     const months = calculateMonthsToGoal(targetUsd, savedUsd, monthlyUsd, formAnnualReturn);
     return {
       monthlyUsd,
+      savedUsd,
       timeline: formatTimelineFromMonths(months, anchorPeriod),
     };
   }, [
     formSaved,
+    formLinkedSavedUsd,
     resolvedFormCurrency,
     resolvedFormTargetAmount,
     mepRate,
@@ -429,13 +506,15 @@ export function ProyeccionSection({
       setFormError('El monto objetivo debe ser mayor a cero.');
       return;
     }
-    const savedNum = Math.max(0, Number(formSaved.replace(',', '.')) || 0);
+    const hasLinkedJars = formLinkedGoalIds.length > 0;
+    const savedNum = hasLinkedJars ? 0 : Math.max(0, Number(formSaved.replace(',', '.')) || 0);
     const manualNum = Math.max(0, Number(formManualUsd.replace(',', '.')) || 0);
 
-    let detailsObj: Record<string, unknown> = {};
-    if (formTemplate === 'monoambiente') detailsObj = { monoambiente: monoDetails };
-    else if (formTemplate === 'jubilacion') detailsObj = { jubilacion: jubDetails };
-    else if (formTemplate === 'fondo_emergencia') detailsObj = { fondo_emergencia: emDetails };
+    const cleanLinkedIds = formLinkedGoalIds.slice(0, 20);
+    const detailsObj: Record<string, unknown> = { linkedGoalIds: cleanLinkedIds };
+    if (formTemplate === 'monoambiente') detailsObj.monoambiente = monoDetails;
+    else if (formTemplate === 'jubilacion') detailsObj.jubilacion = jubDetails;
+    else if (formTemplate === 'fondo_emergencia') detailsObj.fondo_emergencia = emDetails;
 
     const payload: ProjectionGoalInput = {
       templateType: formTemplate,
@@ -475,15 +554,39 @@ export function ProyeccionSection({
       setAddError('Ingresá un monto mayor a cero.');
       return;
     }
-    const nextSaved = roundMoney(addingToGoal.savedAmount + addVal);
+
+    const linkedInfo = getGoalAmountsWithLinkedUsd(
+      addingToGoal,
+      activeSavingsGoals,
+      mepRate,
+      ratesData
+    );
+
     try {
-      await onUpdateProjection(addingToGoal.id, { savedAmount: nextSaved });
-      setFeedback({
-        ok: true,
-        msg: `Sumamos ${addingToGoal.currency === 'USD' ? fmtUsdShort(addVal) : fmtArsShort(addVal)} a "${addingToGoal.name}".`,
-      });
+      if (linkedInfo.linkedGoals.length > 0 && onContributeGoal) {
+        const targetJar =
+          linkedInfo.linkedGoals.find((g) => g.id === addTargetJarId) || linkedInfo.linkedGoals[0];
+        await onContributeGoal(
+          targetJar,
+          addVal,
+          getTodayDateStr(),
+          `Sumado desde Proyección: ${addingToGoal.name}`
+        );
+        setFeedback({
+          ok: true,
+          msg: `Sumamos ${formatMoney(addVal, targetJar.currency)} a tu frasquito "${targetJar.name}".`,
+        });
+      } else {
+        const nextSaved = roundMoney(addingToGoal.savedAmount + addVal);
+        await onUpdateProjection(addingToGoal.id, { savedAmount: nextSaved });
+        setFeedback({
+          ok: true,
+          msg: `Sumamos ${addingToGoal.currency === 'USD' ? fmtUsdShort(addVal) : fmtArsShort(addVal)} a "${addingToGoal.name}".`,
+        });
+      }
       setAddingToGoal(null);
       setAddAmountStr('');
+      setAddTargetJarId('');
     } catch (err) {
       setAddError(err instanceof Error ? err.message : 'No se pudo actualizar el ahorro.');
     }
@@ -497,7 +600,7 @@ export function ProyeccionSection({
 
   const detailMetrics = useMemo(() => {
     if (!detailGoal) return null;
-    const amounts = getGoalAmountsInUsd(detailGoal, mepRate);
+    const amounts = getGoalAmountsWithLinkedUsd(detailGoal, activeSavingsGoals, mepRate, ratesData);
     const eff = getGoalEffectiveMonthlyUsd(
       detailGoal,
       transactions,
@@ -535,6 +638,7 @@ export function ProyeccionSection({
     };
   }, [
     detailGoal,
+    activeSavingsGoals,
     mepRate,
     transactions,
     ratesData,
@@ -862,7 +966,13 @@ export function ProyeccionSection({
       ) : (
         <section aria-label="Metas de proyección activas" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {projections.map((goal) => {
-            const { targetUsd, savedUsd, progressPct } = getGoalAmountsInUsd(goal, mepRate);
+            const {
+              targetUsd,
+              savedUsd,
+              linkedSavedUsd,
+              linkedGoals,
+              progressPct,
+            } = getGoalAmountsWithLinkedUsd(goal, activeSavingsGoals, mepRate, ratesData);
             const eff = getGoalEffectiveMonthlyUsd(
               goal,
               transactions,
@@ -958,6 +1068,22 @@ export function ProyeccionSection({
                       }}
                     />
                   </div>
+                  {linkedGoals.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-semibold text-[#543E3F]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#3D2C2E]/20 bg-[#E8F5E9]/85 px-2 py-0.5 text-[#3C6E29]">
+                        <IllustrationImg
+                          src={resolveGoalIllustrationSrc(linkedGoals[0])}
+                          alt=""
+                          className="w-4 h-4 shrink-0"
+                        />
+                        <span className="truncate max-w-[240px]">
+                          {linkedGoals.length === 1
+                            ? `Tomado de tu frasco: ${linkedGoals[0].name}`
+                            : `Tomado de ${linkedGoals.length} frasquitos`}
+                        </span>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Prominent estimated timeline */}
@@ -1012,7 +1138,14 @@ export function ProyeccionSection({
                   <button
                     type="button"
                     onClick={() => {
+                      const li = getGoalAmountsWithLinkedUsd(
+                        goal,
+                        activeSavingsGoals,
+                        mepRate,
+                        ratesData
+                      );
                       setAddingToGoal(goal);
+                      setAddTargetJarId(li.linkedGoals[0]?.id || '');
                       setAddAmountStr('');
                       setAddError(null);
                     }}
@@ -1132,19 +1265,119 @@ export function ProyeccionSection({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="block text-xs font-display font-bold text-[#3D2C2E]">
-                      Ahorro ya acumulado ({resolvedFormCurrency})
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={formSaved}
-                      onChange={(e) => setFormSaved(e.target.value)}
-                      className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2.5 text-sm font-numeric font-bold text-[#3D2C2E]"
-                    />
+                    {formLinkedGoalIds.length > 0 ? (
+                      <>
+                        <span className="block text-xs font-display font-bold text-[#3D2C2E]">
+                          Ya ahorrado (desde tu frasco)
+                        </span>
+                        <div className="w-full rounded-2xl border-2 border-[#3C6E29]/45 bg-[#E8F5E9] px-3 py-2.5 text-sm font-numeric font-bold text-[#3C6E29]">
+                          {fmtUsdShort(formLinkedSavedUsd)}
+                        </div>
+                        <p className="text-[10px] font-semibold text-[#5B7553]">
+                          Se toma directo del frasco, sin duplicar.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <label className="block text-xs font-display font-bold text-[#3D2C2E]">
+                          Ahorro ya acumulado ({resolvedFormCurrency})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={formSaved}
+                          onChange={(e) => setFormSaved(e.target.value)}
+                          className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2.5 text-sm font-numeric font-bold text-[#3D2C2E]"
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
+
+                {/* Vincular frasquitos y metas de Mercado Pago */}
+                {activeSavingsGoals.length > 0 && (
+                  <div className="rounded-3xl border-2 border-[#3D2C2E]/25 bg-[#E8F5E9]/65 p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-display font-bold text-xs sm:text-sm text-[#3D2C2E]">
+                          Usar frasquitos / metas de Mercado Pago
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#5B7553]">
+                          Se usa solo el saldo real de lo que elijas, sin contarse dos veces.
+                        </p>
+                      </div>
+                      {formLinkedGoalIds.length > 0 && (
+                        <span className="rounded-full border border-[#3D2C2E]/25 bg-[#FFFDF5] px-2.5 py-0.5 text-[11px] font-numeric font-bold text-[#3C6E29]">
+                          {fmtUsdShort(formLinkedSavedUsd)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+                      {activeSavingsGoals.map((g) => {
+                        const checked = formLinkedGoalIds.includes(g.id);
+                        const meta = parseGoalMeta(g.description);
+                        const usedBy = usedJarToProjection.get(g.id);
+                        const usedByOther =
+                          usedBy && (!editingGoal || usedBy.projectionId !== editingGoal.id)
+                            ? usedBy.projectionName
+                            : null;
+                        const jarUsd = convertTxAmountToMepUsd(
+                          Math.max(0, g.savedAmount),
+                          g.currency,
+                          mepRate,
+                          ratesData
+                        );
+                        return (
+                          <label
+                            key={g.id}
+                            className={`flex items-center gap-2 rounded-2xl border-2 px-2.5 py-1.5 cursor-pointer transition-colors ${
+                              checked
+                                ? 'border-[#3D2C2E] bg-[#FFFDF5] shadow-[0_2px_0_#3D2C2E]'
+                                : 'border-[#3D2C2E]/15 bg-[#FFFDF5]/70 hover:bg-[#FFFDF5]'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setFormLinkedGoalIds((prev) =>
+                                  prev.includes(g.id)
+                                    ? prev.filter((id) => id !== g.id)
+                                    : [...prev, g.id]
+                                )
+                              }
+                              className="w-4 h-4 accent-[#3C6E29] shrink-0"
+                            />
+                            <IllustrationImg
+                              src={resolveGoalIllustrationSrc(g)}
+                              alt=""
+                              className="w-8 h-8 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-display font-bold text-[#3D2C2E] truncate">
+                                {g.name}
+                              </p>
+                              <p className="text-[10px] font-numeric font-semibold text-[#5B7553] truncate">
+                                {formatMoney(g.savedAmount, g.currency)}
+                                {g.currency !== 'USD' && jarUsd > 0
+                                  ? ` (≈ ${fmtUsdShort(jarUsd)})`
+                                  : ''}
+                                {meta.isMercadoPago ? ' · MP' : ''}
+                              </p>
+                              {usedByOther && (
+                                <p className="text-[9.5px] font-bold text-[#A53B28] truncate">
+                                  Ya está en &ldquo;{usedByOther}&rdquo;
+                                </p>
+                              )}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Template 1: Monoambiente */}
                 {formTemplate === 'monoambiente' && (
@@ -1689,6 +1922,11 @@ export function ProyeccionSection({
                   <p className="text-xs font-semibold text-[#6F5347]">
                     {fmtUsdShort(detailMetrics.savedUsd)} de {fmtUsdShort(detailMetrics.targetUsd)} ({detailMetrics.progressPct}%)
                   </p>
+                  {detailMetrics.linkedGoals.length > 0 && (
+                    <p className="text-[11px] font-semibold text-[#3C6E29] truncate">
+                      Tomado de: {detailMetrics.linkedGoals.map((g) => g.name).join(', ')} (sin duplicar)
+                    </p>
+                  )}
                 </div>
               </div>
               <button
@@ -1865,6 +2103,12 @@ export function ProyeccionSection({
               <button
                 type="button"
                 onClick={() => {
+                  const linkedGoalsSummary =
+                    detailMetrics.linkedGoals.length > 0
+                      ? detailMetrics.linkedGoals
+                          .map((g) => `${g.name} (${formatMoney(g.savedAmount, g.currency)})`)
+                          .join(', ')
+                      : undefined;
                   const prompt = buildClaraChatPromptForGoal({
                     goal: detailGoal,
                     targetUsd: detailMetrics.targetUsd,
@@ -1875,6 +2119,7 @@ export function ProyeccionSection({
                     extraMonthlyArs: simExtraArs,
                     variableExpenseCutPct: simCutPct,
                     simulatedAnnualRatePct: simAnnualRate,
+                    linkedGoalsSummary,
                   });
                   setDetailGoalId(null);
                   onAskClara(prompt);
@@ -1920,23 +2165,63 @@ export function ProyeccionSection({
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-xs font-display font-bold text-[#3D2C2E]">
-                ¿Cuánto querés sumar ({addingToGoal.currency})?
-              </label>
-              <input
-                type="number"
-                min={0.01}
-                step="any"
-                value={addAmountStr}
-                onChange={(e) => setAddAmountStr(e.target.value)}
-                placeholder={addingToGoal.currency === 'USD' ? 'Ej: 150' : 'Ej: 100000'}
-                className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2.5 font-numeric font-bold text-base text-[#3D2C2E]"
-              />
-              <p className="text-[11px] font-semibold text-[#6F5347]">
-                Acumulado hoy: {formatMoney(addingToGoal.savedAmount, addingToGoal.currency)}
-              </p>
-            </div>
+            {(() => {
+              const linkedInfo = getGoalAmountsWithLinkedUsd(
+                addingToGoal,
+                activeSavingsGoals,
+                mepRate,
+                ratesData
+              );
+              const useJar = linkedInfo.linkedGoals.length > 0 && Boolean(onContributeGoal);
+              const activeJar = useJar
+                ? linkedInfo.linkedGoals.find((g) => g.id === addTargetJarId) ||
+                  linkedInfo.linkedGoals[0]
+                : null;
+              const targetCurrency = activeJar ? activeJar.currency : addingToGoal.currency;
+              return (
+                <div className="space-y-2.5">
+                  {useJar && linkedInfo.linkedGoals.length > 1 && (
+                    <div className="space-y-1">
+                      <label className="text-xs font-display font-bold text-[#3D2C2E]">
+                        ¿A qué frasquito querés sumarlo?
+                      </label>
+                      <select
+                        value={activeJar?.id || ''}
+                        onChange={(e) => setAddTargetJarId(e.target.value)}
+                        className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2 text-xs font-bold text-[#3D2C2E]"
+                      >
+                        {linkedInfo.linkedGoals.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name} ({formatMoney(g.savedAmount, g.currency)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <label className="text-xs font-display font-bold text-[#3D2C2E]">
+                      {activeJar
+                        ? `¿Cuánto querés sumar a "${activeJar.name}" (${targetCurrency})?`
+                        : `¿Cuánto querés sumar (${targetCurrency})?`}
+                    </label>
+                    <input
+                      type="number"
+                      min={0.01}
+                      step="any"
+                      value={addAmountStr}
+                      onChange={(e) => setAddAmountStr(e.target.value)}
+                      placeholder={targetCurrency === 'USD' ? 'Ej: 150' : 'Ej: 100000'}
+                      className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2.5 font-numeric font-bold text-base text-[#3D2C2E]"
+                    />
+                    <p className="text-[11px] font-semibold text-[#3C6E29]">
+                      {activeJar
+                        ? `Hoy en el frasco: ${formatMoney(activeJar.savedAmount, activeJar.currency)} · Se actualiza en ambos lados sin duplicar.`
+                        : `Acumulado hoy: ${formatMoney(addingToGoal.savedAmount, addingToGoal.currency)}`}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex justify-end gap-2">
               <button

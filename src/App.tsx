@@ -3658,6 +3658,7 @@ function FinanceAppContent() {
             {activeSection === 'proyeccion' && (
               <ProyeccionSection
                 projections={projectionGoals}
+                goals={goals}
                 transactions={transactions}
                 ratesData={ratesData}
                 benchmarksData={benchmarksData}
@@ -3672,6 +3673,9 @@ function FinanceAppContent() {
                 }}
                 onDeleteProjection={async (id) => {
                   await runMutation(() => removeProjectionGoal(user.uid, id));
+                }}
+                onContributeGoal={async (goal, amount, date, note) => {
+                  await runMutation(() => contributeToGoal(user.uid, goal, amount, date, note));
                 }}
                 onAskClara={(presetQuestion) => {
                   setFloatingChatOpen(true);
