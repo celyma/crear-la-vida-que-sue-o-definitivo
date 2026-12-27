@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronRight, Pencil, RotateCcw, X } from 'lucide-react';
 import type { AutomationOverview } from '../../lib/automationEngine.ts';
 import {
   convertAmount,
@@ -31,6 +31,78 @@ import { IllustrationImg, PhotoIllustrationImg, SlimProgressBar } from '../Doodl
 import { IconProyeccion } from '../icons/ProyeccionIcons.tsx';
 import type { TransactionDraft } from '../TransactionModal.tsx';
 
+export const BALANCE_ADJUSTMENT_NOTE_PREFIX = '[ajuste-disponible]';
+
+export interface SetAvailableBalancePayload {
+  currency: CurrencyCode;
+  period: string;
+  targetAmount: number;
+  baseAvailable: number;
+  existingAdjustmentTxs: Transaction[];
+  resetToAuto?: boolean;
+}
+
+function parseLocaleMoneyInput(raw: string): number | null {
+  let cleaned = raw
+    .trim()
+    .replace(/(?:US\$|U\$S|ARS|USD|EUR|\$|€)/gi, '')
+    .replace(/\s+/g, '');
+  if (!cleaned) return null;
+
+  let sign = 1;
+  if (cleaned.startsWith('-')) {
+    sign = -1;
+    cleaned = cleaned.slice(1);
+  } else if (cleaned.startsWith('+')) {
+    cleaned = cleaned.slice(1);
+  }
+  if (!cleaned || !/^\d[\d.,]*$/.test(cleaned)) return null;
+
+  const lastDot = cleaned.lastIndexOf('.');
+  const lastComma = cleaned.lastIndexOf(',');
+  let normalized = cleaned;
+
+  if (lastDot !== -1 && lastComma !== -1) {
+    if (lastComma > lastDot) {
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      normalized = cleaned.replace(/,/g, '');
+    }
+  } else if (lastComma !== -1) {
+    const commaCount = (cleaned.match(/,/g) || []).length;
+    const afterLast = cleaned.slice(lastComma + 1);
+    if (commaCount === 1 && afterLast.length >= 1 && afterLast.length <= 2) {
+      normalized = cleaned.replace(',', '.');
+    } else {
+      normalized = cleaned.replace(/,/g, '');
+    }
+  } else if (lastDot !== -1) {
+    const dotCount = (cleaned.match(/\./g) || []).length;
+    const afterLast = cleaned.slice(lastDot + 1);
+    if (dotCount === 1 && afterLast.length >= 1 && afterLast.length <= 2) {
+      normalized = cleaned;
+    } else {
+      normalized = cleaned.replace(/\./g, '');
+    }
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 999999999999) {
+    return null;
+  }
+  return roundMoney(sign * parsed);
+}
+
+function formatEditableNumber(amount: number): string {
+  const rounded = roundMoney(amount);
+  const hasDecimals = Math.abs(rounded - Math.trunc(rounded)) > 0.001;
+  return new Intl.NumberFormat('es-AR', {
+    useGrouping: false,
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  }).format(rounded);
+}
+
 interface InicioSectionProps {
   selectedPeriod: string;
   onChangePeriod: (period: string) => void;
@@ -49,6 +121,7 @@ interface InicioSectionProps {
   ratesData: ExchangeRatesData | null;
   onNavigate: (section: SectionId) => void;
   onQuickAddTransaction: (type: TransactionType, draft?: TransactionDraft) => void;
+  onSetAvailableBalance?: (payload: SetAvailableBalancePayload) => Promise<void>;
 }
 
 interface SectionTile {
@@ -81,8 +154,13 @@ export function InicioSection({
   ratesData,
   onNavigate,
   onQuickAddTransaction,
+  onSetAvailableBalance,
 }: InicioSectionProps) {
   const [selectedCurrencyIdx, setSelectedCurrencyIdx] = useState(0);
+  const [editingAvailable, setEditingAvailable] = useState(false);
+  const [availableDraft, setAvailableDraft] = useState('');
+  const [availableError, setAvailableError] = useState('');
+  const [savingAvailable, setSavingAvailable] = useState(false);
 
   const currentPeriod = getCurrentPeriod();
   const isCurrentPeriod = selectedPeriod === currentPeriod;
@@ -124,8 +202,17 @@ export function InicioSection({
         monthContributions.filter((g) => g.currency === c.code).map((g) => g.amount)
       );
 
+      // Ajuste manual guardado como movimiento único del mes en esta moneda
+      const adjustmentTxs = txs.filter(
+        (t) => typeof t.notes === 'string' && t.notes.startsWith(BALANCE_ADJUSTMENT_NOTE_PREFIX)
+      );
+      const adjustmentSigned = roundMoney(
+        sumMoney(adjustmentTxs.map((t) => (t.type === 'income' ? t.amount : -t.amount)))
+      );
+
       // Dinero disponible hoy: lo que entró menos lo que gastaste y lo que ya apartaste en metas
       const availableNow = roundMoney(income - expense - savedInGoals);
+      const baseAvailable = roundMoney(availableNow - adjustmentSigned);
 
       // Vencimientos o gastos fijos pendientes del mes actual en esta moneda
       const pendingReminderItems = isCurrentPeriod
@@ -182,6 +269,9 @@ export function InicioSection({
         expense,
         savedInGoals,
         availableNow,
+        baseAvailable,
+        adjustmentTxs,
+        adjustmentSigned,
         pendingBillsEstimated,
         pendingUnestimatedCount,
         endOfMonthSaveable,
@@ -206,6 +296,71 @@ export function InicioSection({
   const primarySummary =
     currencySummaries.find((s) => s.currency === settings.defaultCurrency) || currencySummaries[0];
   const focusedSummary = currencySummaries[safeIdx] || primarySummary;
+
+  const focusedCurrency = focusedSummary?.currency;
+  useEffect(() => {
+    setEditingAvailable(false);
+    setAvailableError('');
+  }, [selectedPeriod, focusedCurrency]);
+
+  const parsedAvailableDraft = useMemo(
+    () => (editingAvailable ? parseLocaleMoneyInput(availableDraft) : null),
+    [editingAvailable, availableDraft]
+  );
+
+  const openAvailableEditor = () => {
+    if (!focusedSummary || !onSetAvailableBalance) return;
+    setAvailableDraft(formatEditableNumber(focusedSummary.availableNow));
+    setAvailableError('');
+    setEditingAvailable(true);
+  };
+
+  const handleSaveAvailable = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!focusedSummary || !onSetAvailableBalance || savingAvailable) return;
+    const parsed = parseLocaleMoneyInput(availableDraft);
+    if (parsed === null) {
+      setAvailableError('Ingresá un monto válido (por ejemplo: 850000 o 850.000,50).');
+      return;
+    }
+    setSavingAvailable(true);
+    setAvailableError('');
+    try {
+      await onSetAvailableBalance({
+        currency: focusedSummary.currency,
+        period: selectedPeriod,
+        targetAmount: parsed,
+        baseAvailable: focusedSummary.baseAvailable,
+        existingAdjustmentTxs: focusedSummary.adjustmentTxs,
+      });
+      setEditingAvailable(false);
+    } catch {
+      setAvailableError('No pudimos guardar el cambio. Probá de nuevo.');
+    } finally {
+      setSavingAvailable(false);
+    }
+  };
+
+  const handleResetAvailable = async () => {
+    if (!focusedSummary || !onSetAvailableBalance || savingAvailable) return;
+    setSavingAvailable(true);
+    setAvailableError('');
+    try {
+      await onSetAvailableBalance({
+        currency: focusedSummary.currency,
+        period: selectedPeriod,
+        targetAmount: focusedSummary.baseAvailable,
+        baseAvailable: focusedSummary.baseAvailable,
+        existingAdjustmentTxs: focusedSummary.adjustmentTxs,
+        resetToAuto: true,
+      });
+      setEditingAvailable(false);
+    } catch {
+      setAvailableError('No pudimos quitar el ajuste. Probá de nuevo.');
+    } finally {
+      setSavingAvailable(false);
+    }
+  };
 
   const convertedTotals = useMemo(() => {
     if (!settings.showConvertedTotals || !ratesData || currencySummaries.length <= 1) return null;
@@ -464,20 +619,125 @@ export function InicioSection({
         >
           {/* 1) Dinero disponible ahora */}
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <h2
-                id="resumen-mensual-heading"
-                className="font-display text-[11px] min-[360px]:text-xs sm:text-sm font-bold text-[#7B583E]"
-              >
-                Dinero disponible hoy · {getMonthLabelEs(selectedPeriod)}
-              </h2>
-              <p
-                className={`font-numeric font-bold text-xl min-[360px]:text-2xl sm:text-3xl tracking-tight truncate ${
-                  focusedSummary.availableNow >= 0 ? 'text-[#4A2E1B]' : 'text-[#C5422D]'
-                }`}
-              >
-                {formatMoney(focusedSummary.availableNow, focusedSummary.currency)}
-              </p>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2
+                  id="resumen-mensual-heading"
+                  className="font-display text-[11px] min-[360px]:text-xs sm:text-sm font-bold text-[#7B583E]"
+                >
+                  Dinero disponible hoy · {getMonthLabelEs(selectedPeriod)}
+                </h2>
+                {onSetAvailableBalance && !editingAvailable && (
+                  <button
+                    type="button"
+                    onClick={openAvailableEditor}
+                    aria-label="Editar dinero disponible hoy"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#FCE79C]/70 px-2 py-0.5 text-[10px] sm:text-[11px] font-display font-bold text-[#4A2E1B] cursor-pointer transition-colors"
+                  >
+                    <Pencil className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                    <span>Editar</span>
+                  </button>
+                )}
+              </div>
+
+              {editingAvailable ? (
+                <form onSubmit={handleSaveAvailable} className="space-y-1.5 pt-0.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="relative flex-1 min-w-[140px] max-w-[230px]">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoFocus
+                        aria-label="Nuevo dinero disponible hoy"
+                        value={availableDraft}
+                        onChange={(e) => {
+                          setAvailableDraft(e.target.value);
+                          if (availableError) setAvailableError('');
+                        }}
+                        placeholder="Ej: 850000"
+                        className="w-full rounded-xl border-2 border-[#4A2E1B] bg-[#FFFDF7] px-2.5 py-1.5 pr-11 font-numeric font-bold text-base sm:text-lg text-[#4A2E1B] focus:outline-none focus:ring-2 focus:ring-[#F58E3C]"
+                      />
+                      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-display font-bold text-[#7B583E]">
+                        {focusedSummary.currency}
+                      </span>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingAvailable}
+                      className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A2E1B] bg-[#FCE79C] hover:bg-[#F6D55C] disabled:opacity-60 px-2.5 py-1.5 text-xs font-display font-bold text-[#4A2E1B] cursor-pointer min-h-[36px]"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{savingAvailable ? 'Guardando...' : 'Guardar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingAvailable}
+                      onClick={() => {
+                        setEditingAvailable(false);
+                        setAvailableError('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#F5E9CE] px-2 py-1.5 text-xs font-display font-bold text-[#7B583E] cursor-pointer min-h-[36px]"
+                      aria-label="Cancelar edición"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {parsedAvailableDraft !== null && !availableError && (
+                    <p className="text-[10.5px] text-[#7B583E]">
+                      {Math.abs(parsedAvailableDraft - focusedSummary.baseAvailable) < 0.01 ? (
+                        'Coincide con tus movimientos del mes.'
+                      ) : (
+                        <>
+                          Se guarda un ajuste de{' '}
+                          <strong className="font-numeric text-[#4A2E1B]">
+                            {parsedAvailableDraft - focusedSummary.baseAvailable > 0 ? '+' : ''}
+                            {formatMoney(
+                              roundMoney(parsedAvailableDraft - focusedSummary.baseAvailable),
+                              focusedSummary.currency
+                            )}
+                          </strong>{' '}
+                          respecto a tus movimientos.
+                        </>
+                      )}
+                    </p>
+                  )}
+
+                  {availableError && (
+                    <p className="text-[10.5px] font-semibold text-[#C5422D]">{availableError}</p>
+                  )}
+
+                  {focusedSummary.adjustmentTxs.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={savingAvailable}
+                      onClick={handleResetAvailable}
+                      className="inline-flex items-center gap-1 text-[10.5px] font-display font-bold text-[#7B583E] hover:text-[#4A2E1B] underline underline-offset-2 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Volver al cálculo automático</span>
+                    </button>
+                  )}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onSetAvailableBalance ? openAvailableEditor : undefined}
+                  disabled={!onSetAvailableBalance}
+                  className={`block text-left max-w-full ${
+                    onSetAvailableBalance ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''
+                  }`}
+                >
+                  <p
+                    className={`font-numeric font-bold text-xl min-[360px]:text-2xl sm:text-3xl tracking-tight truncate ${
+                      focusedSummary.availableNow >= 0 ? 'text-[#4A2E1B]' : 'text-[#C5422D]'
+                    }`}
+                  >
+                    {formatMoney(focusedSummary.availableNow, focusedSummary.currency)}
+                  </p>
+                </button>
+              )}
+
               <p className="text-[10.5px] min-[360px]:text-[11px] text-[#7B583E] truncate">
                 Entraron{' '}
                 <strong className="font-numeric text-[#3C6E29]">
@@ -491,6 +751,9 @@ export function InicioSection({
                       {formatMoney(focusedSummary.savedInGoals, focusedSummary.currency)}
                     </strong>
                   </>
+                ) : null}
+                {focusedSummary.adjustmentTxs.length > 0 ? (
+                  <> · Incluye ajuste manual</>
                 ) : null}
               </p>
             </div>

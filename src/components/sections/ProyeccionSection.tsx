@@ -23,7 +23,8 @@ import {
   PROYECCION_ICON_OPTIONS,
   ProyeccionGoalIcon,
 } from '../icons/ProyeccionIcons.tsx';
-import { formatMoney, roundMoney } from '../../lib/currency.ts';
+import { formatMoney, getMonthLabelEs, roundMoney } from '../../lib/currency.ts';
+import { getOwnerCurrentAge } from '../../lib/assistantSummary.ts';
 import type { ProjectionGoalInput } from '../../lib/firestoreService.ts';
 import {
   RETURN_PRESETS,
@@ -34,11 +35,16 @@ import {
   calculateMonoambienteTotal,
   computeSavingsAverages,
   formatTimelineFromMonths,
+  getDefaultAnchorPeriod,
   getGoalAmountsInUsd,
   getGoalEffectiveMonthlyUsd,
   getSuggestedMepRate,
+  isValidYearMonth,
+  loadSavedAnchorPeriod,
   loadSavedMepPreference,
+  parseAnchorPeriodDate,
   parseProjectionDetails,
+  saveAnchorPeriod,
   saveMepPreference,
   simulateScenario,
   type FondoEmergenciaDetails,
@@ -61,6 +67,7 @@ interface ProyeccionSectionProps {
   ratesData: ExchangeRatesData | null;
   benchmarksData: ArgentinaBenchmarksData | null;
   defaultCurrency: CurrencyCode;
+  selectedPeriod?: string;
   busy: boolean;
   onCreateProjection: (input: ProjectionGoalInput) => Promise<void>;
   onUpdateProjection: (id: string, patch: Partial<ProjectionGoalInput>) => Promise<void>;
@@ -126,14 +133,16 @@ const DEFAULT_MONOAMBIENTE: MonoambienteDetails = {
 
 function getInitialJubilacion(
   benchmarksData: ArgentinaBenchmarksData | null,
-  mepRate: number
+  mepRate: number,
+  anchorPeriod?: string
 ): JubilacionDetails {
   const ansesMinUsd = benchmarksData?.retirement?.totalMinPensionArs
     ? Math.max(100, Math.round(benchmarksData.retirement.totalMinPensionArs / mepRate))
     : 280;
+  const currentAge = getOwnerCurrentAge(parseAnchorPeriodDate(anchorPeriod));
   return {
-    currentAge: 32,
-    retirementAge: 60,
+    currentAge,
+    retirementAge: Math.max(60, currentAge + 1),
     desiredMonthlyIncomeUsd: 1200,
     hasAnsesContributions: true,
     estimatedAnsesUsd: ansesMinUsd,
@@ -155,12 +164,27 @@ export function ProyeccionSection({
   transactions,
   ratesData,
   benchmarksData,
+  selectedPeriod,
   busy,
   onCreateProjection,
   onUpdateProjection,
   onDeleteProjection,
   onAskClara,
 }: ProyeccionSectionProps) {
+  const todayPeriod = useMemo(() => getDefaultAnchorPeriod(), []);
+  const [anchorPeriod, setAnchorPeriod] = useState<string>(() => {
+    const saved = loadSavedAnchorPeriod();
+    if (saved) return saved;
+    if (isValidYearMonth(selectedPeriod)) return selectedPeriod;
+    return getDefaultAnchorPeriod();
+  });
+
+  const handleAnchorPeriodChange = (next: string) => {
+    if (!isValidYearMonth(next)) return;
+    setAnchorPeriod(next);
+    saveAnchorPeriod(next === todayPeriod ? null : next);
+  };
+
   const suggestedMep = useMemo(() => getSuggestedMepRate(ratesData), [ratesData]);
   const [mepRate, setMepRate] = useState<number>(() => {
     const saved = loadSavedMepPreference();
@@ -196,7 +220,7 @@ export function ProyeccionSection({
   // Template specific states
   const [monoDetails, setMonoDetails] = useState<MonoambienteDetails>(DEFAULT_MONOAMBIENTE);
   const [jubDetails, setJubDetails] = useState<JubilacionDetails>(() =>
-    getInitialJubilacion(benchmarksData, mepRate)
+    getInitialJubilacion(benchmarksData, mepRate, anchorPeriod)
   );
   const [emDetails, setEmDetails] = useState<FondoEmergenciaDetails>({ monthsCoverage: 6 });
 
@@ -218,8 +242,8 @@ export function ProyeccionSection({
 
   const activeAverages = useMemo(() => {
     const p: 3 | 6 | 12 = globalPeriod === 3 || globalPeriod === 12 ? globalPeriod : 6;
-    return computeSavingsAverages(transactions, p, mepRate, ratesData);
-  }, [transactions, globalPeriod, mepRate, ratesData]);
+    return computeSavingsAverages(transactions, p, mepRate, ratesData, anchorPeriod);
+  }, [transactions, globalPeriod, mepRate, ratesData, anchorPeriod]);
 
   const effectiveSummaryNetUsd = useMemo(() => {
     if (globalPeriod === 0) {
@@ -258,12 +282,12 @@ export function ProyeccionSection({
       const calc = calculateMonoambienteTotal(baseMono, mepRate);
       setFormTarget(String(Math.round(calc.totalUsd)));
     } else if (tpl === 'jubilacion') {
-      const baseJub = getInitialJubilacion(benchmarksData, mepRate);
+      const baseJub = getInitialJubilacion(benchmarksData, mepRate, anchorPeriod);
       setJubDetails(baseJub);
       setFormName('Mi jubilación tranquila');
       setFormCurrency('USD');
       setFormAnnualReturn(7);
-      const calc = calculateJubilacionTarget(baseJub, benchmarksData, mepRate);
+      const calc = calculateJubilacionTarget(baseJub, benchmarksData, mepRate, anchorPeriod);
       setFormTarget(String(calc.requiredCapitalUsd));
     } else if (tpl === 'fondo_emergencia') {
       const cov = 6;
@@ -308,7 +332,7 @@ export function ProyeccionSection({
     else setMonoDetails({ ...DEFAULT_MONOAMBIENTE });
 
     if (parsed.jubilacion) setJubDetails(parsed.jubilacion);
-    else setJubDetails(getInitialJubilacion(benchmarksData, mepRate));
+    else setJubDetails(getInitialJubilacion(benchmarksData, mepRate, anchorPeriod));
 
     if (parsed.fondo_emergencia) setEmDetails(parsed.fondo_emergencia);
     else setEmDetails({ monthsCoverage: 6 });
@@ -332,14 +356,15 @@ export function ProyeccionSection({
   );
 
   const jubCalc = useMemo(
-    () => calculateJubilacionTarget(jubDetails, benchmarksData, mepRate),
-    [jubDetails, benchmarksData, mepRate]
+    () => calculateJubilacionTarget(jubDetails, benchmarksData, mepRate, anchorPeriod),
+    [jubDetails, benchmarksData, mepRate, anchorPeriod]
   );
 
   const formAvgExpenseUsd = useMemo(() => {
     const p: 3 | 6 | 12 = formPeriod === 3 || formPeriod === 12 ? formPeriod : 6;
-    return computeSavingsAverages(transactions, p, mepRate, ratesData).avgMonthlyExpenseUsd;
-  }, [transactions, formPeriod, mepRate, ratesData]);
+    return computeSavingsAverages(transactions, p, mepRate, ratesData, anchorPeriod)
+      .avgMonthlyExpenseUsd;
+  }, [transactions, formPeriod, mepRate, ratesData, anchorPeriod]);
 
   const emergencyCalcUsd = useMemo(() => {
     const baseExp = formAvgExpenseUsd > 0 ? formAvgExpenseUsd : 300;
@@ -371,12 +396,13 @@ export function ProyeccionSection({
             transactions,
             formPeriod === 3 || formPeriod === 12 ? formPeriod : 6,
             mepRate,
-            ratesData
+            ratesData,
+            anchorPeriod
           ).avgMonthlyNetUsd;
     const months = calculateMonthsToGoal(targetUsd, savedUsd, monthlyUsd, formAnnualReturn);
     return {
       monthlyUsd,
-      timeline: formatTimelineFromMonths(months),
+      timeline: formatTimelineFromMonths(months, anchorPeriod),
     };
   }, [
     formSaved,
@@ -388,6 +414,7 @@ export function ProyeccionSection({
     transactions,
     ratesData,
     formAnnualReturn,
+    anchorPeriod,
   ]);
 
   const handleSaveForm = async (e: React.FormEvent) => {
@@ -471,7 +498,13 @@ export function ProyeccionSection({
   const detailMetrics = useMemo(() => {
     if (!detailGoal) return null;
     const amounts = getGoalAmountsInUsd(detailGoal, mepRate);
-    const eff = getGoalEffectiveMonthlyUsd(detailGoal, transactions, mepRate, ratesData);
+    const eff = getGoalEffectiveMonthlyUsd(
+      detailGoal,
+      transactions,
+      mepRate,
+      ratesData,
+      anchorPeriod
+    );
     const sim = simulateScenario({
       targetUsd: amounts.targetUsd,
       savedUsd: amounts.savedUsd,
@@ -482,6 +515,7 @@ export function ProyeccionSection({
       variableExpenseCutPct: simCutPct,
       simulatedAnnualRatePct: simAnnualRate,
       mepRate,
+      anchorPeriod,
     });
     const diagnostic = buildClaraProyeccionDiagnostic({
       goal: detailGoal,
@@ -508,6 +542,7 @@ export function ProyeccionSection({
     simCutPct,
     simAnnualRate,
     benchmarksData,
+    anchorPeriod,
   ]);
 
   const maxExtraSliderArs = Math.max(500000, Math.round((mepRate * 1000) / 50000) * 50000);
@@ -566,6 +601,8 @@ export function ProyeccionSection({
           <div className="min-w-0 space-y-0.5">
             <p className="text-xs font-display font-bold text-[#6F5347]">
               {globalPeriod === 0 ? 'Tu ahorro mensual elegido' : 'Tu ahorro mensual estimado'}
+              {' · '}
+              <span className="capitalize">{getMonthLabelEs(anchorPeriod)}</span>
             </p>
             <div className="flex flex-wrap items-baseline gap-2">
               <p
@@ -615,7 +652,34 @@ export function ProyeccionSection({
 
         {showAdvancedCalc && (
           <div className="pt-3 border-t-2 border-[#3D2C2E]/10 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="proyeccion-anchor-month"
+                  className="block text-xs font-display font-bold text-[#3D2C2E]"
+                >
+                  Fecha de inicio (mes y año)
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    id="proyeccion-anchor-month"
+                    type="month"
+                    value={anchorPeriod}
+                    onChange={(e) => handleAnchorPeriodChange(e.target.value)}
+                    className="rounded-full border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-1 text-xs font-numeric font-bold text-[#3D2C2E] min-h-[34px]"
+                  />
+                  {anchorPeriod !== todayPeriod && (
+                    <button
+                      type="button"
+                      onClick={() => handleAnchorPeriodChange(todayPeriod)}
+                      className="rounded-full border-2 border-[#3D2C2E]/25 bg-[#FFF3B0]/60 hover:bg-[#FFF3B0] px-2.5 py-1 text-[11px] font-display font-bold text-[#3D2C2E] cursor-pointer min-h-[32px]"
+                    >
+                      Mes actual
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <p className="text-xs font-display font-bold text-[#3D2C2E]">
                   ¿Qué meses promediar?
@@ -799,14 +863,20 @@ export function ProyeccionSection({
         <section aria-label="Metas de proyección activas" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {projections.map((goal) => {
             const { targetUsd, savedUsd, progressPct } = getGoalAmountsInUsd(goal, mepRate);
-            const eff = getGoalEffectiveMonthlyUsd(goal, transactions, mepRate, ratesData);
+            const eff = getGoalEffectiveMonthlyUsd(
+              goal,
+              transactions,
+              mepRate,
+              ratesData,
+              anchorPeriod
+            );
             const months = calculateMonthsToGoal(
               targetUsd,
               savedUsd,
               eff.monthlyUsd,
               goal.annualReturnPct
             );
-            const timeline = formatTimelineFromMonths(months);
+            const timeline = formatTimelineFromMonths(months, anchorPeriod);
             const diag = buildClaraProyeccionDiagnostic({
               goal,
               targetUsd,
@@ -1340,7 +1410,7 @@ export function ProyeccionSection({
                           {fmtUsdShort(jubCalc.monthlyGapUsd)}/mes
                         </p>
                         <p className="text-[10.5px] font-semibold text-[#6F5347]">
-                          En {jubCalc.yearsToRetirement} años
+                          En {jubCalc.yearsToRetirement} años ({jubCalc.retirementPeriodLabel})
                         </p>
                       </div>
                       <div className="text-right">

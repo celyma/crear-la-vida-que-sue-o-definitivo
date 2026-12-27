@@ -76,6 +76,51 @@ export const RETURN_PRESETS = [
 
 export const DEFAULT_MEP_FALLBACK = 1250;
 const MEP_PREF_KEY = 'cely_proyeccion_mep_v1';
+const ANCHOR_PERIOD_KEY = 'cely_proyeccion_period_v1';
+
+export function isValidYearMonth(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value.trim());
+}
+
+export function getDefaultAnchorPeriod(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function parseAnchorPeriodDate(anchorPeriod?: string): Date {
+  if (isValidYearMonth(anchorPeriod)) {
+    const [yStr, mStr] = anchorPeriod.trim().split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (Number.isFinite(y) && Number.isFinite(m) && y >= 2000 && y <= 2200) {
+      return new Date(y, m - 1, 1);
+    }
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), 1);
+}
+
+export function loadSavedAnchorPeriod(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(ANCHOR_PERIOD_KEY);
+    return isValidYearMonth(raw) ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAnchorPeriod(period: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (period && isValidYearMonth(period)) {
+      window.localStorage.setItem(ANCHOR_PERIOD_KEY, period.trim());
+    } else {
+      window.localStorage.removeItem(ANCHOR_PERIOD_KEY);
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+}
 
 export function getSuggestedMepRate(ratesData: ExchangeRatesData | null): number {
   const fromApi = Number(ratesData?.mepVenta || 0);
@@ -134,11 +179,11 @@ export function convertTxAmountToMepUsd(
   return amount / usdToEur;
 }
 
-function buildRecentPeriods(months: number): string[] {
-  const now = new Date();
+function buildRecentPeriods(months: number, anchorPeriod?: string): string[] {
+  const base = parseAnchorPeriodDate(anchorPeriod);
   const list: string[] = [];
   for (let i = 0; i < months; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const d = new Date(base.getFullYear(), base.getMonth() - i, 1);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     list.push(`${y}-${m}`);
@@ -148,18 +193,19 @@ function buildRecentPeriods(months: number): string[] {
 
 /**
  * Calcula los promedios mensuales reales de ingresos, egresos y ahorro neto
- * en los últimos 3, 6 o 12 meses (usando solo los meses con actividad dentro
- * de la ventana si el usuario todavía tiene pocos meses cargados, para no
- * subestimar artificialmente su capacidad real).
+ * en los últimos 3, 6 o 12 meses tomando como referencia el año y mes elegidos
+ * (usando solo los meses con actividad dentro de la ventana si el usuario todavía
+ * tiene pocos meses cargados, para no subestimar artificialmente su capacidad real).
  */
 export function computeSavingsAverages(
   transactions: Transaction[],
   periodMonths: 3 | 6 | 12,
   mepRate: number,
-  ratesData: ExchangeRatesData | null
+  ratesData: ExchangeRatesData | null,
+  anchorPeriod?: string
 ): SavingsAverages {
   const safeMep = mepRate > 0 ? mepRate : DEFAULT_MEP_FALLBACK;
-  const windowPeriods = new Set(buildRecentPeriods(periodMonths));
+  const windowPeriods = new Set(buildRecentPeriods(periodMonths, anchorPeriod));
   const incomeByPeriod = new Map<string, number>();
   const expenseByPeriod = new Map<string, number>();
   const activePeriods = new Set<string>();
@@ -264,7 +310,10 @@ export function calculateFutureValue(
   return roundMoney(initialSaved * factor + monthlyContribution * ((factor - 1) / r));
 }
 
-export function formatTimelineFromMonths(monthsNeeded: number | null): ProjectionTimeline {
+export function formatTimelineFromMonths(
+  monthsNeeded: number | null,
+  anchorPeriod?: string
+): ProjectionTimeline {
   if (monthsNeeded === null) {
     return {
       monthsNeeded: null,
@@ -277,6 +326,7 @@ export function formatTimelineFromMonths(monthsNeeded: number | null): Projectio
     };
   }
   if (monthsNeeded === 0) {
+    const base = parseAnchorPeriodDate(anchorPeriod);
     return {
       monthsNeeded: 0,
       alreadyReached: true,
@@ -284,7 +334,7 @@ export function formatTimelineFromMonths(monthsNeeded: number | null): Projectio
       monthsPart: 0,
       durationLabel: '¡Meta alcanzada!',
       estimatedCompletionLabel: 'Ya la cumpliste',
-      estimatedCompletionDate: new Date(),
+      estimatedCompletionDate: base,
     };
   }
 
@@ -296,8 +346,8 @@ export function formatTimelineFromMonths(monthsNeeded: number | null): Projectio
   if (monthsPart > 0) parts.push(`${monthsPart} ${monthsPart === 1 ? 'mes' : 'meses'}`);
   const durationLabel = parts.join(' y ');
 
-  const now = new Date();
-  const completion = new Date(now.getFullYear(), now.getMonth() + monthsNeeded, 1);
+  const base = parseAnchorPeriodDate(anchorPeriod);
+  const completion = new Date(base.getFullYear(), base.getMonth() + monthsNeeded, 1);
   const periodStr = `${completion.getFullYear()}-${String(completion.getMonth() + 1).padStart(2, '0')}`;
   const estimatedCompletionLabel = getMonthLabelEs(periodStr);
 
@@ -353,9 +403,11 @@ export function calculateMonoambienteTotal(
 export function calculateJubilacionTarget(
   details: JubilacionDetails,
   benchmarksData: ArgentinaBenchmarksData | null,
-  mepRate: number
+  mepRate: number,
+  anchorPeriod?: string
 ): {
   yearsToRetirement: number;
+  retirementPeriodLabel: string;
   ansesMonthlyUsd: number;
   monthlyGapUsd: number;
   requiredCapitalUsd: number;
@@ -373,8 +425,13 @@ export function calculateJubilacionTarget(
   // Regla del 4% anual sostenible: capital = ingreso anual necesario / 0.04
   const requiredCapitalUsd = Math.round((monthlyGapUsd * 12) / 0.04);
   const yearsToRetirement = Math.max(0, Math.round(details.retirementAge - details.currentAge));
+  const base = parseAnchorPeriodDate(anchorPeriod);
+  const retDate = new Date(base.getFullYear() + yearsToRetirement, base.getMonth(), 1);
+  const retPeriodStr = `${retDate.getFullYear()}-${String(retDate.getMonth() + 1).padStart(2, '0')}`;
+  const retirementPeriodLabel = getMonthLabelEs(retPeriodStr);
   return {
     yearsToRetirement,
+    retirementPeriodLabel,
     ansesMonthlyUsd: roundMoney(ansesMonthlyUsd),
     monthlyGapUsd,
     requiredCapitalUsd,
@@ -414,10 +471,11 @@ export function getGoalEffectiveMonthlyUsd(
   goal: Pick<ProjectionGoal, 'analysisPeriodMonths' | 'manualMonthlySavingsUsd'>,
   transactions: Transaction[],
   mepRate: number,
-  ratesData: ExchangeRatesData | null
+  ratesData: ExchangeRatesData | null,
+  anchorPeriod?: string
 ): { monthlyUsd: number; avgExpenseUsd: number; avgIncomeUsd: number; isManual: boolean } {
   if (goal.analysisPeriodMonths === 0) {
-    const averages = computeSavingsAverages(transactions, 6, mepRate, ratesData);
+    const averages = computeSavingsAverages(transactions, 6, mepRate, ratesData, anchorPeriod);
     return {
       monthlyUsd: Math.max(0, roundMoney(goal.manualMonthlySavingsUsd || 0)),
       avgExpenseUsd: averages.avgMonthlyExpenseUsd,
@@ -429,7 +487,7 @@ export function getGoalEffectiveMonthlyUsd(
     goal.analysisPeriodMonths === 3 || goal.analysisPeriodMonths === 12
       ? goal.analysisPeriodMonths
       : 6;
-  const averages = computeSavingsAverages(transactions, p, mepRate, ratesData);
+  const averages = computeSavingsAverages(transactions, p, mepRate, ratesData, anchorPeriod);
   return {
     monthlyUsd: averages.avgMonthlyNetUsd,
     avgExpenseUsd: averages.avgMonthlyExpenseUsd,
@@ -448,6 +506,7 @@ export function simulateScenario(params: {
   variableExpenseCutPct: number;
   simulatedAnnualRatePct: number;
   mepRate: number;
+  anchorPeriod?: string;
 }): ScenarioSimulationResult {
   const safeMep = params.mepRate > 0 ? params.mepRate : DEFAULT_MEP_FALLBACK;
   const baseMonths = calculateMonthsToGoal(
@@ -456,7 +515,7 @@ export function simulateScenario(params: {
     params.baseMonthlyUsd,
     params.baseAnnualRatePct
   );
-  const baseline = formatTimelineFromMonths(baseMonths);
+  const baseline = formatTimelineFromMonths(baseMonths, params.anchorPeriod);
 
   const extraUsd = Math.max(0, params.extraMonthlyArs) / safeMep;
   const savedFromCutsUsd = (Math.max(0, params.avgExpenseUsd) * Math.max(0, params.variableExpenseCutPct)) / 100;
@@ -468,7 +527,7 @@ export function simulateScenario(params: {
     simulatedMonthlyUsd,
     params.simulatedAnnualRatePct
   );
-  const simulated = formatTimelineFromMonths(simMonths);
+  const simulated = formatTimelineFromMonths(simMonths, params.anchorPeriod);
 
   let monthsSaved: number | null = null;
   if (baseMonths !== null && simMonths !== null) {

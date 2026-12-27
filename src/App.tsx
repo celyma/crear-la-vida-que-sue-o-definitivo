@@ -33,7 +33,10 @@ import { ConfiguracionSection } from './components/sections/ConfiguracionSection
 import { CrecimientoSection } from './components/sections/CrecimientoSection.tsx';
 import { FacturacionSection } from './components/sections/FacturacionSection.tsx';
 import { HistorialSection } from './components/sections/HistorialSection.tsx';
-import { InicioSection } from './components/sections/InicioSection.tsx';
+import {
+  BALANCE_ADJUSTMENT_NOTE_PREFIX,
+  InicioSection,
+} from './components/sections/InicioSection.tsx';
 import { MetasSection } from './components/sections/MetasSection.tsx';
 import { MovimientosSection } from './components/sections/MovimientosSection.tsx';
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
@@ -3398,6 +3401,43 @@ function FinanceAppContent() {
                   setTxModalType(type);
                   setTxModalOpen(true);
                 }}
+                onSetAvailableBalance={async ({
+                  currency,
+                  period,
+                  targetAmount,
+                  baseAvailable,
+                  existingAdjustmentTxs,
+                  resetToAuto,
+                }) => {
+                  const newDelta = roundMoney(targetAmount - baseAvailable);
+                  const shouldClear = Boolean(resetToAuto) || Math.abs(newDelta) < 0.01;
+                  await runMutation(async () => {
+                    if (shouldClear) {
+                      for (const tx of existingAdjustmentTxs) {
+                        await removeTransaction(user.uid, tx.id);
+                      }
+                      return;
+                    }
+                    const nextType: 'income' | 'expense' = newDelta > 0 ? 'income' : 'expense';
+                    const payload = {
+                      type: nextType,
+                      description: 'Ajuste de saldo disponible',
+                      amount: roundMoney(Math.abs(newDelta)),
+                      currency,
+                      category: nextType === 'income' ? 'Otros ingresos' : 'Otros gastos',
+                      date: period === getCurrentPeriod() ? getTodayDateStr() : `${period}-01`,
+                      notes: `${BALANCE_ADJUSTMENT_NOTE_PREFIX} Ajuste manual desde Inicio para reflejar tu dinero disponible real.`,
+                    };
+                    if (existingAdjustmentTxs.length > 0) {
+                      await updateTransaction(user.uid, existingAdjustmentTxs[0].id, payload);
+                      for (const extraTx of existingAdjustmentTxs.slice(1)) {
+                        await removeTransaction(user.uid, extraTx.id);
+                      }
+                    } else {
+                      await createTransaction(user.uid, payload);
+                    }
+                  });
+                }}
               />
             )}
 
@@ -3622,6 +3662,7 @@ function FinanceAppContent() {
                 ratesData={ratesData}
                 benchmarksData={benchmarksData}
                 defaultCurrency={settings.defaultCurrency}
+                selectedPeriod={selectedPeriod}
                 busy={mutationBusy}
                 onCreateProjection={async (payload) => {
                   await runMutation(() => createProjectionGoal(user.uid, payload));
