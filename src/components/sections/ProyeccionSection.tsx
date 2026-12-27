@@ -348,7 +348,7 @@ export function ProyeccionSection({
       setFormTarget(String(Math.round(avgExp * cov)));
     } else {
       setFormName('');
-      setFormCurrency('USD');
+      setFormCurrency('ARS');
       setFormAnnualReturn(4);
       setFormTarget('');
     }
@@ -662,7 +662,7 @@ export function ProyeccionSection({
               Proyección
             </h1>
             <p className="text-xs sm:text-sm font-semibold text-[#6F5347] leading-snug">
-              Usamos Dólar MEP automáticamente para que planees tus metas sin complicarte.
+              Tu moneda base es pesos argentinos (ARS), con el equivalente en USD al Dólar MEP.
             </p>
           </div>
         </div>
@@ -718,10 +718,10 @@ export function ProyeccionSection({
                     : 'text-[#3D2C2E]'
                 }`}
               >
-                {fmtUsdShort(effectiveSummaryNetUsd)}/mes
+                {fmtArsShort(effectiveSummaryNetArs)}/mes
               </p>
               <span className="text-xs sm:text-sm font-semibold text-[#6F5347]">
-                ≈ {fmtArsShort(effectiveSummaryNetArs)}
+                ≈ {fmtUsdShort(effectiveSummaryNetUsd)}/mes
               </span>
             </div>
             {globalPeriod === 0 ? (
@@ -822,6 +822,9 @@ export function ProyeccionSection({
                         aria-label="Ahorro mensual manual en dólares"
                         className="w-20 rounded-xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-2 py-1 font-numeric font-bold text-xs text-[#3D2C2E]"
                       />
+                      <span className="text-[11px] font-numeric font-semibold text-[#6F5347]">
+                        ≈ {fmtArsShort(Math.max(0, Number(globalManualUsd.replace(',', '.')) || 0) * mepRate)}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -1040,7 +1043,8 @@ export function ProyeccionSection({
                     </div>
 
                     <p className="text-xs font-semibold text-[#6F5347]">
-                      Ahorrás {fmtUsdShort(eff.monthlyUsd)}/mes
+                      Ahorrás <strong className="font-numeric text-[#3D2C2E]">{fmtArsShort(eff.monthlyUsd * mepRate)}/mes</strong>{' '}
+                      <span className="font-numeric">(≈ {fmtUsdShort(eff.monthlyUsd)}/mes)</span>
                     </p>
                   </div>
                 </div>
@@ -1048,13 +1052,18 @@ export function ProyeccionSection({
                 {/* Progress bar */}
                 <div className="space-y-1.5">
                   <div className="flex items-baseline justify-between gap-2 text-xs sm:text-sm">
-                    <span className="font-numeric font-bold text-[#3D2C2E]">
-                      {fmtUsdShort(savedUsd)}{' '}
-                      <span className="font-semibold text-[#6F5347]">
-                        de {fmtUsdShort(targetUsd)}
+                    <div className="min-w-0">
+                      <span className="font-numeric font-bold text-[#3D2C2E]">
+                        {fmtArsShort(savedUsd * mepRate)}{' '}
+                        <span className="font-semibold text-[#6F5347]">
+                          de {fmtArsShort(targetUsd * mepRate)}
+                        </span>
                       </span>
-                    </span>
-                    <span className="font-display font-bold text-[#FF7F50]">{progressPct}%</span>
+                      <p className="text-[11px] font-numeric font-semibold text-[#6F5347]">
+                        ≈ {fmtUsdShort(savedUsd)} de {fmtUsdShort(targetUsd)}
+                      </p>
+                    </div>
+                    <span className="font-display font-bold text-[#FF7F50] shrink-0">{progressPct}%</span>
                   </div>
                   <div className="h-4 rounded-full border-2 border-[#3D2C2E] bg-[#FFF3B0]/60 overflow-hidden">
                     <div
@@ -1270,8 +1279,11 @@ export function ProyeccionSection({
                         <span className="block text-xs font-display font-bold text-[#3D2C2E]">
                           Ya ahorrado (desde tu frasco)
                         </span>
-                        <div className="w-full rounded-2xl border-2 border-[#3C6E29]/45 bg-[#E8F5E9] px-3 py-2.5 text-sm font-numeric font-bold text-[#3C6E29]">
-                          {fmtUsdShort(formLinkedSavedUsd)}
+                        <div className="w-full rounded-2xl border-2 border-[#3C6E29]/45 bg-[#E8F5E9] px-3 py-2 text-sm font-numeric font-bold text-[#3C6E29]">
+                          <span>{fmtArsShort(formLinkedSavedUsd * mepRate)}</span>
+                          <span className="block text-[10.5px] font-semibold text-[#5B7553]">
+                            ≈ {fmtUsdShort(formLinkedSavedUsd)}
+                          </span>
                         </div>
                         <p className="text-[10px] font-semibold text-[#5B7553]">
                           Se toma directo del frasco, sin duplicar.
@@ -1309,7 +1321,7 @@ export function ProyeccionSection({
                       </div>
                       {formLinkedGoalIds.length > 0 && (
                         <span className="rounded-full border border-[#3D2C2E]/25 bg-[#FFFDF5] px-2.5 py-0.5 text-[11px] font-numeric font-bold text-[#3C6E29]">
-                          {fmtUsdShort(formLinkedSavedUsd)}
+                          {fmtArsShort(formLinkedSavedUsd * mepRate)} · {fmtUsdShort(formLinkedSavedUsd)}
                         </span>
                       )}
                     </div>
@@ -1363,6 +1375,8 @@ export function ProyeccionSection({
                                 {formatMoney(g.savedAmount, g.currency)}
                                 {g.currency !== 'USD' && jarUsd > 0
                                   ? ` (≈ ${fmtUsdShort(jarUsd)})`
+                                  : g.currency === 'USD' && g.savedAmount > 0
+                                  ? ` (≈ ${fmtArsShort(g.savedAmount * mepRate)})`
                                   : ''}
                                 {meta.isMercadoPago ? ' · MP' : ''}
                               </p>
@@ -1454,6 +1468,9 @@ export function ProyeccionSection({
                           }
                           className="w-full rounded-xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-2.5 py-1.5 text-sm font-numeric font-bold"
                         />
+                        <p className="text-[10px] font-numeric font-semibold text-[#6F5347]">
+                          ≈ {fmtArsShort((monoDetails.depositUsd || 0) * mepRate)} ARS
+                        </p>
                       </div>
 
                       <div className="space-y-1">
@@ -1532,10 +1549,10 @@ export function ProyeccionSection({
                       </span>
                       <div className="text-right">
                         <p className="font-numeric font-bold text-lg text-[#FF7F50]">
-                          {fmtUsdShort(monoCalc.totalUsd)}
+                          {fmtArsShort(monoCalc.totalArs)}
                         </p>
                         <p className="text-[11px] font-semibold text-[#6F5347]">
-                          ≈ {fmtArsShort(monoCalc.totalArs)}
+                          ≈ {fmtUsdShort(monoCalc.totalUsd)}
                         </p>
                       </div>
                     </div>
@@ -1598,6 +1615,9 @@ export function ProyeccionSection({
                           }
                           className="w-full rounded-xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-2.5 py-1.5 text-sm font-numeric font-bold"
                         />
+                        <p className="text-[10px] font-numeric font-semibold text-[#6F5347]">
+                          ≈ {fmtArsShort((jubDetails.desiredMonthlyIncomeUsd || 0) * mepRate)}/mes
+                        </p>
                       </div>
                     </div>
 
@@ -1632,6 +1652,9 @@ export function ProyeccionSection({
                             }
                             className="w-20 rounded-xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-2 py-0.5 text-xs font-numeric font-bold"
                           />
+                          <span className="text-[10px] font-numeric font-semibold text-[#6F5347]">
+                            ≈ {fmtArsShort((jubDetails.estimatedAnsesUsd || 0) * mepRate)}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1640,19 +1663,19 @@ export function ProyeccionSection({
                       <div>
                         <p className="text-[11px] font-bold text-[#6F5347]">Te falta cubrir por mes</p>
                         <p className="font-numeric font-bold text-base text-[#3D2C2E]">
-                          {fmtUsdShort(jubCalc.monthlyGapUsd)}/mes
+                          {fmtArsShort(jubCalc.monthlyGapUsd * mepRate)}/mes
                         </p>
-                        <p className="text-[10.5px] font-semibold text-[#6F5347]">
-                          En {jubCalc.yearsToRetirement} años ({jubCalc.retirementPeriodLabel})
+                        <p className="text-[10.5px] font-numeric font-semibold text-[#6F5347]">
+                          ≈ {fmtUsdShort(jubCalc.monthlyGapUsd)}/mes · En {jubCalc.yearsToRetirement} años ({jubCalc.retirementPeriodLabel})
                         </p>
                       </div>
                       <div className="text-right">
                         <p className="text-[11px] font-bold text-[#6F5347]">Meta estimada</p>
                         <p className="font-numeric font-bold text-lg text-[#FF7F50]">
-                          {fmtUsdShort(jubCalc.requiredCapitalUsd)}
+                          {fmtArsShort(jubCalc.requiredCapitalArs)}
                         </p>
                         <p className="text-[10.5px] font-semibold text-[#6F5347]">
-                          ≈ {fmtArsShort(jubCalc.requiredCapitalArs)}
+                          ≈ {fmtUsdShort(jubCalc.requiredCapitalUsd)}
                         </p>
                       </div>
                     </div>
@@ -1667,7 +1690,7 @@ export function ProyeccionSection({
                         Meses de cobertura: {emDetails.monthsCoverage} meses
                       </label>
                       <span className="text-xs font-semibold text-[#3C6E29]">
-                        Egreso prom: {fmtUsdShort(formAvgExpenseUsd > 0 ? formAvgExpenseUsd : 300)}/mes
+                        Egreso prom: {fmtArsShort((formAvgExpenseUsd > 0 ? formAvgExpenseUsd : 300) * mepRate)}/mes (≈ {fmtUsdShort(formAvgExpenseUsd > 0 ? formAvgExpenseUsd : 300)})
                       </span>
                     </div>
                     <input
@@ -1692,10 +1715,10 @@ export function ProyeccionSection({
                       </span>
                       <div className="text-right">
                         <p className="font-numeric font-bold text-lg text-[#3C6E29]">
-                          {fmtUsdShort(emergencyCalcUsd)}
+                          {fmtArsShort(emergencyCalcUsd * mepRate)}
                         </p>
                         <p className="text-[11px] font-semibold text-[#6F5347]">
-                          ≈ {fmtArsShort(emergencyCalcUsd * mepRate)}
+                          ≈ {fmtUsdShort(emergencyCalcUsd)}
                         </p>
                       </div>
                     </div>
@@ -1713,8 +1736,8 @@ export function ProyeccionSection({
                           onChange={(e) => setFormCurrency(e.target.value as 'ARS' | 'USD')}
                           className="w-full rounded-xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2 text-sm font-bold"
                         >
-                          <option value="USD">Dólares (USD)</option>
                           <option value="ARS">Pesos (ARS)</option>
+                          <option value="USD">Dólares (USD)</option>
                         </select>
                       </div>
                       <div className="sm:col-span-2 space-y-1">
@@ -1727,9 +1750,20 @@ export function ProyeccionSection({
                           step="any"
                           value={formTarget}
                           onChange={(e) => setFormTarget(e.target.value)}
-                          placeholder={formCurrency === 'USD' ? 'Ej: 2500' : 'Ej: 3000000'}
+                          placeholder={formCurrency === 'ARS' ? 'Ej: 3000000' : 'Ej: 2500'}
                           className="w-full rounded-xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2 text-sm font-numeric font-bold"
                         />
+                        {(() => {
+                          const typed = Number(formTarget.replace(',', '.'));
+                          if (!Number.isFinite(typed) || typed <= 0) return null;
+                          return (
+                            <p className="text-[10.5px] font-numeric font-semibold text-[#6F5347]">
+                              {formCurrency === 'ARS'
+                                ? `≈ ${fmtUsdShort(typed / mepRate)} MEP`
+                                : `≈ ${fmtArsShort(typed * mepRate)} ARS`}
+                            </p>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -1832,6 +1866,9 @@ export function ProyeccionSection({
                               onChange={(e) => setFormManualUsd(e.target.value)}
                               className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2 text-sm font-numeric font-bold"
                             />
+                            <p className="text-[10.5px] font-numeric font-semibold text-[#6F5347]">
+                              ≈ {fmtArsShort(Math.max(0, Number(formManualUsd.replace(',', '.')) || 0) * mepRate)}/mes
+                            </p>
                           </div>
                         )}
                       </div>
@@ -1857,7 +1894,7 @@ export function ProyeccionSection({
                 <div className="rounded-2xl border-2 border-[#3D2C2E] bg-[#FFF3B0] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-display font-bold text-[#6F5347]">
-                      Estimación con {fmtUsdShort(formPreviewTimeline.monthlyUsd)}/mes al {formAnnualReturn}% anual
+                      Estimación con {fmtArsShort(formPreviewTimeline.monthlyUsd * mepRate)}/mes (≈ {fmtUsdShort(formPreviewTimeline.monthlyUsd)}/mes) al {formAnnualReturn}% anual
                     </p>
                     <p className="font-display font-bold text-base sm:text-lg text-[#3D2C2E]">
                       {formPreviewTimeline.timeline.alreadyReached
@@ -1920,7 +1957,7 @@ export function ProyeccionSection({
                     {detailGoal.name}
                   </h2>
                   <p className="text-xs font-semibold text-[#6F5347]">
-                    {fmtUsdShort(detailMetrics.savedUsd)} de {fmtUsdShort(detailMetrics.targetUsd)} ({detailMetrics.progressPct}%)
+                    {fmtArsShort(detailMetrics.savedUsd * mepRate)} de {fmtArsShort(detailMetrics.targetUsd * mepRate)} · ≈ {fmtUsdShort(detailMetrics.savedUsd)} de {fmtUsdShort(detailMetrics.targetUsd)} ({detailMetrics.progressPct}%)
                   </p>
                   {detailMetrics.linkedGoals.length > 0 && (
                     <p className="text-[11px] font-semibold text-[#3C6E29] truncate">
@@ -1952,7 +1989,7 @@ export function ProyeccionSection({
                   {detailMetrics.sim.baseline.estimatedCompletionLabel}
                 </p>
                 <p className="text-[11px] font-numeric font-bold text-[#6F5347]">
-                  {fmtUsdShort(detailMetrics.monthlyUsd)}/mes · {detailGoal.annualReturnPct}% USD
+                  {fmtArsShort(detailMetrics.monthlyUsd * mepRate)}/mes (≈ {fmtUsdShort(detailMetrics.monthlyUsd)}/mes) · {detailGoal.annualReturnPct}% anual
                 </p>
               </div>
 
@@ -1970,7 +2007,7 @@ export function ProyeccionSection({
                   {detailMetrics.sim.simulated.estimatedCompletionLabel}
                 </p>
                 <p className="text-[11px] font-numeric font-bold text-[#3D2C2E]">
-                  {fmtUsdShort(detailMetrics.sim.simulatedMonthlyUsd)}/mes · {simAnnualRate}% USD
+                  {fmtArsShort(detailMetrics.sim.simulatedMonthlyUsd * mepRate)}/mes (≈ {fmtUsdShort(detailMetrics.sim.simulatedMonthlyUsd)}/mes) · {simAnnualRate}% anual
                 </p>
               </div>
             </div>
@@ -2034,7 +2071,7 @@ export function ProyeccionSection({
                     2. ¿Si reduzco mis gastos variables un {simCutPct}%?
                   </label>
                   <span className="font-numeric font-bold text-xs text-[#3C6E29]">
-                    +{fmtUsdShort((detailMetrics.avgExpenseUsd * simCutPct) / 100)}/mes
+                    +{fmtArsShort(((detailMetrics.avgExpenseUsd * simCutPct) / 100) * mepRate)}/mes (≈ {fmtUsdShort((detailMetrics.avgExpenseUsd * simCutPct) / 100)})
                   </span>
                 </div>
                 <input
@@ -2213,6 +2250,17 @@ export function ProyeccionSection({
                       placeholder={targetCurrency === 'USD' ? 'Ej: 150' : 'Ej: 100000'}
                       className="w-full rounded-2xl border-2 border-[#3D2C2E] bg-[#FFFDF5] px-3 py-2.5 font-numeric font-bold text-base text-[#3D2C2E]"
                     />
+                    {(() => {
+                      const typed = Number(addAmountStr.replace(',', '.'));
+                      if (!Number.isFinite(typed) || typed <= 0) return null;
+                      return (
+                        <p className="text-[10.5px] font-numeric font-semibold text-[#6F5347]">
+                          {targetCurrency === 'USD'
+                            ? `≈ ${fmtArsShort(typed * mepRate)} ARS`
+                            : `≈ ${fmtUsdShort(typed / mepRate)}`}
+                        </p>
+                      );
+                    })()}
                     <p className="text-[11px] font-semibold text-[#3C6E29]">
                       {activeJar
                         ? `Hoy en el frasco: ${formatMoney(activeJar.savedAmount, activeJar.currency)} · Se actualiza en ambos lados sin duplicar.`

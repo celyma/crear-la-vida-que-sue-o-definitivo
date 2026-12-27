@@ -769,11 +769,12 @@ export function buildClaraProyeccionDiagnostic(params: {
     `US$ ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(Math.round(n))}`;
   const fmtArs = (n: number) =>
     `$ ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(Math.round(n))}`;
+  const fmtDual = (usd: number) => `${fmtArs(usd * mepRate)} (≈ ${fmtUsd(usd)})`;
 
   if (timeline.alreadyReached) {
     return {
       headline: '¡Lo lograste! Esta meta ya está cubierta',
-      body: `Ya tenés ${fmtUsd(savedUsd)} acumulados sobre un objetivo de ${fmtUsd(targetUsd)}. ¡Qué orgullo enorme ver tu constancia traducida en números reales!`,
+      body: `Ya tenés ${fmtDual(savedUsd)} acumulados sobre un objetivo de ${fmtDual(targetUsd)}. ¡Qué orgullo enorme ver tu constancia traducida en números reales!`,
       tip: 'Si todavía no la vas a usar hoy, mantenela protegida en una alternativa conservadora en USD para que no pierda poder adquisitivo.',
       tone: 'celebrate',
     };
@@ -793,7 +794,7 @@ export function buildClaraProyeccionDiagnostic(params: {
       headline: 'Primero destrabemos tu flujo del mes, sin culpa',
       body:
         monthlyUsd < 0
-          ? `Hoy tu promedio mensual da ${fmtUsd(monthlyUsd)} (${fmtArs(monthlyUsd * mepRate)}). Con recortar apenas un ${unlockCutPct}% de tus gastos promedio ya salís de rojo, y con un ${minCutPct}% ya empezás a empujar "${goal.name}".`
+          ? `Hoy tu promedio mensual da ${fmtDual(monthlyUsd)}. Con recortar apenas un ${unlockCutPct}% de tus gastos promedio ya salís de rojo, y con un ${minCutPct}% ya empezás a empujar "${goal.name}".`
           : `Tu promedio mensual quedó empatado en cero. Si liberás un pequeño porcentaje de gastos hormiga (o sumás una clase extra online), esta meta empieza a avanzar sola.`,
       tip: 'Probá el slider de reducción de gastos variables acá arriba: vas a ver cómo pequeños ajustes destraban meses enteros.',
       tone: 'caution',
@@ -806,7 +807,7 @@ export function buildClaraProyeccionDiagnostic(params: {
     const zone = parsed.monoambiente?.zone || 'CABA';
     return {
       headline: `Tu mudanza a un monoambiente en ${zone} está en camino`,
-      body: `A tu ritmo actual de ${fmtUsd(monthlyUsd)}/mes te faltan ${fmtUsd(remainingUsd)} y llegarías en ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}). Recordá sumar siempre un margen extra para expensas, alta de servicios y primeros gastos de cocina.`,
+      body: `A tu ritmo actual de ${fmtDual(monthlyUsd)}/mes te faltan ${fmtDual(remainingUsd)} y llegarías en ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}). Recordá sumar siempre un margen extra para expensas, alta de servicios y primeros gastos de cocina.`,
       tip: 'En Argentina cuidá que tu depósito quede pactado en USD (para recuperarlo con su valor real) y presupuestá los ajustes periódicos por ICL o IPC para no desordenarte después.',
       tone: 'warm',
     };
@@ -825,7 +826,7 @@ export function buildClaraProyeccionDiagnostic(params: {
 
     return {
       headline: 'Tu retiro tranquilo se arma de a poco',
-      body: `${yearsNote}${ansesLine} Sumar un fondo propio en dólares te cuida de la inflación y te da tranquilidad cuando quieras bajar el ritmo.`,
+      body: `${yearsNote}${ansesLine} Sumar un fondo propio te cuida de la inflación y te da tranquilidad cuando quieras bajar el ritmo.`,
       tip:
         goal.annualReturnPct < 4
           ? 'A muchos años, invertir tus ahorros en dólares (en lugar de dejarlos quietos) puede ahorrarte varios años de espera.'
@@ -840,8 +841,8 @@ export function buildClaraProyeccionDiagnostic(params: {
     const monthsCov = parsed.fondo_emergencia?.monthsCoverage || 6;
     return {
       headline: `Tu colchón de tranquilidad de ${monthsCov} meses`,
-      body: `Con ${fmtUsd(monthlyUsd)}/mes, completás tus ${fmtUsd(targetUsd)} de respaldo en ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}). Este fondo es el escudo que evita endeudarte ante cualquier imprevisto.`,
-      tip: 'A diferencia de una meta de largo plazo, guardalo con liquidez rápida y bajo riesgo (por ejemplo una parte en dinero inmediato y otra en USD) para poder usarlo sin vender en mal momento.',
+      body: `Con ${fmtDual(monthlyUsd)}/mes, completás tus ${fmtDual(targetUsd)} de respaldo en ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}). Este fondo es el escudo que evita endeudarte ante cualquier imprevisto.`,
+      tip: 'A diferencia de una meta de largo plazo, guardalo con liquidez rápida y bajo riesgo (por ejemplo una parte en dinero inmediato en pesos y otra en USD) para poder usarlo sin vender en mal momento.',
       tone: 'warm',
     };
   }
@@ -849,10 +850,10 @@ export function buildClaraProyeccionDiagnostic(params: {
   // Caso 5: Meta personalizada
   return {
     headline: `Vas súper bien hacia "${goal.name}"`,
-    body: `Te faltan ${fmtUsd(remainingUsd)} y con tu ahorro estimado de ${fmtUsd(monthlyUsd)}/mes llegás en ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}).`,
+    body: `Te faltan ${fmtDual(remainingUsd)} y con tu ahorro estimado de ${fmtDual(monthlyUsd)}/mes llegás en ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}).`,
     tip:
       goal.annualReturnPct === 0
-        ? 'Si lo invertís de forma tranquila en dólares, llegás antes sin tener que ahorrar más por mes.'
+        ? 'Si lo invertís de forma tranquila, llegás antes sin tener que ahorrar más por mes.'
         : `Invertirlo al ${goal.annualReturnPct}% anual te ayuda a que tu plata no pierda valor en el camino.`,
     tone: 'warm',
   };
@@ -899,5 +900,7 @@ export function buildClaraChatPromptForGoal(params: {
       ? ` Escenario simulado: +$${Math.round(params.extraMonthlyArs || 0)}/mes extra, -${params.variableExpenseCutPct || 0}% gastos variables, tasa ${params.simulatedAnnualRatePct ?? goal.annualReturnPct}% anual en USD.`
       : '';
 
-  return `Clara, quiero charlar sobre mi meta de Proyección "${goal.name}" (${templateLabel[goal.templateType]}). Objetivo: US$ ${Math.round(targetUsd)} (Dólar MEP ref: $${Math.round(mepRate)}). Acumulado hoy: US$ ${Math.round(savedUsd)}.${linkedContext} Capacidad de ahorro estimada: US$ ${Math.round(monthlyUsd)}/mes. Tasa actual: ${goal.annualReturnPct}% anual en USD. Tiempo estimado: ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}).${extraContext}${simContext} ¿Cómo me recomendás optimizarla en el contexto de Argentina?`;
+  const fmtArsInline = (usd: number) =>
+    `$ ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(Math.round(usd * mepRate))}`;
+  return `Clara, quiero charlar sobre mi meta de Proyección "${goal.name}" (${templateLabel[goal.templateType]}). Mi moneda base es pesos argentinos (ARS). Objetivo: ${fmtArsInline(targetUsd)} ARS (≈ US$ ${Math.round(targetUsd)} MEP, ref: $${Math.round(mepRate)}). Acumulado hoy: ${fmtArsInline(savedUsd)} ARS (≈ US$ ${Math.round(savedUsd)}).${linkedContext} Capacidad de ahorro estimada: ${fmtArsInline(monthlyUsd)} ARS/mes (≈ US$ ${Math.round(monthlyUsd)}/mes). Tasa actual: ${goal.annualReturnPct}% anual. Tiempo estimado: ${timeline.durationLabel} (${timeline.estimatedCompletionLabel}).${extraContext}${simContext} Recordá darme siempre los valores primero en pesos argentinos y luego traducidos a USD. ¿Cómo me recomendás optimizarla en el contexto de Argentina?`;
 }
