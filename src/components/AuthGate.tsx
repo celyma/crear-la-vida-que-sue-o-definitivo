@@ -104,7 +104,7 @@ export function AuthGate({
   };
 
   return (
-    <div className="h-[100dvh] w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-3 sm:p-5">
+    <div className="h-full w-full bg-[#FBF5E6] relative overflow-hidden flex items-center justify-center p-3 sm:p-5">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 bottom-0 h-36 sm:h-44 bg-[#FCE79C]/65 rounded-t-[55%]"

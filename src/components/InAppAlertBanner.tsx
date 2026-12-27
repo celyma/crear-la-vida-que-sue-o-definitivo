@@ -47,7 +47,7 @@ export function InAppAlertBanner({
     <aside
       role="status"
       aria-live="polite"
-      className={`fixed top-[calc(3.25rem+env(safe-area-inset-top))] md:top-3.5 right-2 left-2 min-[360px]:right-2.5 min-[360px]:left-2.5 md:left-auto md:w-[405px] z-40 rounded-2xl border-2 p-2.5 min-[360px]:p-3 shadow-[0_6px_22px_rgba(74,46,27,0.22)] max-h-[calc(100dvh-8.5rem)] overflow-y-auto overscroll-contain ${bgClass}`}
+      className={`fixed top-[calc(3.25rem+env(safe-area-inset-top))] md:top-3.5 right-2 left-2 min-[360px]:right-2.5 min-[360px]:left-2.5 md:left-auto md:w-[405px] z-40 rounded-2xl border-2 p-2.5 min-[360px]:p-3 shadow-[0_6px_22px_rgba(74,46,27,0.22)] max-h-[calc(100%-8.5rem)] overflow-y-auto overscroll-contain ${bgClass}`}
     >
       <div className="flex items-start gap-2.5">
         {top.iconSrc ? (

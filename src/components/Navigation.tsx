@@ -566,7 +566,7 @@ export function Navigation({
       )}
 
       {quickAddOpen && (
-        <div className="md:hidden fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1rem)] flex items-center gap-1.5 min-[360px]:gap-2.5 px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] shadow-[0_6px_20px_rgba(74,46,27,0.22)]">
+        <div className="md:hidden fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 max-w-[calc(100%-1rem)] flex items-center gap-1.5 min-[360px]:gap-2.5 px-2 min-[360px]:px-3 py-1.5 min-[360px]:py-2 rounded-full border-2 border-[#4A2E1B] bg-[#FFFDF7] shadow-[0_6px_20px_rgba(74,46,27,0.22)]">
           <button
             type="button"
             onClick={() => {

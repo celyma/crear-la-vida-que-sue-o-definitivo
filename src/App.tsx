@@ -25,6 +25,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { FloatingAssistant } from './components/FloatingAssistant.tsx';
 import { InAppAlertBanner } from './components/InAppAlertBanner.tsx';
 import { NAV_ITEMS, Navigation } from './components/Navigation.tsx';
+import { TouchZoomController } from './components/TouchZoomController.tsx';
 import { TransactionModal, type TransactionDraft } from './components/TransactionModal.tsx';
 import { AgendaSection } from './components/sections/AgendaSection.tsx';
 import { AsistenteSection } from './components/sections/AsistenteSection.tsx';
@@ -2931,7 +2932,7 @@ function FinanceAppContent() {
 
   if (farewellScreen) {
     return (
-      <div className="h-[100dvh] w-full overflow-hidden bg-[#FBF5E6] flex items-center justify-center p-4 text-[#4A2E1B]">
+      <div className="h-full w-full overflow-hidden bg-[#FBF5E6] flex items-center justify-center p-4 text-[#4A2E1B]">
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -2968,7 +2969,7 @@ function FinanceAppContent() {
 
   if (!authReady || (user && !securityLoaded)) {
     return (
-      <div className="h-[100dvh] w-full overflow-hidden bg-[#FBF5E6] relative flex items-center justify-center p-4 text-[#4A2E1B]">
+      <div className="h-full w-full overflow-hidden bg-[#FBF5E6] relative flex items-center justify-center p-4 text-[#4A2E1B]">
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-x-0 bottom-0 h-36 sm:h-48 bg-[#FCE79C]/65 rounded-t-[55%]"
@@ -3165,7 +3166,7 @@ function FinanceAppContent() {
   };
 
   return (
-    <div className="h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
+    <div className="h-full w-full overflow-hidden bg-[#FBF5E6] text-[#4A2E1B] flex flex-col md:flex-row relative">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed bottom-0 right-0 w-72 h-40 bg-[#FCE79C]/45 rounded-tl-[80%] -z-0"
@@ -4269,6 +4270,7 @@ function FinanceAppContent() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <TouchZoomController />
       <FinanceAppContent />
     </ErrorBoundary>
   );
