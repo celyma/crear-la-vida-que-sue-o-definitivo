@@ -1928,7 +1928,7 @@ export function ConfiguracionSection({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <PWAInstallButton compact />
+                <PWAInstallButton compact showAlwaysInSettings />
                 <button
                   type="button"
                   onClick={onLockNow}
