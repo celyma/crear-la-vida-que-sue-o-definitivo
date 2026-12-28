@@ -1,10 +1,12 @@
-import type {
-  ArgentinaBenchmarksData,
-  ExchangeRatesData,
-  Goal,
-  ProjectionGoal,
-  ProjectionTemplateType,
-  Transaction,
+import {
+  resolveGoalIllustrationKey,
+  type ArgentinaBenchmarksData,
+  type ExchangeRatesData,
+  type Goal,
+  type GoalIllustrationKey,
+  type ProjectionGoal,
+  type ProjectionTemplateType,
+  type Transaction,
 } from '../types.ts';
 import { getMonthLabelEs, roundMoney } from './currency.ts';
 
@@ -35,8 +37,10 @@ export type ProjectionDetailsParsed = {
   monoambiente?: MonoambienteDetails;
   jubilacion?: JubilacionDetails;
   fondo_emergencia?: FondoEmergenciaDetails;
-  /** IDs explícitos de frasquitos/metas de Sueños y metas vinculados. Si es undefined, se vinculan automáticamente los que coincidan. */
+  /** IDs explícitos de frasquitos/metas de Sueños y metas vinculados. Si es undefined o [], se vinculan automáticamente los que coincidan (salvo autoLinkDisabled). */
   linkedGoalIds?: string[];
+  /** True solo si la usuaria desmarcó manualmente todos los frasquitos coincidentes. */
+  autoLinkDisabled?: boolean;
 };
 
 export interface SavingsAverages {
@@ -455,6 +459,27 @@ export function parseProjectionDetails(raw: string): ProjectionDetailsParsed {
   }
 }
 
+export function computeProgressPct(savedUsd: number, targetUsd: number): number {
+  if (!Number.isFinite(targetUsd) || targetUsd <= 0) return 0;
+  if (!Number.isFinite(savedUsd) || savedUsd <= 0) return 0;
+  const raw = (savedUsd / targetUsd) * 100;
+  if (raw >= 100) return 100;
+  if (raw >= 10) return Math.round(raw);
+  if (raw >= 0.1) return Math.round(raw * 10) / 10;
+  return Math.round(raw * 100) / 100;
+}
+
+export function formatProgressPctEs(pct: number): string {
+  if (!Number.isFinite(pct) || pct <= 0) return '0%';
+  if (pct >= 100) return '100%';
+  if (pct < 0.1) return '< 0,1%';
+  if (pct < 10) {
+    const fixed = pct.toFixed(1).replace(/\.0$/, '').replace('.', ',');
+    return `${fixed}%`;
+  }
+  return `${Math.round(pct)}%`;
+}
+
 export function getGoalAmountsInUsd(
   goal: Pick<ProjectionGoal, 'targetAmount' | 'savedAmount' | 'currency' | 'mepRateRef'>,
   currentMepRate: number
@@ -462,7 +487,7 @@ export function getGoalAmountsInUsd(
   const safeMep = currentMepRate > 0 ? currentMepRate : goal.mepRateRef || DEFAULT_MEP_FALLBACK;
   const targetUsd = goal.currency === 'USD' ? goal.targetAmount : goal.targetAmount / safeMep;
   const savedUsd = goal.currency === 'USD' ? goal.savedAmount : goal.savedAmount / safeMep;
-  const progressPct = targetUsd > 0 ? Math.min(100, Math.round((savedUsd / targetUsd) * 100)) : 0;
+  const progressPct = computeProgressPct(savedUsd, targetUsd);
   return {
     targetUsd: roundMoney(targetUsd),
     savedUsd: roundMoney(savedUsd),
@@ -522,6 +547,45 @@ function extractMatchTokens(value: string): string[] {
     .filter((tok) => tok.length >= 4 && !MATCH_STOPWORDS.has(tok));
 }
 
+type GoalTheme = 'jubilacion' | 'monoambiente' | 'fondo_emergencia' | 'vacaciones' | 'autoregalo' | 'cumpleanos';
+
+const HOUSING_THEME_RE =
+  /\b(mudar\w*|mudanza\w*|monoambiente|alquil\w*|depto\w*|departamento\w*|vivienda\w*|casa\s+propia|mi\s+casa|vivir\s+sol[ao]|independiz\w*|hogar)\b/;
+const RETIREMENT_THEME_RE = /\b(jubil\w*|retiro\w*|pension\w*)\b/;
+const EMERGENCY_THEME_RE = /\b(emergencia\w*|colchon\w*|respaldo|imprevist\w*)\b/;
+const VACATION_THEME_RE = /\b(vacacion\w*|viaje\w*|viajar|escapada\w*)\b/;
+const SELF_GIFT_THEME_RE = /\b(autoregal\w*|auto\s+regal\w*)\b/;
+const BIRTHDAY_THEME_RE = /\b(cumplean\w*|cumple\b)\b/;
+
+function detectThemesFromText(
+  normalizedText: string,
+  illustration?: GoalIllustrationKey
+): Set<GoalTheme> {
+  const themes = new Set<GoalTheme>();
+  if (illustration === 'jubilacion' || RETIREMENT_THEME_RE.test(normalizedText)) {
+    themes.add('jubilacion');
+  }
+  if (illustration === 'mudarme_sola' || HOUSING_THEME_RE.test(normalizedText)) {
+    themes.add('monoambiente');
+  }
+  if (
+    EMERGENCY_THEME_RE.test(normalizedText) &&
+    !/\bferiad\w*\b/.test(normalizedText)
+  ) {
+    themes.add('fondo_emergencia');
+  }
+  if (illustration === 'vacaciones' || VACATION_THEME_RE.test(normalizedText)) {
+    themes.add('vacaciones');
+  }
+  if (illustration === 'autoregalo' || SELF_GIFT_THEME_RE.test(normalizedText)) {
+    themes.add('autoregalo');
+  }
+  if (illustration === 'cumpleanos' || BIRTHDAY_THEME_RE.test(normalizedText)) {
+    themes.add('cumpleanos');
+  }
+  return themes;
+}
+
 export function inferMatchingGoalIds(
   projectionLike: Pick<ProjectionGoal, 'templateType' | 'name'>,
   goals: Goal[],
@@ -533,41 +597,42 @@ export function inferMatchingGoalIds(
   );
   const projNormName = normalizeForMatch(projectionLike.name);
   const projTokens = extractMatchTokens(projectionLike.name);
+  const projThemes = detectThemesFromText(projNormName);
+  if (
+    projectionLike.templateType === 'jubilacion' ||
+    projectionLike.templateType === 'monoambiente' ||
+    projectionLike.templateType === 'fondo_emergencia'
+  ) {
+    projThemes.add(projectionLike.templateType);
+  }
   const matched: string[] = [];
 
   for (const g of activeGoals) {
     const gName = normalizeForMatch(g.name);
     const gText = `${gName} ${normalizeForMatch(g.description)}`;
+    const gIllustration = resolveGoalIllustrationKey(g);
+    const gThemes = detectThemesFromText(gText, gIllustration);
 
-    if (projectionLike.templateType === 'jubilacion') {
-      if (/\b(jubil\w*|retiro\w*)\b/.test(gText)) {
-        matched.push(g.id);
+    // 1) Coincidencia por plantilla o tema (incluye ícono de Metas y sueños: mudarme_sola, jubilacion, etc.)
+    if (projThemes.size > 0) {
+      let themeMatch = false;
+      for (const t of projThemes) {
+        if (gThemes.has(t)) {
+          themeMatch = true;
+          break;
+        }
       }
-      continue;
+      if (themeMatch) {
+        matched.push(g.id);
+        continue;
+      }
+      // Para plantillas específicas, no mezclar frasquitos de otros temas solo por palabras sueltas
+      if (projectionLike.templateType !== 'personalizada') {
+        continue;
+      }
     }
 
-    if (projectionLike.templateType === 'monoambiente') {
-      if (
-        /\b(mudar\w*|monoambiente|alquil\w*|depto|departamento|vivienda|casa\s+propia)\b/.test(
-          gText
-        )
-      ) {
-        matched.push(g.id);
-      }
-      continue;
-    }
-
-    if (projectionLike.templateType === 'fondo_emergencia') {
-      if (
-        /\b(emergencia\w*|colchon\w*|respaldo)\b/.test(gText) &&
-        !/\bferiad\w*\b/.test(gText)
-      ) {
-        matched.push(g.id);
-      }
-      continue;
-    }
-
-    // personalizada: coincidencia clara con el nombre de la meta/frasco
+    // 2) Meta personalizada: coincidencia clara con el nombre de la meta/frasco
     if (
       gName.length >= 4 &&
       projNormName.length >= 4 &&
@@ -578,8 +643,15 @@ export function inferMatchingGoalIds(
     }
 
     if (projTokens.length > 0) {
-      const gTokens = new Set(extractMatchTokens(g.name));
-      if (projTokens.some((tok) => gTokens.has(tok))) {
+      const gTokens = extractMatchTokens(g.name);
+      const matchesToken = projTokens.some((pt) =>
+        gTokens.some(
+          (gt) =>
+            pt === gt ||
+            (pt.length >= 5 && gt.length >= 5 && pt.slice(0, 5) === gt.slice(0, 5))
+        )
+      );
+      if (matchesToken) {
         matched.push(g.id);
       }
     }
@@ -601,10 +673,22 @@ export function resolveProjectionLinkedGoals(
 } {
   const safeMep = mepRate > 0 ? mepRate : DEFAULT_MEP_FALLBACK;
   const details = parseProjectionDetails(projectionLike.detailsJson);
-  const hasExplicit = Array.isArray(details.linkedGoalIds);
-  const ids = hasExplicit
-    ? details.linkedGoalIds!.filter((id): id is string => typeof id === 'string')
+  const explicitIds = Array.isArray(details.linkedGoalIds)
+    ? details.linkedGoalIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : [];
+  const activeGoalIdSet = new Set(goals.filter((g) => g.status !== 'completed').map((g) => g.id));
+  const validExplicitIds = explicitIds.filter((id) => activeGoalIdSet.has(id));
+
+  // Si la usuaria desmarcó manualmente todos los frascos coincidentes, respetamos esa elección.
+  // Si linkedGoalIds nunca se guardó, está vacío [] (p.ej. antes de crear el frasco) o quedó con IDs viejos,
+  // auto-vinculamos los frasquitos de Metas y sueños que coincidan por tema o ícono.
+  const useExplicit = !details.autoLinkDisabled && validExplicitIds.length > 0;
+  const ids = details.autoLinkDisabled
+    ? []
+    : useExplicit
+    ? validExplicitIds
     : inferMatchingGoalIds(projectionLike, goals);
+
   const idSet = new Set(ids);
   const linkedGoals = goals.filter((g) => idSet.has(g.id) && g.status !== 'completed');
   const linkedSavedUsd = roundMoney(
@@ -616,7 +700,7 @@ export function resolveProjectionLinkedGoals(
   return {
     linkedGoals,
     linkedSavedUsd,
-    isAutoLinked: !hasExplicit && linkedGoals.length > 0,
+    isAutoLinked: !useExplicit && linkedGoals.length > 0,
     details,
   };
 }
@@ -645,8 +729,7 @@ export function getGoalAmountsWithLinkedUsd(
   // (nunca se suma encima del número manual para evitar contar el mismo dinero dos veces).
   const savedUsd =
     linked.linkedGoals.length > 0 ? linked.linkedSavedUsd : base.savedUsd;
-  const progressPct =
-    base.targetUsd > 0 ? Math.min(100, Math.round((savedUsd / base.targetUsd) * 100)) : 0;
+  const progressPct = computeProgressPct(savedUsd, base.targetUsd);
   return {
     targetUsd: base.targetUsd,
     baseSavedUsd: linked.linkedGoals.length > 0 ? 0 : base.savedUsd,

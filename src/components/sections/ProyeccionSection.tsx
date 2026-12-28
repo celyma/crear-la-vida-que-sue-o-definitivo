@@ -34,8 +34,10 @@ import {
   calculateJubilacionTarget,
   calculateMonthsToGoal,
   calculateMonoambienteTotal,
+  computeProgressPct,
   computeSavingsAverages,
   convertTxAmountToMepUsd,
+  formatProgressPctEs,
   formatTimelineFromMonths,
   getDefaultAnchorPeriod,
   getGoalAmountsWithLinkedUsd,
@@ -226,6 +228,7 @@ export function ProyeccionSection({
   const [formManualUsd, setFormManualUsd] = useState('250');
   const [formNotes, setFormNotes] = useState('');
   const [formLinkedGoalIds, setFormLinkedGoalIds] = useState<string[]>([]);
+  const [formLinkedTouched, setFormLinkedTouched] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const activeSavingsGoals = useMemo(
@@ -353,6 +356,7 @@ export function ProyeccionSection({
       setFormTarget('');
     }
     const alreadyUsedIds = new Set<string>(Array.from(usedJarToProjection.keys()));
+    setFormLinkedTouched(false);
     setFormLinkedGoalIds(
       inferMatchingGoalIds(
         { templateType: tpl, name: initialName },
@@ -394,10 +398,18 @@ export function ProyeccionSection({
     if (parsed.fondo_emergencia) setEmDetails(parsed.fondo_emergencia);
     else setEmDetails({ monthsCoverage: 6 });
 
-    if (Array.isArray(parsed.linkedGoalIds)) {
-      const activeSet = new Set(activeSavingsGoals.map((g) => g.id));
-      setFormLinkedGoalIds(parsed.linkedGoalIds.filter((id) => activeSet.has(id)));
+    const activeSet = new Set(activeSavingsGoals.map((g) => g.id));
+    const validExplicit = Array.isArray(parsed.linkedGoalIds)
+      ? parsed.linkedGoalIds.filter((id) => activeSet.has(id))
+      : [];
+    if (parsed.autoLinkDisabled) {
+      setFormLinkedTouched(true);
+      setFormLinkedGoalIds([]);
+    } else if (validExplicit.length > 0) {
+      setFormLinkedTouched(false);
+      setFormLinkedGoalIds(validExplicit);
     } else {
+      setFormLinkedTouched(false);
       const usedByOthers = new Set<string>();
       usedJarToProjection.forEach((entry, jarId) => {
         if (entry.projectionId !== goal.id) usedByOthers.add(jarId);
@@ -511,7 +523,18 @@ export function ProyeccionSection({
     const manualNum = Math.max(0, Number(formManualUsd.replace(',', '.')) || 0);
 
     const cleanLinkedIds = formLinkedGoalIds.slice(0, 20);
-    const detailsObj: Record<string, unknown> = { linkedGoalIds: cleanLinkedIds };
+    const detailsObj: Record<string, unknown> = {};
+    if (cleanLinkedIds.length > 0) {
+      detailsObj.linkedGoalIds = cleanLinkedIds;
+    } else if (formLinkedTouched) {
+      const potentialMatches = inferMatchingGoalIds(
+        { templateType: formTemplate, name: cleanName },
+        activeSavingsGoals
+      );
+      if (potentialMatches.length > 0) {
+        detailsObj.autoLinkDisabled = true;
+      }
+    }
     if (formTemplate === 'monoambiente') detailsObj.monoambiente = monoDetails;
     else if (formTemplate === 'jubilacion') detailsObj.jubilacion = jubDetails;
     else if (formTemplate === 'fondo_emergencia') detailsObj.fondo_emergencia = emDetails;
@@ -1063,7 +1086,12 @@ export function ProyeccionSection({
                         ≈ {fmtUsdShort(savedUsd)} de {fmtUsdShort(targetUsd)}
                       </p>
                     </div>
-                    <span className="font-display font-bold text-[#FF7F50] shrink-0">{progressPct}%</span>
+                    <span className="font-display font-bold text-[#FF7F50] shrink-0 whitespace-nowrap">
+                      {formatProgressPctEs(progressPct)}
+                      <span className="ml-1 text-[10px] font-semibold text-[#6F5347]">
+                        realizado
+                      </span>
+                    </span>
                   </div>
                   <div className="h-4 rounded-full border-2 border-[#3D2C2E] bg-[#FFF3B0]/60 overflow-hidden">
                     <div
@@ -1079,7 +1107,7 @@ export function ProyeccionSection({
                   </div>
                   {linkedGoals.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-semibold text-[#543E3F]">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#3D2C2E]/20 bg-[#E8F5E9]/85 px-2 py-0.5 text-[#3C6E29] max-w-full min-w-0">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#3D2C2E]/20 bg-[#E8F5E9]/85 px-2.5 py-0.5 text-[#3C6E29] max-w-full min-w-0">
                         <IllustrationImg
                           src={resolveGoalIllustrationSrc(linkedGoals[0])}
                           alt=""
@@ -1087,8 +1115,13 @@ export function ProyeccionSection({
                         />
                         <span className="truncate min-w-0">
                           {linkedGoals.length === 1
-                            ? `Tomado de tu frasco: ${linkedGoals[0].name}`
-                            : `Tomado de ${linkedGoals.length} frasquitos`}
+                            ? `Basado en tu frasco: ${linkedGoals[0].name} (${formatMoney(
+                                linkedGoals[0].savedAmount,
+                                linkedGoals[0].currency
+                              )})`
+                            : `Basado en ${linkedGoals.length} frasquitos: ${linkedGoals
+                                .map((g) => g.name)
+                                .join(', ')}`}
                         </span>
                       </span>
                     </div>
@@ -1283,6 +1316,20 @@ export function ProyeccionSection({
                           <span>{fmtArsShort(formLinkedSavedUsd * mepRate)}</span>
                           <span className="block text-[10.5px] font-semibold text-[#5B7553]">
                             ≈ {fmtUsdShort(formLinkedSavedUsd)}
+                            {resolvedFormTargetAmount > 0 && (
+                              <>
+                                {' · '}
+                                {formatProgressPctEs(
+                                  computeProgressPct(
+                                    formLinkedSavedUsd,
+                                    resolvedFormCurrency === 'USD'
+                                      ? resolvedFormTargetAmount
+                                      : resolvedFormTargetAmount / mepRate
+                                  )
+                                )}{' '}
+                                realizado
+                              </>
+                            )}
                           </span>
                         </div>
                         <p className="text-[10px] font-semibold text-[#5B7553]">
@@ -1353,13 +1400,14 @@ export function ProyeccionSection({
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={() =>
+                              onChange={() => {
+                                setFormLinkedTouched(true);
                                 setFormLinkedGoalIds((prev) =>
                                   prev.includes(g.id)
                                     ? prev.filter((id) => id !== g.id)
                                     : [...prev, g.id]
-                                )
-                              }
+                                );
+                              }}
                               className="w-4 h-4 accent-[#3C6E29] shrink-0"
                             />
                             <IllustrationImg
@@ -1957,11 +2005,11 @@ export function ProyeccionSection({
                     {detailGoal.name}
                   </h2>
                   <p className="text-xs font-semibold text-[#6F5347]">
-                    {fmtArsShort(detailMetrics.savedUsd * mepRate)} de {fmtArsShort(detailMetrics.targetUsd * mepRate)} · ≈ {fmtUsdShort(detailMetrics.savedUsd)} de {fmtUsdShort(detailMetrics.targetUsd)} ({detailMetrics.progressPct}%)
+                    {fmtArsShort(detailMetrics.savedUsd * mepRate)} de {fmtArsShort(detailMetrics.targetUsd * mepRate)} · ≈ {fmtUsdShort(detailMetrics.savedUsd)} de {fmtUsdShort(detailMetrics.targetUsd)} ({formatProgressPctEs(detailMetrics.progressPct)} realizado)
                   </p>
                   {detailMetrics.linkedGoals.length > 0 && (
                     <p className="text-[11px] font-semibold text-[#3C6E29] truncate">
-                      Tomado de: {detailMetrics.linkedGoals.map((g) => g.name).join(', ')} (sin duplicar)
+                      Basado en tu frasco: {detailMetrics.linkedGoals.map((g) => g.name).join(', ')} (sin duplicar)
                     </p>
                   )}
                 </div>
