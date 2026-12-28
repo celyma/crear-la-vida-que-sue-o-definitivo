@@ -3,12 +3,42 @@ import { EXPENSE_CATEGORY_ICONS, ILLUSTRATIONS, INCOME_CATEGORY_ICONS } from '..
 
 type SwUpdateTrigger = (reloadPage?: boolean) => Promise<void>;
 
+export type OfflineCacheState =
+  | 'checking'
+  | 'ready'
+  | 'preparing'
+  | 'missing'
+  | 'dev-preview'
+  | 'unsupported';
+
 let swRegistration: ServiceWorkerRegistration | null = null;
 let triggerSwUpdate: SwUpdateTrigger | null = null;
 let initialized = false;
 let lastUpdateCheckMs = 0;
 let controllerChangeWired = false;
 let iconsWarmed = false;
+let offlineCacheState: OfflineCacheState = 'checking';
+
+const offlineStatusListeners = new Set<(state: OfflineCacheState) => void>();
+
+function emitOfflineState(next: OfflineCacheState): void {
+  offlineCacheState = next;
+  offlineStatusListeners.forEach((cb) => cb(next));
+}
+
+export function getOfflineCacheState(): OfflineCacheState {
+  return offlineCacheState;
+}
+
+export function subscribeOfflineCacheState(
+  listener: (state: OfflineCacheState) => void
+): () => void {
+  offlineStatusListeners.add(listener);
+  listener(offlineCacheState);
+  return () => {
+    offlineStatusListeners.delete(listener);
+  };
+}
 
 const SW_RELOAD_GUARD_KEY = 'cely_sw_reloaded_at_v1';
 const LOCAL_IMAGES_CACHE_NAME = 'local-images-cache';
@@ -21,8 +51,89 @@ const EXTRA_OFFLINE_ICONS = [
   '/pwa-maskable-512x512.png',
 ];
 
-async function warmOfflineImageCache(): Promise<void> {
-  if (iconsWarmed) return;
+async function getAllOfflineImageUrls(): Promise<string[]> {
+  return Array.from(
+    new Set(
+      [
+        ...Object.values(ILLUSTRATIONS),
+        ...Object.values(EXPENSE_CATEGORY_ICONS),
+        ...Object.values(INCOME_CATEGORY_ICONS),
+        ...EXTRA_OFFLINE_ICONS,
+      ].filter((u) => typeof u === 'string' && u.startsWith('/'))
+    )
+  );
+}
+
+async function hasCachedAppShellAndImages(): Promise<{ shell: boolean; imagesReady: boolean }> {
+  if (typeof window === 'undefined' || !('caches' in window)) {
+    return { shell: false, imagesReady: false };
+  }
+  let shell = false;
+  const cachedPaths = new Set<string>();
+  try {
+    const keys = await window.caches.keys();
+    for (const key of keys) {
+      if (!key.includes('precache') && !key.includes('workbox') && key !== LOCAL_IMAGES_CACHE_NAME) {
+        continue;
+      }
+      const cache = await window.caches.open(key);
+      const cachedEntries = await cache.keys();
+      for (const req of cachedEntries) {
+        try {
+          const pathname = new URL(req.url).pathname;
+          cachedPaths.add(pathname);
+          if (
+            (key.includes('precache') || key.includes('workbox')) &&
+            (pathname === '/index.html' || pathname === '/')
+          ) {
+            shell = true;
+          }
+        } catch {
+          // Ignore malformed cache keys
+        }
+      }
+    }
+    const requiredImages = await getAllOfflineImageUrls();
+    const imagesReady = requiredImages.every((url) => cachedPaths.has(url));
+    return { shell, imagesReady };
+  } catch {
+    return { shell: false, imagesReady: false };
+  }
+}
+
+export async function refreshOfflineCacheStatus(): Promise<OfflineCacheState> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    emitOfflineState('unsupported');
+    return 'unsupported';
+  }
+  if (import.meta.env.DEV) {
+    emitOfflineState('dev-preview');
+    return 'dev-preview';
+  }
+  try {
+    const reg =
+      swRegistration || (await navigator.serviceWorker.getRegistration().catch(() => null)) || null;
+    if (reg) swRegistration = reg;
+    const { shell, imagesReady } = await hasCachedAppShellAndImages();
+    const isActive = Boolean(reg?.active || navigator.serviceWorker.controller);
+    if (isActive && shell && imagesReady) {
+      emitOfflineState('ready');
+      return 'ready';
+    }
+    if (reg?.installing || reg?.waiting) {
+      emitOfflineState('preparing');
+      return 'preparing';
+    }
+    emitOfflineState('missing');
+    return 'missing';
+  } catch {
+    emitOfflineState('missing');
+    return 'missing';
+  }
+}
+
+async function warmOfflineImageCache(force = false): Promise<void> {
+  if (iconsWarmed && !force) return;
   if (typeof window === 'undefined' || !('caches' in window)) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   iconsWarmed = true;
@@ -39,7 +150,7 @@ async function warmOfflineImageCache(): Promise<void> {
         ].filter((u) => typeof u === 'string' && u.startsWith('/'))
       )
     );
-    const batchSize = 4;
+    const batchSize = 6;
     for (let i = 0; i < urls.length; i += batchSize) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         iconsWarmed = false;
@@ -49,11 +160,14 @@ async function warmOfflineImageCache(): Promise<void> {
       await Promise.all(
         batch.map(async (url) => {
           try {
-            const existing = await cache.match(url);
+            const existing = await cache.match(url, { ignoreVary: true });
             if (existing) return;
             const res = await fetch(url, { cache: 'default' });
             if (res.ok) {
-              if (/\.jfif(\?|$)/i.test(url) && !(res.headers.get('content-type') || '').includes('image/')) {
+              if (
+                /\.jfif(\?|$)/i.test(url) &&
+                !(res.headers.get('content-type') || '').includes('image/')
+              ) {
                 const buf = await res.arrayBuffer();
                 await cache.put(
                   url,
@@ -76,6 +190,47 @@ async function warmOfflineImageCache(): Promise<void> {
   } catch {
     iconsWarmed = false;
   }
+}
+
+export async function prepareOfflineCacheNow(): Promise<OfflineCacheState> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    emitOfflineState('unsupported');
+    return 'unsupported';
+  }
+  if (import.meta.env.DEV) {
+    emitOfflineState('dev-preview');
+    return 'dev-preview';
+  }
+
+  emitOfflineState('preparing');
+  await requestPersistentOfflineStorage();
+
+  try {
+    let reg =
+      swRegistration || (await navigator.serviceWorker.getRegistration().catch(() => null)) || null;
+    if (!reg && typeof navigator !== 'undefined' && navigator.onLine) {
+      reg = await navigator.serviceWorker.register('/sw.js', {
+        scope: '/',
+        updateViaCache: 'none',
+      });
+    }
+    if (reg) {
+      swRegistration = reg;
+      if (typeof navigator !== 'undefined' && navigator.onLine && reg.active && !reg.installing) {
+        await reg.update().catch(() => {});
+      }
+      // Wait briefly for SW activation on iOS Safari
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+      ]);
+    }
+    await warmOfflineImageCache(true);
+  } catch {
+    // Fall through to honest cache check
+  }
+
+  return refreshOfflineCacheStatus();
 }
 
 function canSafelyReloadForUpdate(): boolean {
@@ -124,6 +279,10 @@ export async function checkForAppUpdate(force = false): Promise<boolean> {
       swRegistration || (await navigator.serviceWorker.getRegistration().catch(() => null)) || null;
     if (reg) {
       swRegistration = reg;
+      // Avoid racing an in-progress initial SW installation on iOS Safari
+      if (reg.installing) {
+        return false;
+      }
       await reg.update();
       if (reg.waiting && triggerSwUpdate) {
         await triggerSwUpdate(true);
@@ -167,9 +326,13 @@ export function registerAppAutoUpdates(): void {
 
   void requestPersistentOfflineStorage();
 
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) {
+    emitOfflineState('unsupported');
+    return;
+  }
 
   if (import.meta.env.DEV) {
+    emitOfflineState('dev-preview');
     void (async () => {
       await cleanupLegacyDevServiceWorkers();
       try {
@@ -184,7 +347,22 @@ export function registerAppAutoUpdates(): void {
     return;
   }
 
+  emitOfflineState('preparing');
   let hasController = Boolean(navigator.serviceWorker.controller);
+
+  // Warm images immediately only if SW is already controlling the page;
+  // otherwise wait until SW finishes precaching index.html + JS/CSS first (crucial on iOS!).
+  if (hasController) {
+    void warmOfflineImageCache();
+    void refreshOfflineCacheStatus();
+  } else {
+    void navigator.serviceWorker.ready
+      .then(() => {
+        void warmOfflineImageCache();
+        void refreshOfflineCacheStatus();
+      })
+      .catch(() => {});
+  }
 
   if (!controllerChangeWired) {
     controllerChangeWired = true;
@@ -192,6 +370,8 @@ export function registerAppAutoUpdates(): void {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hasController) {
         hasController = Boolean(navigator.serviceWorker.controller);
+        void warmOfflineImageCache();
+        void refreshOfflineCacheStatus();
         return;
       }
       if (refreshing || !canSafelyReloadForUpdate()) return;
@@ -206,12 +386,12 @@ export function registerAppAutoUpdates(): void {
       if (!registration) return;
       swRegistration = registration;
 
-      // Check for newer app version right away when online
-      void checkForAppUpdate(true);
-      // Warm all compact icons into CacheFirst storage without risking atomic SW install on Safari
-      window.setTimeout(() => {
+      // Only check for updates if there is already an active SW (prevents aborting first install on iOS)
+      if (registration.active && !registration.installing) {
+        void checkForAppUpdate(true);
         void warmOfflineImageCache();
-      }, 600);
+      }
+      void refreshOfflineCacheStatus();
 
       // Re-check periodically while open
       window.setInterval(() => {
@@ -225,20 +405,24 @@ export function registerAppAutoUpdates(): void {
       }
     },
     onOfflineReady() {
-      // App shell cached; warm icons in background
+      emitOfflineState('ready');
       void warmOfflineImageCache();
     },
   });
 
   window.addEventListener('online', () => {
+    void requestPersistentOfflineStorage();
     void checkForAppUpdate(true);
     void warmOfflineImageCache();
+    void refreshOfflineCacheStatus();
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      void requestPersistentOfflineStorage();
       void checkForAppUpdate(false);
       void warmOfflineImageCache();
+      void refreshOfflineCacheStatus();
     }
   });
 
@@ -246,6 +430,7 @@ export function registerAppAutoUpdates(): void {
   window.addEventListener('pageshow', (event) => {
     if ((event as PageTransitionEvent).persisted) {
       void checkForAppUpdate(false);
+      void refreshOfflineCacheStatus();
     }
   });
 }

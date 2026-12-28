@@ -27,6 +27,13 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall.ts';
 import {
+  getOfflineCacheState,
+  prepareOfflineCacheNow,
+  refreshOfflineCacheStatus,
+  subscribeOfflineCacheState,
+  type OfflineCacheState,
+} from '../../lib/appSync.ts';
+import {
   computeAccumulatedInflationSince,
   getRaiseCadenceRecommendation,
 } from '../../lib/claraAdvisor.ts';
@@ -209,6 +216,17 @@ export function ConfiguracionSection({
   onAskClara,
 }: ConfiguracionSectionProps) {
   const { isIOS, isInstalled } = usePWAInstall();
+  const [offlineCacheState, setOfflineCacheState] = useState<OfflineCacheState>(() =>
+    getOfflineCacheState()
+  );
+  const [offlinePrepBusy, setOfflinePrepBusy] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeOfflineCacheState(setOfflineCacheState);
+    void refreshOfflineCacheStatus();
+    return unsub;
+  }, []);
+
   const [notifBusy, setNotifBusy] = useState(false);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState(settings.displayName);
@@ -1946,6 +1964,57 @@ export function ConfiguracionSection({
                   Salir
                 </button>
               </div>
+            </div>
+
+            {/* Estado real de la copia offline en este dispositivo */}
+            <div className="rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FFFDF7] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {offlineCacheState === 'ready' ? (
+                  <Cloud className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                ) : (
+                  <CloudOff className="w-4 h-4 text-[#B85B14] shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <p className="font-display font-bold text-[#4A2E1B]">
+                    {offlineCacheState === 'ready'
+                      ? 'Lista offline (con todas sus imágenes)'
+                      : offlineCacheState === 'preparing' || offlinePrepBusy
+                      ? 'Guardando app e imágenes...'
+                      : offlineCacheState === 'dev-preview'
+                      ? 'Vista previa de prueba'
+                      : 'Copia offline pendiente'}
+                  </p>
+                  <p className="text-[10px] text-[#7B583E] leading-snug">
+                    {offlineCacheState === 'ready'
+                      ? 'Abrila desde su ícono en el inicio — usá «Bloquear» (no «Salir») para entrar offline.'
+                      : offlineCacheState === 'dev-preview'
+                      ? 'En esta vista previa no se guarda caché offline; instalala desde la app publicada.'
+                      : offlineCacheState === 'unsupported'
+                      ? 'Este navegador bloquea el guardado offline. Abrila desde Safari o Chrome normal.'
+                      : 'Tocá el botón con internet para guardar la app y sus imágenes en este celular.'}
+                  </p>
+                </div>
+              </div>
+              {offlineCacheState !== 'dev-preview' && offlineCacheState !== 'unsupported' && (
+                <button
+                  type="button"
+                  disabled={!isOnline || offlinePrepBusy || offlineCacheState === 'preparing'}
+                  onClick={() => {
+                    setOfflinePrepBusy(true);
+                    void prepareOfflineCacheNow().finally(() => setOfflinePrepBusy(false));
+                  }}
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55 shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {offlinePrepBusy || offlineCacheState === 'preparing'
+                      ? 'Guardando...'
+                      : offlineCacheState === 'ready'
+                      ? 'Actualizar copia'
+                      : 'Preparar offline'}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Privacidad en pantalla y bloqueo automático */}

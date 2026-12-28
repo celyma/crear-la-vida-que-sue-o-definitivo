@@ -17,6 +17,8 @@ export interface PWAInstallSnapshot {
   isInstalled: boolean;
   isIOS: boolean;
   isMacSafari: boolean;
+  isIOSInAppBrowser: boolean;
+  canNativeShare: boolean;
   deviceKind: PWADeviceKind;
   isInIframe: boolean;
   installing: boolean;
@@ -30,6 +32,8 @@ let state: PWAInstallSnapshot = {
   isInstalled: false,
   isIOS: false,
   isMacSafari: false,
+  isIOSInAppBrowser: false,
+  canNativeShare: false,
   deviceKind: 'other',
   isInIframe: false,
   installing: false,
@@ -52,11 +56,20 @@ function computeStandalone(): boolean {
 function detectDeviceInfo(): {
   isIOS: boolean;
   isMacSafari: boolean;
+  isIOSInAppBrowser: boolean;
+  canNativeShare: boolean;
   deviceKind: PWADeviceKind;
   isInIframe: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { isIOS: false, isMacSafari: false, deviceKind: 'other', isInIframe: false };
+    return {
+      isIOS: false,
+      isMacSafari: false,
+      isIOSInAppBrowser: false,
+      canNativeShare: false,
+      deviceKind: 'other',
+      isInIframe: false,
+    };
   }
   const ua = window.navigator.userAgent || '';
   const uaLower = ua.toLowerCase();
@@ -68,6 +81,12 @@ function detectDeviceInfo(): {
     /safari/i.test(ua) &&
     !/chrome|crios|chromium|edg|edgios|edga|opr|fxios|firefox|samsungbrowser/i.test(ua);
   const isMacSafari = !isIOS && /macintosh|mac os x/i.test(ua) && isSafariEngine;
+  const isIOSInAppBrowser =
+    isIOS &&
+    /(instagram|fbav|fban|whatsapp|tiktok|bytedance|twitter|line|snapchat|micromessenger|gsa|telegram)/i.test(
+      ua
+    );
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const isInIframe = (() => {
     try {
       return window.self !== window.top;
@@ -81,7 +100,7 @@ function detectDeviceInfo(): {
   else if (isMacSafari) deviceKind = 'macos-safari';
   else if (isAndroid) deviceKind = 'android';
 
-  return { isIOS, isMacSafari, deviceKind, isInIframe };
+  return { isIOS, isMacSafari, isIOSInAppBrowser, canNativeShare, deviceKind, isInIframe };
 }
 
 function emit(patch: Partial<PWAInstallSnapshot>): void {
@@ -167,6 +186,29 @@ export async function triggerPWAInstall(): Promise<'accepted' | 'dismissed' | 'u
   }
 }
 
+/**
+ * Abre directamente la hoja nativa de Compartir de iOS/iPadOS apuntando a la raíz de la app
+ * para que la usuaria solo tenga que tocar "Agregar a inicio" -> "Agregar".
+ */
+export async function openIOSShareSheet(): Promise<'shared' | 'cancelled' | 'unavailable'> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'unavailable';
+  if (typeof navigator.share !== 'function') return 'unavailable';
+  try {
+    const rootUrl = `${window.location.origin}/`;
+    await navigator.share({
+      title: 'Creando la vida que sueño',
+      text: 'Tocá «Agregar a inicio» para instalar la app en tu iPhone.',
+      url: rootUrl,
+    });
+    return 'shared';
+  } catch (err) {
+    if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') {
+      return 'cancelled';
+    }
+    return 'unavailable';
+  }
+}
+
 export function usePWAInstall() {
   const [snap, setSnap] = useState<PWAInstallSnapshot>(() => {
     initPWAInstallCapture();
@@ -188,10 +230,13 @@ export function usePWAInstall() {
     isInstalled: snap.isInstalled,
     isIOS: snap.isIOS,
     isMacSafari: snap.isMacSafari,
+    isIOSInAppBrowser: snap.isIOSInAppBrowser,
+    canNativeShare: snap.canNativeShare,
     deviceKind: snap.deviceKind,
     isInIframe: snap.isInIframe,
     installing: snap.installing,
     justInstalled: snap.justInstalled,
     install: triggerPWAInstall,
+    openShareSheet: openIOSShareSheet,
   };
 }

@@ -43,8 +43,33 @@ const APP_MANIFEST = {
   ],
 };
 
+function collectReferencedAistudioAssets(): string[] {
+  const srcRoot = path.resolve(__dirname, 'src');
+  const found = new Set<string>();
+  const walk = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.(ts|tsx|css|html)$/.test(entry.name)) {
+        const text = fs.readFileSync(full, 'utf8');
+        for (const match of text.matchAll(/assets\/aistudio\/[A-Za-z0-9_.-]+/g)) {
+          const rel = match[0];
+          if (fs.existsSync(path.resolve(__dirname, 'public', rel))) {
+            found.add(rel);
+          }
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  return Array.from(found).sort();
+}
+
 export default defineConfig(() => {
   const enablePwaDevSw = process.env.DISABLE_HMR !== 'true';
+  const referencedAistudioAssets = collectReferencedAistudioAssets();
 
   return {
     plugins: [
@@ -52,22 +77,21 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: [
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'favicon.ico',
-          'assets/illustrations/*.png',
-        ],
+        includeAssets: [],
         manifest: APP_MANIFEST,
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          navigationPreload: false,
           importScripts: ['/sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}', 'pwa-*.png', 'apple-touch-icon.png', 'assets/illustrations/*.png'],
+          globPatterns: [
+            '**/*.{js,css,html,svg,woff,woff2}',
+            'apple-touch-icon.png',
+            'assets/illustrations/*.png',
+            ...referencedAistudioAssets,
+          ],
           globIgnores: ['src/**/*', 'node_modules/**/*'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/sw\.js$/, /^\/sw-notifications\.js$/, /^\/manifest\.webmanifest$/],
@@ -97,7 +121,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'google-fonts-cache',
                 expiration: {
-                  maxEntries: 10,
+                  maxEntries: 20,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
@@ -111,7 +135,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'gstatic-fonts-cache',
                 expiration: {
-                  maxEntries: 10,
+                  maxEntries: 40,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {

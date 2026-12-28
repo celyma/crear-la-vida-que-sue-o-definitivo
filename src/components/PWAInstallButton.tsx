@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, Laptop, MoreVertical, Share, Smartphone, X } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  Laptop,
+  MoreVertical,
+  PlusSquare,
+  Share,
+  Smartphone,
+  X,
+} from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 
 interface PWAInstallButtonProps {
@@ -17,12 +28,17 @@ export function PWAInstallButton({
     isInstalled,
     isIOS,
     isMacSafari,
+    isIOSInAppBrowser,
+    canNativeShare,
     deviceKind,
     isInIframe,
     installing,
     install,
+    openShareSheet,
   } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+  const [iosTipVisible, setIosTipVisible] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   if (isInstalled) {
     if (!showAlwaysInSettings) return null;
@@ -38,6 +54,17 @@ export function PWAInstallButton({
     );
   }
 
+  const handleCopyRootUrl = async () => {
+    try {
+      const rootUrl = `${window.location.origin}/`;
+      await navigator.clipboard.writeText(rootUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2500);
+    } catch {
+      // Ignore clipboard permission issues
+    }
+  };
+
   const handleClick = async () => {
     if (isInstallable) {
       const outcome = await install();
@@ -46,6 +73,21 @@ export function PWAInstallButton({
       }
       return;
     }
+
+    // En iPhone / iPad fuera de iframe y fuera de navegador interno (Instagram/WhatsApp):
+    // abrir directamente la hoja nativa de Compartir para que solo toque "Agregar a inicio".
+    if (isIOS && !isInIframe && !isIOSInAppBrowser && canNativeShare) {
+      setIosTipVisible(true);
+      const result = await openShareSheet();
+      if (result === 'unavailable') {
+        setIosTipVisible(false);
+        setShowGuide(true);
+      } else {
+        window.setTimeout(() => setIosTipVisible(false), 4500);
+      }
+      return;
+    }
+
     setShowGuide(true);
   };
 
@@ -54,10 +96,17 @@ export function PWAInstallButton({
     return null;
   }
 
-  const Icon = isIOS || deviceKind === 'android' ? Smartphone : deviceKind === 'macos-safari' ? Laptop : Download;
+  const Icon =
+    isIOS || deviceKind === 'android'
+      ? Smartphone
+      : deviceKind === 'macos-safari'
+      ? Laptop
+      : Download;
 
   const buttonClasses = `doodle-pill-btn inline-flex items-center gap-1.5 font-display font-bold text-[#4A2E1B] cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-    isInstallable ? 'bg-[#FCE79C] hover:bg-[#F6D55C]' : 'bg-[#FFFDF7] hover:bg-[#FCE79C]'
+    isInstallable || (isIOS && canNativeShare && !isIOSInAppBrowser)
+      ? 'bg-[#FCE79C] hover:bg-[#F6D55C]'
+      : 'bg-[#FFFDF7] hover:bg-[#FCE79C]'
   } ${compact ? 'px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs' : 'px-4 py-2 text-xs sm:text-sm'}`;
 
   return (
@@ -71,6 +120,24 @@ export function PWAInstallButton({
         <Icon className="w-3.5 h-3.5 shrink-0" />
         <span>{installing ? 'Instalando...' : 'Instalar app'}</span>
       </button>
+
+      {iosTipVisible && (
+        <div
+          role="status"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] rounded-2xl border-2 border-[#4A2E1B] bg-[#FCE79C] px-3.5 py-2 shadow-[0_6px_18px_rgba(74,46,27,0.22)] flex items-center gap-2 text-xs font-display font-bold text-[#4A2E1B]"
+        >
+          <PlusSquare className="w-4 h-4 shrink-0" />
+          <span>Tocá «Agregar a inicio» → «Agregar»</span>
+          <button
+            type="button"
+            onClick={() => setIosTipVisible(false)}
+            aria-label="Cerrar aviso"
+            className="ml-1 w-5 h-5 rounded-full bg-[#FFFDF7]/80 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
 
       {showGuide && (
         <div
@@ -103,27 +170,71 @@ export function PWAInstallButton({
               </button>
             </div>
 
-            {isIOS ? (
+            {isIOS && isIOSInAppBrowser ? (
               <div className="space-y-3 text-sm text-[#4A2E1B]">
                 <p className="text-xs text-[#7B583E]">
-                  En iPhone y iPad, Apple pide confirmar la instalación en 2 toques desde Safari:
+                  Abriste el enlace dentro de otra app (por ejemplo WhatsApp o Instagram), donde
+                  Apple no deja instalar. Hacé esto en 5 segundos:
                 </p>
-                <ol className="space-y-2.5 list-decimal pl-5">
+                <ol className="space-y-2 list-decimal pl-5">
+                  <li>Copiá el enlace con el botón de abajo.</li>
                   <li>
-                    Tocá el botón{' '}
+                    Abrilo en <strong>Safari</strong> y tocá <strong>Instalar app</strong>.
+                  </li>
+                  <li>
+                    Elegí <strong>Agregar a inicio</strong> → <strong>Agregar</strong>.
+                  </li>
+                </ol>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyRootUrl()}
+                  className="doodle-pill-btn w-full bg-[#E8F2DF] hover:bg-[#D8EAC8] py-2 text-xs sm:text-sm font-display font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copiedUrl ? <Check className="w-4 h-4 text-[#3C6E29]" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedUrl ? '¡Enlace copiado!' : 'Copiar enlace para Safari'}</span>
+                </button>
+              </div>
+            ) : isIOS ? (
+              <div className="space-y-3 text-sm text-[#4A2E1B]">
+                <p className="text-xs text-[#7B583E]">
+                  En iPhone Apple no permite que ninguna web se instale sola, pero podés hacerlo en
+                  2 toques:
+                </p>
+                {canNativeShare && !isInIframe && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGuide(false);
+                      setIosTipVisible(true);
+                      void openShareSheet().finally(() => {
+                        window.setTimeout(() => setIosTipVisible(false), 4500);
+                      });
+                    }}
+                    className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] py-2.5 text-sm font-display font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Share className="w-4 h-4 shrink-0" />
+                    <span>Abrir Compartir ahora</span>
+                  </button>
+                )}
+                <ol className="space-y-2 list-decimal pl-5">
+                  <li>
+                    Tocá{' '}
                     <strong className="inline-flex items-center gap-1">
                       <Share className="w-3.5 h-3.5 inline" /> Compartir
                     </strong>{' '}
                     en la barra de Safari.
                   </li>
                   <li>
-                    Deslizá y elegí <strong>Agregar a inicio</strong>.
-                  </li>
-                  <li>
-                    Confirmá con <strong>Agregar</strong>. ¡Se adapta sola a tu pantalla y anda{' '}
-                    <strong>offline</strong>!
+                    Elegí{' '}
+                    <strong className="inline-flex items-center gap-1">
+                      <PlusSquare className="w-3.5 h-3.5 inline" /> Agregar a inicio
+                    </strong>{' '}
+                    y confirmá con <strong>Agregar</strong>.
                   </li>
                 </ol>
+                <p className="text-[11px] text-[#7B583E]">
+                  Una vez agregada, se abre directo desde su ícono — <strong>sin Safari y sin internet</strong> — con tus datos guardados en el iPhone.
+                </p>
               </div>
             ) : isMacSafari ? (
               <ol className="space-y-2.5 text-sm text-[#4A2E1B] list-decimal pl-5">
@@ -134,18 +245,19 @@ export function PWAInstallButton({
                   Elegí <strong>Agregar al Dock…</strong> y confirmá.
                 </li>
                 <li>
-                  Se abre como app independiente, adaptada a tu Mac y disponible <strong>offline</strong>.
+                  Se abre como app independiente, adaptada a tu Mac y disponible{' '}
+                  <strong>offline</strong>.
                 </li>
               </ol>
             ) : isInIframe ? (
               <div className="space-y-2.5 text-sm text-[#4A2E1B]">
                 <p>
-                  Estás viendo la app dentro de una vista previa incrustada, donde el navegador bloquea
-                  la instalación automática.
+                  Estás viendo la app dentro de una vista previa incrustada, donde el navegador
+                  bloquea la instalación automática.
                 </p>
                 <p className="text-xs text-[#7B583E]">
-                  Abrila directamente desde su dirección en una pestaña propia de tu navegador y tocá{' '}
-                  <strong>Instalar app</strong> en Ajustes para instalarla en un toque.
+                  Abrila directamente desde su dirección en una pestaña propia y tocá{' '}
+                  <strong>Instalar app</strong> en Ajustes.
                 </p>
               </div>
             ) : deviceKind === 'android' ? (
@@ -193,7 +305,7 @@ export function PWAInstallButton({
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="doodle-pill-btn w-full bg-[#FCE79C] hover:bg-[#F6D55C] py-2 text-sm font-display font-bold cursor-pointer"
+              className="doodle-pill-btn w-full bg-[#FBF5E6] hover:bg-[#FCE79C] py-2 text-sm font-display font-bold cursor-pointer"
             >
               Entendido
             </button>
