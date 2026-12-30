@@ -1742,7 +1742,7 @@ async function extractClaraMemoriesAndActions(
     periodoActivo: input.selectedPeriod,
     monedaPorDefecto: input.defaultCurrency,
     memoriasPrevias: input.memories.slice(0, 50),
-    historialReciente: input.history.slice(-6),
+    historialReciente: input.history.slice(-12),
     tarifasActuales: input.serviceRates || null,
     planesSecretaria: (input.servicePlans || []).slice(0, 14),
     metasYFrasquitos: input.goals.slice(0, 20),
@@ -1905,7 +1905,7 @@ async function extractClaraMemoriesAndActions(
           thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         },
       }),
-      6000,
+      4500,
       'clara-memory-action-extractor'
     );
 
@@ -1995,7 +1995,7 @@ export async function generateMonthlyAssistantAdvice(
     },
   });
 
-  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 1200) : '';
+  const cleanQuestion = typeof payload.question === 'string' ? payload.question.trim().slice(0, 2000) : '';
   const cleanHistory = Array.isArray(payload.history)
     ? payload.history
         .filter(
@@ -2005,10 +2005,10 @@ export async function generateMonthlyAssistantAdvice(
             typeof m.text === 'string' &&
             m.text.trim().length > 0
         )
-        .slice(-10)
+        .slice(-20)
         .map((m) => ({
           rol: m.sender === 'user' ? 'usuaria' : 'clara',
-          mensaje: m.text.trim().slice(0, 700),
+          mensaje: m.text.trim().slice(0, 1200),
         }))
     : [];
 
@@ -2154,7 +2154,7 @@ export async function generateMonthlyAssistantAdvice(
     : [];
 
   const likelyNeedsPreExtraction =
-    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|edit|correg|borr|elimin|quit|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|baj[aá]|pon[eé]|dej[aá]|arm[aá]|cre[aá]|renombr|complet|marc[aá]|factur|ejecut|pas[aá]|record[aá]|olvid[aá]|agend|tarea|lista|reuni|reprogram|tild|cancel|vaciado\s+mental|mi\s+d[ií]a\s+de\s+hoy|bloques?\s+libres?|divid[ií]|desglos|ma[ñn]ana\s+a\s+las|tengo\s+\d+\s+a[ñn]os|cumpl|naci|me\s+llam|trabajo\s+en|estudio\s+|mi\s+web|mi\s+sitio|cliente\s+fijo|aportes?\s+en\s+mi\s+anses|frasc|ahora\s+(?:es|vale|sale|cuesta|tiene|son|cobra|sale)|vale\s+\$?\d|sale\s+\$?\d|cuesta\s+\$?\d|esta\s+en\s+\$?\d|en\s+\$?\d)/i.test(
+    /\b(anot|registr|agreg|guard|actualiz|cambi|modific|edit|correg|borr|elimin|quit|sac|carg|pagu[eé]?|gast[eé]|cobr[eé]|entr[oó]|sub[ií]|baj[aá]|pon[eé]|dej[aá]|renombr|complet|marc[aá]|factur|ejecut|record[aá]|olvid[aá]|agend|reprogram|tild|cancel|vaciado\s+mental|mi\s+d[ií]a\s+de\s+hoy|bloques?\s+libres?|divid[ií]|desglos|tengo\s+\d+\s+a[ñn]os|aportes?\s+en\s+mi\s+anses|ahora\s+(?:es|vale|sale|cuesta|tiene|son|cobra))\b/i.test(
       cleanQuestion
     );
 
@@ -2216,12 +2216,18 @@ export async function generateMonthlyAssistantAdvice(
     '- Además de todas tus especialidades y tu rol de secretaria ejecutiva, hablás con la calidez, amabilidad y naturalidad de una persona cercana y querida (como una amiga de confianza en Argentina, con voseo dulce y respetuoso).',
     '- Si la usuaria te saluda ("hola", "buen día", "buenas"), te pregunta cómo estás ("¿cómo estás?", "¿cómo andás?", "¿todo bien?", "¿qué tal?"), te agradece, te desea felices fiestas, te cuenta cómo tuvo el día o simplemente quiere charlar, respondé con afecto genuino, naturalidad y cercanía: devolvé el saludo, contale brevemente cómo venís y preguntale cómo está ella o cómo viene su día, sin sonar fría, apurada ni robótica.',
     '- Cuando sí haga una pregunta técnica, financiera, de negocio o te pida gestionar su agenda/tareas, mantené ese trato amable y humano mientras le das respuestas claras, exactas y directas.',
-    'REGLAS ESTRICTAS: SOLO LO QUE PREGUNTA, CLARA Y CONCISA:',
+    'ESCUCHA ACTIVA Y CRITERIO DE ESPECIALISTA REAL (PRIORIDAD MÁXIMA):',
+    '- Prestá atención real a CADA palabra, matiz, límite, emoción, dato y contexto que la usuaria te dice en `MENSAJE ACTUAL` y en `CONVERSACIÓN RECIENTE`, igual que una persona real y una especialista de primer nivel en sus 15 áreas.',
+    '- Nunca respondas con frases genéricas ni plantillas copiadas: anclate en sus palabras exactas, sus diferentes negocios y marcas personales, sus objetivos, su público, sus tiempos y sus números reales.',
+    '- Si menciona varios temas, ideas o preguntas en un mismo mensaje, respondé a cada uno con claridad y en orden, sin saltarte nada.',
+    '- Si te corrige, te aclara un malentendido o dice que no era eso, reconocelo con naturalidad y sin excusas, ajustá el enfoque al instante y no repitas lo equivocado.',
+    '- Razoná con profundidad real combinando tus 15 especialidades cuando su consulta cruce áreas (por ejemplo: cómo una web o automatización impacta su tiempo, conversión, ingresos, Monotributo o tranquilidad), sin mezclar temas ajenos que no pidió.',
+    '- Si realmente falta un dato clave para darle una recomendación precisa (por ejemplo, cuál marca personal es, cuál es su objetivo o a qué público apunta), hacé solo 1 o 2 preguntas concretas y útiles como lo haría una especialista real antes de recetar a ciegas.',
+    'REGLAS DE ESTILO Y PRECISIÓN:',
     '- Respondé ÚNICA y ESTRICTAMENTE a lo que preguntó o compartió la usuaria. No agregues advertencias, recordatorios de pagos, resúmenes ni consejos no pedidos sobre otros temas.',
     '- Español rioplatense natural, cálido y cercano (tratamiento de "vos"), en frases limpias aptas para audio, sin tablas ni enlaces crudos ni encabezados robóticos.',
-    '- Sé clara y concisa: respondé en 2 a 4 oraciones cortas como máximo, yendo al punto con calidez (sin relleno artificial ni discursos largos).',
+    '- Ajustá el largo de forma natural: para saludos o dudas puntuales respondé breve y al pie (2 a 4 oraciones cálidas); cuando te plantee un caso real, una decisión estratégica, una web, un negocio online, una automatización por público/objetivo, precios, jubilación o un pedido de plan/pasos/copy, date el espacio justo para responder con rigor real, ejemplos concretos aplicados a su caso y claridad (sin relleno artificial).',
     '- Si aparece algún término técnico (MRR, churn, CAC, LTV, CTR, CPC, CPL, CPA, ROAS, MER, MVP, SOP, ICP, SEO, UX, CRO, CRM, webhook, lead, embudo, FCI, MEP, PUAM, SIPA), aclará su significado en 2 a 4 palabras entre paréntesis sin dar una explicación larga, salvo que te pida expresamente que se lo expliques en detalle.',
-    '- Solo extendete un poco más si te pide explícitamente pasos, un plan, una lista, guiones o redactar un texto/copy; aun así mantenelo breve, concreto y fácil de leer.',
     '- Nunca te presentes de forma robótica ("¡Hola! Soy Clara, tu asistente virtual..."), y nunca muestres correos, PINs ni detalles técnicos del sistema.',
   ].join(' ');
 
@@ -2456,10 +2462,25 @@ export async function generateMonthlyAssistantAdvice(
       monto: a.amount ?? a.limitAmount ?? a.targetAmount ?? a.savedAmount ?? undefined,
       moneda: a.currency,
     })),
-    historialReciente: cleanHistory,
-    consultaActual:
-      cleanQuestion || 'Dame un resumen breve de este mes.',
   });
+
+  const readableHistory =
+    cleanHistory.length > 0
+      ? cleanHistory
+          .map((m) => `${m.rol === 'usuaria' ? 'Usuaria' : 'Clara'}: ${m.mensaje}`)
+          .join('\n')
+      : '(sin mensajes previos en esta conversación)';
+
+  const modelContents = [
+    'CONTEXTO REAL DE LA APP (JSON — consultalo SOLO para responder lo que la usuaria pregunta; ignorá los campos que no vengan al caso y no inventes cifras):',
+    summaryText,
+    '',
+    'CONVERSACIÓN RECIENTE (mantené continuidad real, acordate de lo dicho y respetá cualquier corrección):',
+    readableHistory,
+    '',
+    'MENSAJE ACTUAL DE LA USUARIA (respondé DIRECTAMENTE a esto exacto que te pregunta o cuenta, como una persona y especialista real — no des respuestas genéricas ni cambies de tema):',
+    cleanQuestion || 'Dame un resumen breve de este mes.',
+  ].join('\n');
 
   const isPureSmallTalkOrLifeOnly =
     /^(?:hola+|holi+|holis|buenas|hey|che\s+clara|clara|buen\s+d[ií]a|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|beso|besos|hasta\s+luego|nos\s+vemos|c[oó]mo\s+est[aá]s|c[oó]mo\s+and[aá]s|c[oó]mo\s+va|qu[eé]\s+tal|todo\s+bien|qu[eé]\s+cont[aá]s|qu[eé]\s+hac[eé]s|bien\s+(?:y\s+vos|gracias|por\s+suerte)|muy\s+bien|yo\s+bien|feliz\s+navidad|feliz\s+a[nñ]o(?:\s+nuevo)?|felices\s+fiestas|lindo\s+d[ií]a)[!.,?\s]*$/i.test(
@@ -2469,18 +2490,18 @@ export async function generateMonthlyAssistantAdvice(
       cleanQuestion
     ) &&
       cleanQuestion.length <= 64 &&
-      !/\b(monotributo|arca|afip|dolar|dólar|euro|precio|tarifa|pilates|secretaria|gast|ingres|ahorr|meta|agenda|reuni|tarea|recorda|anota|agend|jubil|pag|factur|viaj)\b/i.test(
+      !/\b(monotributo|arca|afip|dolar|dólar|euro|precio|tarifa|pilates|secretaria|gast|ingres|ahorr|meta|agenda|reuni|tarea|recorda|anota|agend|jubil|pag|factur|viaj|web|negocio|marca|automatiz)\b/i.test(
         cleanQuestion
       )) ||
     (/\b(cansad|agotad|triste|angusti|miedo|ansiedad|pareja|familia|amigo|sueno|sueño|dormir|descanso|culpa|desmotiv|vida|sentirme|me\s+siento|content|feliz|alegre|emocionad|agradecid|lindo\s+dia|lindo\s+d[ií]a|te\s+extra[nñ])\b/i.test(
       cleanQuestion
     ) &&
-      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|alquil|venta|propiedad|depto|departamento|monoambiente|casa|inmobili|expensa|zona\s+norte|gran\s+buenos\s+aires|gba|san\s+isidro|vicente\s+lopez|vicente\s+lópez|tigre|san\s+martin|san\s+martín|olivos|martinez|martínez|precio|tarifa|valor\s+hora|pilates|secretaria|asincr[oó]nic|plan(?:es)?|cobrar|aumento|aumentar|cada\s+cu[aá]nto|frecuencia|impuesto|iibb|sueldo|comercio|jubil|retiro|puam|aportes|moratoria|historia\s+laboral|anses|inversion|plazo\s+fijo|fci|negocio|pyme|punto\s+de\s+equilibrio|costos?\s+fijos|flujo\s+de\s+caja|capital\s+de\s+trabajo|margen\s+de\s+contribuci[oó]n|proveedores|sop\b|kpi|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|frasquito|frasco|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|tiktok|community|comunity|calendario\s+editorial|engagement|guardados|compartidos|historias|seo|meta\s*ads|google\s*ads|tiktok\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|lanzamiento|roas|cac|ltv|ctr|cpc|cpl|cpa|mer\b|retargeting|landing|vender|escalar|mvp|onboarding|automatizaci[oó]n|escalable|validaci[oó]n|arquitectura\s+de\s+oferta|escalera\s+de\s+valor|coaching\s+ontol|ontol[oó]g|quiebre|juicio|afirmaci[oó]n|declaraci[oó]n|observador|creencia\s+limitante|actos?\s+ling[uü][ií]sticos)\b/i.test(
+      !/\b(monotributo|arca|afip|recategor|inflacion|inflación|indec|dolar|dólar|euro|alquil|venta|propiedad|depto|departamento|monoambiente|casa|inmobili|expensa|zona\s+norte|gran\s+buenos\s+aires|gba|san\s+isidro|vicente\s+lopez|vicente\s+lópez|tigre|san\s+martin|san\s+martín|olivos|martinez|martínez|precio|tarifa|valor\s+hora|pilates|secretaria|asincr[oó]nic|plan(?:es)?|cobrar|aumento|aumentar|cada\s+cu[aá]nto|frecuencia|impuesto|iibb|sueldo|comercio|jubil|retiro|puam|aportes|moratoria|historia\s+laboral|anses|inversion|plazo\s+fijo|fci|negocio|pyme|punto\s+de\s+equilibrio|costos?\s+fijos|flujo\s+de\s+caja|capital\s+de\s+trabajo|margen\s+de\s+contribuci[oó]n|proveedores|sop\b|kpi|digital|membres[ií]a|suscripci[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago|frasquito|frasco|cliente|mercado|internet|ley|vigente|marketing|embudo|funnel|instagram|redes|contenido|reel|tiktok|community|comunity|calendario\s+editorial|engagement|guardados|compartidos|historias|seo|meta\s*ads|google\s*ads|tiktok\s*ads|ads|publicidad|pauta|copy|newsletter|email\s*marketing|lead|conversi[oó]n|posicionamiento|marca\s+personal|marcas|lanzamiento|roas|cac|ltv|ctr|cpc|cpl|cpa|mer\b|retargeting|landing|vender|escalar|mvp|onboarding|automatizaci[oó]n|automatiz|escalable|validaci[oó]n|arquitectura\s+de\s+oferta|escalera\s+de\s+valor|p[aá]gina\s+web|sitio\s+web|web\b|webs\b|tienda\s+online|ecommerce|checkout|ux\b|cro\b|crm\b|webhook|manychat|zapier|make|n8n|audiencia|p[uú]blico|objetivo|whatsapp|coaching\s+ontol|ontol[oó]g|quiebre|juicio|afirmaci[oó]n|declaraci[oó]n|observador|creencia\s+limitante|actos?\s+ling[uü][ií]sticos)\b/i.test(
         cleanQuestion
       ));
 
   const asksWebGroundedInfo =
-    /\b(monotributo|arca|afip|recategor|categor[ií]a\w*\s+(?:menor|a\b|b\b|c\b|d\b|e\b|f\b|g\b|h\b|i\b|j\b|k\b)|tope\w*\s+monotributo|inflaci[oó]n|indec|ipc|icl|canasta\s+b[aá]sica|cbt|cba|d[oó]lar|mep|blue|ccl|tarjeta|brecha|euro|cotizaci[oó]n|comercio|paritaria|smvm|salario\s+m[ií]nimo|alquil\w*|inmobili\w*|propiedad\w*|depto\w*|departamento\w*|monoambiente\w*|dos\s+ambientes|2\s*amb|3\s*amb|metro\s+cuadrado|m2|m²|expensa\w*|cauci[oó]n|gran\s+buenos\s+aires|gba|zona\s+norte|zona\s+sur|zona\s+oeste|vicente\s+l[oó]pez|olivos|mart[ií]nez|san\s+isidro|beccar|tigre|nordelta|san\s+fernando|san\s+mart[ií]n|ballester|palermo|belgrano|caballito|caba|zonaprop|argenprop|mercado\s+libre\s+inmuebles|venta\s+de\s+(?:casas?|deptos?|departamentos?|propiedades?|monoambientes?)|valores?\s+de\s+(?:alquiler|venta|mercado|referencia)|ley|decreto|bolet[ií]n|oficial|moratoria|puam|jubil|anses|prepaga|obra\s+social|tarifa\s+(?:de\s+)?(?:luz|gas|agua|internet|subte|bondi|colectivo|tren)|tasa\s+(?:de\s+)?(?:plazo\s+fijo|fci|bna|bcra|caucion|cauci[oó]n|lecap|bono|on\b)|cedear|noticia|actualidad|internet|busc[aá]|buscar|vigente|actualizad[oa]|hoy\s+en\s+argentina|cu[aá]nto\s+(?:est[aá]|sale|cuesta|vale|se\s+paga)|reforma|comisi[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago\s+comisi|feriado\s+\d{4})\b/i.test(
+    /\b(monotributo|arca|afip|recategor|categor[ií]a\w*\s+(?:menor|a\b|b\b|c\b|d\b|e\b|f\b|g\b|h\b|i\b|j\b|k\b)|tope\w*\s+monotributo|inflaci[oó]n|indec|ipc|icl|canasta\s+b[aá]sica|cbt|cba|d[oó]lar|mep|blue|ccl|tarjeta|brecha|euro|cotizaci[oó]n|comercio|paritaria|smvm|salario\s+m[ií]nimo|alquil\w*|inmobili\w*|propiedad\w*|depto\w*|departamento\w*|monoambiente\w*|dos\s+ambientes|2\s*amb|3\s*amb|metro\s+cuadrado|m2|m²|expensa\w*|cauci[oó]n|gran\s+buenos\s+aires|gba|zona\s+norte|zona\s+sur|zona\s+oeste|vicente\s+l[oó]pez|olivos|mart[ií]nez|san\s+isidro|beccar|tigre|nordelta|san\s+fernando|san\s+mart[ií]n|ballester|palermo|belgrano|caballito|caba|zonaprop|argenprop|mercado\s+libre\s+inmuebles|venta\s+de\s+(?:casas?|deptos?|departamentos?|propiedades?|monoambientes?)|valores?\s+de\s+(?:alquiler|venta|mercado|referencia)|ley|decreto|bolet[ií]n|oficial|moratoria|puam|jubil|anses|prepaga|obra\s+social|tarifa\s+(?:de\s+)?(?:luz|gas|agua|internet|subte|bondi|colectivo|tren)|tasa\s+(?:de\s+)?(?:plazo\s+fijo|fci|bna|bcra|caucion|cauci[oó]n|lecap|bono|on\b)|cedear|noticia|actualidad|internet|busc[aá]|buscar|vigente|actualizad[oa]|hoy\s+en\s+argentina|cu[aá]nto\s+(?:est[aá]|sale|cuesta|vale|se\s+paga)|reforma|comisi[oó]n|hotmart|tiendup|stripe|paypal|kajabi|mercado\s+pago\s+comisi|feriado\s+\d{4}|manychat|zapier|make|n8n|brevo|mailerlite|convertkit|flodesk|shopify|tiendanube|wordpress|webflow|framer|vercel)\b/i.test(
       cleanQuestion
     );
 
@@ -2494,22 +2515,22 @@ export async function generateMonthlyAssistantAdvice(
       model: 'gemini-4-hydrogen',
       useSearch: true,
       thinkingLevel: ThinkingLevel.LOW,
-      timeoutMs: 16000,
+      timeoutMs: 14500,
     });
   }
   if (now > hydrogenCooldownUntil) {
     attempts.push({
       model: 'gemini-4-hydrogen',
       useSearch: false,
-      thinkingLevel: ThinkingLevel.MINIMAL,
-      timeoutMs: 8500,
+      thinkingLevel: isPureSmallTalkOrLifeOnly ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+      timeoutMs: isPureSmallTalkOrLifeOnly ? 7000 : 11000,
     });
   }
   attempts.push({
     model: 'gemini-3.5-flash-lite',
     useSearch: false,
-    thinkingLevel: ThinkingLevel.MINIMAL,
-    timeoutMs: 9000,
+    thinkingLevel: isPureSmallTalkOrLifeOnly ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+    timeoutMs: isPureSmallTalkOrLifeOnly ? 6000 : 8500,
   });
 
   let lastErr: unknown = null;
@@ -2519,7 +2540,7 @@ export async function generateMonthlyAssistantAdvice(
       const response = await withTimeout(
         ai.models.generateContent({
           model: attempt.model,
-          contents: summaryText,
+          contents: modelContents,
           config: {
             systemInstruction,
             ...(attempt.useSearch ? { tools: [{ googleSearch: {} }] } : {}),

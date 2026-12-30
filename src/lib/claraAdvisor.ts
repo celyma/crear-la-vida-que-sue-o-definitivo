@@ -115,6 +115,7 @@ export interface ClaraAdvisorResult {
   };
   memoriesToUpsert?: ClaraMemoryDraft[];
   actionsToExecute?: ClaraDataAction[];
+  isFallbackReply?: boolean;
 }
 
 const FIXED_CATEGORY_SET = new Set([
@@ -1390,7 +1391,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
   }
 
   if (
-    /\b(automatiz\w*|reglas?\s+automatic\w*|cierre\s+automatic\w*|mis\s+(?:diferentes\s+)?webs|todas\s+mis\s+webs|membresias?\s+de\s+(?:mis\s+)?webs|productos?\s+digitales?\s+de\s+(?:mis\s+)?webs|planes?\s+asincronic\w*)\b/.test(
+    /\b(reglas?\s+automatic\w*|cierre\s+automatic\w*|centro\s+de\s+automatiz\w*|automatiz\w*\s+(?:mis|las|los)?\s*(?:finanzas|gastos|ingresos|frascos?|ahorros?|cuotas?|cobros?|cierres?)|mis\s+membresias?\s+en\s+la\s+app)\b/.test(
       norm
     )
   ) {
@@ -1429,7 +1430,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     );
 
   if (
-    /\b(gestion\w*\s+(?:de(?:l)?|mi)\s+tiempo|organizacion|organiz\w*\s+(?:la\s+|mi\s+)?(?:semana|dia|agenda|rutina|tiempo)|organizar(?:me|te)?|planific\w*|time\s*block\w*|bloques?\s+de\s+tiempo|prioriz\w*|procrastin\w*|rutina\w*|habito\w*|productividad|batching|agenda\s+semanal|no\s+me\s+alcanza\s+el\s+dia|muchas\s+cosas\s+a\s+la\s+vez|foco|concentrar\w*|lista\s+de\s+tareas|pendientes)\b/.test(
+    /\b(gestion\w*\s+(?:de(?:l)?|mi)\s+tiempo|organiz\w*\s+(?:la\s+|mi\s+|tu\s+)?(?:semana|dia|agenda|rutina|tiempo)|organizar(?:me|te)?|planific\w*\s+(?:la\s+|mi\s+)?(?:semana|dia|mes|rutina|tiempo)|time\s*block\w*|bloques?\s+de\s+tiempo|prioriz\w*|procrastin\w*|rutina\w*|habito\w*|productividad|batching|agenda\s+semanal|no\s+me\s+alcanza\s+el\s+(?:dia|tiempo)|muchas\s+cosas\s+a\s+la\s+vez|concentrar\w*|lista\s+de\s+tareas)\b/.test(
       norm
     ) &&
     !/\b(pago|pagos|factura|facturas|monotributo)\b/.test(norm)
@@ -1509,9 +1510,13 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     return 'retirement';
   }
   if (
-    /\b(pilates|secretaria|coaching|sesion\w*|remota|remoto|asincronic\w*|plan(?:es)?|presencial|online|estudio\w*|valor\s+hora|valor\s+mensual|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|clase\w*|aument\w*|aumento|cada\s+cuanto|cada\s+cuantos\s+meses|frecuencia\s+de\s+aumento|cuando\s+aumento|subir\s+los\s+precios|subo|lo\s+que\s+cobro|mis\s+valores|mis\s+precios|esta\s+bien\s+lo\s+que\s+cobro|tengo\s+que\s+aumentar|poco\s+o\s+mucho|presupuesto\s+por|precio\s+por|clientes?\s+de\s+afuera|exterior)\b/.test(
+    /\b(valor\s+hora|valor\s+mensual|por\s+hora|la\s+hora|tarifa\w*|cobrar|honorario\w*|arancel\w*|cada\s+cuanto\s+aument|cada\s+cuantos\s+meses|frecuencia\s+de\s+aumento|cuando\s+aumento|subir\s+los\s+precios|lo\s+que\s+cobro|mis\s+valores|mis\s+precios|esta\s+bien\s+lo\s+que\s+cobro|tengo\s+que\s+aumentar|poco\s+o\s+mucho|presupuesto\s+por|precio\s+por|clientes?\s+de\s+afuera)\b/.test(
       norm
-    )
+    ) ||
+    (/\b(pilates|secretaria|coaching|sesion\w*|asincronic\w*)\b/.test(norm) &&
+      /\b(cuanto|cobro|precio|valor|aumento|aumentar|hora|tarifa|poco|mucho|barato|caro|mes|mensual|revisar)\b/.test(
+        norm
+      ))
   ) {
     return 'hourly_rate';
   }
@@ -1547,7 +1552,7 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     return 'rates_currency';
   }
   if (
-    /\b(gasto\w*|gast\w+|presupuesto\w*|papa|wifi|servicios|fijo\w*|variable\w*|en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|balance|cierre|como\s+vengo|como\s+estoy|ingres\w*|ganancia\w*|gane|alcanza|supermercado)\b/.test(
+    /\b(gasto\w*|gast\w+|presupuesto\w*|papa|wifi|servicios|en\s+que\s+se\s+me\s+va|en\s+que\s+gaste|balance|cierre\s+del\s+mes|como\s+vengo\s+(?:este\s+mes|con\s+(?:la\s+plata|los\s+gastos|mis\s+numeros|las\s+finanzas))|ingres\w*|ganancia\w*|gane|me\s+alcanza\s+(?:la\s+plata|el\s+sueldo|para\s+(?:pagar|vivir|cubrir))|supermercado)\b/.test(
       norm
     )
   ) {
@@ -1972,14 +1977,27 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
   // 0b-3) CHAT-DRIVEN AUTOMATION RULE CREATION ("automatizá mi membresía de web X por 55000 el día 10 y separá 20% para Viajar")
   const hasAutoCreateVerb =
-    /\b(automatiz\w*|programa(?:me|r)?\s+(?:un\s+)?(?:cobro|ingreso|gasto|ahorro|regla)|crea(?:me)?\s+(?:una\s+)?regla\s+automatica)\b/.test(
+    /\b(automatiz(?:a|á|ame|ar|arme)|programa(?:me|r)?\s+(?:un\s+)?(?:cobro|ingreso|gasto|ahorro|regla)|crea(?:me)?\s+(?:una\s+)?regla\s+automatica)\b/.test(
       normQ
     );
   const looksLikeAutoQuestion =
     question.includes('?') ||
-    /^(como|que|cuales|cuanto|puedo|me\s+conviene|tengo|explicame)\b/.test(normQ);
+    /^(como|que|cuales|cuanto|puedo|me\s+conviene|tengo|explicame|quiero\s+saber|necesito\s+saber|necesito\s+ayuda|me\s+gustaria|quiero\s+automatizar|ideas?\s+para)\b/.test(
+      normQ
+    );
+  const looksLikeMarketingOrBrandAuto =
+    /\b(instagram|dm\w*|whatsapp|mail\w*|email\w*|newsletter|manychat|zapier|make\.com|n8n|brevo|mailerlite|convertkit|flodesk|cal\.com|calendly|webhook\w*|crm|publico|audiencia|marca\s+personal|mis\s+marcas|diferentes\s+negocios|captar|nutrir|convertir|retener|reactivar|embudo|funnel|lead\w*|bienvenida|onboarding|pagina\s+web|sitio\s+web)\b/.test(
+      normQ
+    );
+  const hasConcreteAutoRuleParams =
+    /\b(?:el\s+dia|dia)\s+\d{1,2}\b|\b\d{1,2}\s*%|\b(?:por|de)\s+\$?\s*\d{3,}/i.test(normQ);
 
-  if (hasAutoCreateVerb && !looksLikeAutoQuestion) {
+  if (
+    hasAutoCreateVerb &&
+    !looksLikeAutoQuestion &&
+    !looksLikeMarketingOrBrandAuto &&
+    hasConcreteAutoRuleParams
+  ) {
     // Strip day & percentage phrases before extracting money amount
     const pctMatch = normQ.match(/(\d{1,2})\s*%/);
     const allocPctRaw = pctMatch ? Math.min(100, Math.max(0, Number(pctMatch[1]))) : 0;
@@ -4754,10 +4772,11 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
 
   if (/\b(que\s+opinas|que\s+hago|ayud\w*|no\s+se\s+que|decime|vos\s+que\s+decis|como\s+ves)\b/.test(normQ)) {
     return {
+      isFallbackReply: true,
       reply: pickNatural(
         [
-          `Contame puntualmente qué duda tenés —de tus números, tu negocio, el Monotributo o algo personal— y lo vemos juntas.`,
-          `Tirame el caso concreto y lo charlamos claro y al grano.`,
+          `Sin conexión no puedo analizar bien ese caso puntual. Contame en una frase corta si es sobre tus números, precios, agenda, webs o automatizaciones — o volvé a preguntármelo cuando tengas internet así te respondo en detalle.`,
+          `Ahora estoy sin internet y necesito leer mejor tu duda para no responderte cualquier cosa. Cuando vuelva la conexión mandámela tal cual, o decime en breve qué tema querés ver.`,
         ],
         input.history
       ),
@@ -4765,10 +4784,11 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
   }
 
   return {
+    isFallbackReply: true,
     reply: pickNatural(
       [
-        `Te leo con calma. Si querés simplemente charlar o desahogarte, acá estoy; y si preferís que lo miremos desde tus números, tu negocio o tu agenda, lo encaramos juntas.`,
-        `Contame un poquito más de cómo venís o qué tenés en la cabeza, así te acompaño justo como necesitás hoy.`,
+        `Sin internet solo tengo respuestas puntuales de tus datos cargados y no llegué a responder exacto eso que me preguntaste. Volvé a preguntármelo cuando tengas conexión o decime en una frase corta si es sobre tus números, precios, agenda, webs o automatizaciones.`,
+        `No quiero responderte cualquier cosa: ahora estoy en modo sin conexión y esta consulta necesita lectura completa. Reintentala con internet o contame brevemente qué tema puntual necesitás.`,
       ],
       input.history
     ),
@@ -4788,15 +4808,19 @@ function tryExtractOfflineMemoryNote(question: string): ClaraMemoryDraft | null 
   if (!trimmed || trimmed.includes('?') || trimmed.length < 10) return null;
   const norm = normalizeText(trimmed);
 
+  // Only capture explicit memory-saving requests; never swallow declarative questions, problems, or advice requests.
   const explicitLead = trimmed.match(
-    /^(?:che\s+)?(?:clara[,!\s]+)?(?:acordate|acuerdate|recorda|anota|tene\s+en\s+cuenta|tené\s+en\s+cuenta|no\s+te\s+olvides|para\s+futuras\s+(?:consultas|charlas)|para\s+que\s+sepas|te\s+cuento)\s+(?:que\s+)?(.+)$/i
+    /^(?:che\s+)?(?:clara[,!\s]+)?(?:acordate|acuerdate|recorda|recordá|anota|anotá|tene\s+en\s+cuenta|tené\s+en\s+cuenta|no\s+te\s+olvides|para\s+futuras\s+(?:consultas|charlas)|para\s+que\s+sepas)\s+(?:que\s+)?(.+)$/i
   );
-  const declarativePattern =
-    /^(?:mis?\s+(?:webs?|sitios?|estudios?|clases?|alumnas?|clientas?|planes?|productos?|metas?|objetivos?|horarios?)|trabajo\s+en|doy\s+clases\s+en|prefiero\s+|cobro\s+por|los\s+(?:lunes|martes|miercoles|jueves|viernes|sabados|domingos)\s+)\b/i.test(
+  if (!explicitLead?.[1]) return null;
+
+  const looksLikeProblemOrQuestion =
+    /\b(no\s+se|que\s+hago|que\s+me\s+conviene|no\s+funciona|no\s+convierte|no\s+vende|no\s+me\s+pagan|me\s+cuesta|necesito\s+ayuda|necesito\s+saber|ayuda(?:me)?|como\s+puedo|como\s+hago|conviene|recomendas|sugeris|opinas|pocas\s+visitas|pocas\s+ventas|no\s+se\s+como)\b/.test(
       norm
     );
+  if (looksLikeProblemOrQuestion) return null;
 
-  const rawContent = explicitLead?.[1]?.trim() || (declarativePattern ? trimmed : '');
+  const rawContent = explicitLead[1].trim();
   if (!rawContent || rawContent.length < 8) return null;
 
   const contentNorm = normalizeText(rawContent);
@@ -4868,16 +4892,19 @@ function tryAnswerFromSavedMemories(
     .split(/\s+/)
     .filter((t) => t.length >= 3 && !stopWords.has(t));
 
+  const minMatches = requireExplicitRecallCue ? 1 : 2;
+  const filteredTokens = requireExplicitRecallCue ? tokens : tokens.filter((t) => t.length >= 4);
+
   const scored = activeMemories
     .map((m) => {
       const hay = normalizeText(`${m.topic} ${m.content} ${m.category}`);
       let score = 0;
-      for (const tok of tokens) {
+      for (const tok of filteredTokens) {
         if (hay.includes(tok)) score += 1;
       }
       return { m, score };
     })
-    .filter((entry) => entry.score > 0)
+    .filter((entry) => entry.score >= minMatches)
     .sort((a, b) => b.score - a.score);
 
   if (scored.length > 0) {

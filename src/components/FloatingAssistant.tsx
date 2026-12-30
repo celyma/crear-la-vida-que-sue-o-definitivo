@@ -130,7 +130,7 @@ export function FloatingAssistant({
       };
 
       const historyForApi: AssistantChatHistoryItem[] = messagesRef.current
-        .slice(-6)
+        .slice(-16)
         .map((m) => ({ sender: m.sender, text: m.text }));
 
       setMessages((prev) => [...prev, userMsg]);

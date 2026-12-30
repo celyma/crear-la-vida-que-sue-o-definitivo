@@ -781,7 +781,7 @@ export function AsistenteSection({
         {
           periodLabel: getMonthLabelEs(selectedPeriod),
           question: questionText,
-          history: aiHistory.slice(-6),
+          history: aiHistory.slice(-16),
           currencies: currencySummaries.map((s) => ({
             currency: s.currency,
             income: s.income,
@@ -813,10 +813,10 @@ export function AsistenteSection({
       setAiAppliedChanges(result.appliedChanges || []);
       setAiAppliedCards(result.appliedCards || []);
       if (questionText) {
-        const nextIdx = aiHistory.slice(-4).length + 1;
+        const nextIdx = aiHistory.length + 1;
         voice.speakIfAutoEnabled(`asistente-msg-${nextIdx}`, result.reply);
         setAiHistory((prev) => [
-          ...prev.slice(-4),
+          ...prev.slice(-18),
           { sender: 'user', text: questionText },
           { sender: 'assistant', text: result.reply },
         ]);

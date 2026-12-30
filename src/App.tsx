@@ -2194,15 +2194,47 @@ function FinanceAppContent() {
       let idToken: string | null = null;
       const trimmedQuestion = question.trim();
 
-      // Merge persisted Firestore history with active UI history so Clara remembers across sessions/devices
-      const mergedHistory: AssistantChatHistoryItem[] = [];
-      for (const m of claraMessages.slice(-10)) {
-        mergedHistory.push({ sender: m.sender, text: m.text });
-      }
-      for (const h of history || []) {
-        const last = mergedHistory[mergedHistory.length - 1];
-        if (!last || last.sender !== h.sender || last.text.trim() !== h.text.trim()) {
-          mergedHistory.push(h);
+      // Merge persisted Firestore history with active UI history without duplicating overlapping turns
+      const mergedHistory: AssistantChatHistoryItem[] = claraMessages
+        .slice(-20)
+        .map((m) => ({ sender: m.sender, text: m.text }));
+      const uiHistory = (history || []).filter(
+        (h) => h && (h.sender === 'user' || h.sender === 'assistant') && h.text?.trim()
+      );
+      if (uiHistory.length > 0) {
+        if (mergedHistory.length === 0) {
+          mergedHistory.push(...uiHistory);
+        } else {
+          // Find the longest suffix of mergedHistory that equals a prefix of uiHistory
+          const normTurn = (t: AssistantChatHistoryItem) =>
+            `${t.sender}:${t.text.trim().replace(/\s+/g, ' ').toLowerCase()}`;
+          const maxOverlap = Math.min(mergedHistory.length, uiHistory.length);
+          let overlap = 0;
+          for (let k = maxOverlap; k >= 1; k--) {
+            let matches = true;
+            for (let i = 0; i < k; i++) {
+              if (normTurn(mergedHistory[mergedHistory.length - k + i]) !== normTurn(uiHistory[i])) {
+                matches = false;
+                break;
+              }
+            }
+            if (matches) {
+              overlap = k;
+              break;
+            }
+          }
+          if (overlap > 0) {
+            mergedHistory.push(...uiHistory.slice(overlap));
+          } else {
+            // Only append trailing UI messages not already present in the recent merged window
+            const recentKeys = new Set(mergedHistory.map(normTurn));
+            for (const h of uiHistory) {
+              if (!recentKeys.has(normTurn(h))) {
+                mergedHistory.push(h);
+                recentKeys.add(normTurn(h));
+              }
+            }
+          }
         }
       }
       // Remove duplicate of current user turn if snapshot already delivered it
@@ -2213,7 +2245,7 @@ function FinanceAppContent() {
       ) {
         mergedHistory.pop();
       }
-      const effectiveHistory = mergedHistory.slice(-10);
+      const effectiveHistory = mergedHistory.slice(-20);
 
       if (user && isUnlocked && trimmedQuestion) {
         void appendClaraMessage(user.uid, {
@@ -2298,6 +2330,123 @@ function FinanceAppContent() {
         }
       }
 
+      const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      const isTinyGreeting =
+        /^(?:hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|nos\s+vemos|ok|okey|dale|listo)[!.,?\s]*$/i.test(
+          trimmedQuestion
+        );
+
+      let attemptedOnlineAi = false;
+
+      // Always ask real Gemini (/api/assistant) FIRST when online so Clara reads every word in context
+      // and offline regex heuristics can never hijack or misinterpret her actual question.
+      if (isOnline && browserOnline && idToken && !isTinyGreeting) {
+        attemptedOnlineAi = true;
+        try {
+          const payload = buildAssistantSummaryPayload({
+            selectedPeriod,
+            defaultCurrency: settings.defaultCurrency,
+            transactions,
+            budgets,
+            goals,
+            invoices,
+            ratesData: currentRates,
+            serviceRates,
+            servicePlans,
+            benchmarks: currentBenchmarks,
+            paymentReminders,
+            automationRules,
+            agendaItems,
+            calendarEvents,
+            calendarSyncedAt,
+            calendarConnectedInSession,
+            memories: claraMemories,
+            question,
+            history: effectiveHistory,
+          });
+          const aiRes = await fetch('/api/assistant', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(40000),
+          });
+          if (aiRes.ok) {
+            const aiData = await safeReadJson<{
+              reply?: string;
+              sources?: AssistantGroundingSource[];
+              memoriesToUpsert?: ClaraMemoryDraft[];
+              actions?: ClaraDataAction[];
+            }>(aiRes);
+            if (aiData && typeof aiData.reply === 'string' && aiData.reply.trim()) {
+              let finalReply = aiData.reply.trim();
+              let appliedChanges: string[] = [];
+              let appliedCards: ClaraActionCard[] = [];
+              const aiActions = Array.isArray(aiData.actions) ? aiData.actions : [];
+              const aiMemories = Array.isArray(aiData.memoriesToUpsert)
+                ? aiData.memoriesToUpsert
+                : [];
+
+              if (user && (aiActions.length > 0 || aiMemories.length > 0)) {
+                try {
+                  const execRes = await executeClaraDataActionsAndMemories({
+                    uid: user.uid,
+                    actions: aiActions,
+                    memoriesToUpsert: aiMemories,
+                    context: {
+                      selectedPeriod,
+                      defaultCurrency: settings.defaultCurrency,
+                      transactions,
+                      budgets,
+                      goals,
+                      invoices,
+                      paymentReminders,
+                      serviceRates,
+                      servicePlans,
+                      automationRules,
+                      agendaItems,
+                      settings,
+                      runPendingAutomations,
+                      onCelebration: (goalName) => setCelebratingGoalName(goalName),
+                      onSyncAgendaToGoogle: queueOrPushAgendaGoogleOp,
+                    },
+                    runMutation,
+                  });
+                  appliedChanges = [
+                    ...execRes.appliedChanges,
+                    ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
+                  ];
+                  appliedCards = execRes.appliedCards;
+                  if (execRes.failedChanges.length > 0) {
+                    finalReply = `${finalReply}\n\n(No pude actualizar: ${execRes.failedChanges.join(
+                      ', '
+                    )}.)`;
+                  }
+                } catch {
+                  finalReply = `${finalReply}\n\n(No pude guardar algunos cambios en la base; probá de nuevo en un momento.)`;
+                }
+              }
+
+              persistAssistantTurn(finalReply, appliedChanges.join(' · '));
+              return {
+                reply: finalReply,
+                sources:
+                  Array.isArray(aiData.sources) && aiData.sources.length > 0
+                    ? aiData.sources
+                    : undefined,
+                appliedChanges: appliedChanges.length > 0 ? appliedChanges : undefined,
+                appliedCards: appliedCards.length > 0 ? appliedCards : undefined,
+              };
+            }
+          }
+        } catch {
+          // Fall through to honest retry or offline handler below
+        }
+      }
+
+      // Offline path (or fallback if /api/assistant was unreachable / timed out / returned an error)
       const result = askClaraWithActions({
         selectedPeriod,
         transactions,
@@ -2320,7 +2469,6 @@ function FinanceAppContent() {
         memories: claraMemories,
       });
 
-      const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       const offlineAgendaParse = parseOfflineAgendaDirectives({
         question: trimmedQuestion,
         todayYmd: getTodayDateStr(),
@@ -2330,7 +2478,7 @@ function FinanceAppContent() {
       });
 
       const offlineActions: ClaraDataAction[] = [...(result.actionsToExecute || [])];
-      if ((!isOnline || !browserOnline || !idToken) && offlineAgendaParse.actions.length > 0) {
+      if (offlineAgendaParse.actions.length > 0) {
         offlineActions.push(...offlineAgendaParse.actions);
       }
       if (result.transactionToCreate) {
@@ -2426,10 +2574,7 @@ function FinanceAppContent() {
             ...execRes.appliedChanges,
             ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
           ];
-          const baseReply =
-            (!isOnline || !browserOnline || !idToken) && offlineAgendaParse.handled
-              ? offlineAgendaParse.reply
-              : result.reply;
+          const baseReply = offlineAgendaParse.handled ? offlineAgendaParse.reply : result.reply;
           const finalReply =
             execRes.failedChanges.length > 0
               ? `${baseReply}\n\n(No pude completar: ${execRes.failedChanges.join(', ')}.)`
@@ -2449,155 +2594,17 @@ function FinanceAppContent() {
         }
       }
 
-      const isTinyGreeting =
-        /^(?:hola+|holi+|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|gracias|mil\s+gracias|muchas\s+gracias|chau|nos\s+vemos|ok|okey|dale|listo)[!.,?\s]*$/i.test(
-          trimmedQuestion
-        );
-
-      if (isOnline && browserOnline && idToken && !isTinyGreeting) {
-        try {
-          const payload = buildAssistantSummaryPayload({
-            selectedPeriod,
-            defaultCurrency: settings.defaultCurrency,
-            transactions,
-            budgets,
-            goals,
-            invoices,
-            ratesData: currentRates,
-            serviceRates,
-            servicePlans,
-            benchmarks: currentBenchmarks,
-            paymentReminders,
-            automationRules,
-            agendaItems,
-            calendarEvents,
-            calendarSyncedAt,
-            calendarConnectedInSession,
-            memories: claraMemories,
-            question,
-            history: effectiveHistory,
-          });
-          const aiRes = await fetch('/api/assistant', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${idToken}`,
-            },
-            body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(24000),
-          });
-          if (aiRes.ok) {
-            const aiData = await safeReadJson<{
-              reply?: string;
-              sources?: AssistantGroundingSource[];
-              memoriesToUpsert?: ClaraMemoryDraft[];
-              actions?: ClaraDataAction[];
-            }>(aiRes);
-            if (aiData && typeof aiData.reply === 'string' && aiData.reply.trim()) {
-              let finalReply = aiData.reply.trim();
-              let appliedChanges: string[] = [];
-              let appliedCards: ClaraActionCard[] = [];
-              const aiActions = Array.isArray(aiData.actions) ? aiData.actions : [];
-              const aiMemories = Array.isArray(aiData.memoriesToUpsert)
-                ? aiData.memoriesToUpsert
-                : [];
-
-              if (user && (aiActions.length > 0 || aiMemories.length > 0)) {
-                try {
-                  const execRes = await executeClaraDataActionsAndMemories({
-                    uid: user.uid,
-                    actions: aiActions,
-                    memoriesToUpsert: aiMemories,
-                    context: {
-                      selectedPeriod,
-                      defaultCurrency: settings.defaultCurrency,
-                      transactions,
-                      budgets,
-                      goals,
-                      invoices,
-                      paymentReminders,
-                      serviceRates,
-                      servicePlans,
-                      automationRules,
-                      agendaItems,
-                      settings,
-                      runPendingAutomations,
-                      onCelebration: (goalName) => setCelebratingGoalName(goalName),
-                      onSyncAgendaToGoogle: queueOrPushAgendaGoogleOp,
-                    },
-                    runMutation,
-                  });
-                  appliedChanges = [
-                    ...execRes.appliedChanges,
-                    ...execRes.memoryTopics.map((t) => `Memoria: ${t}`),
-                  ];
-                  appliedCards = execRes.appliedCards;
-                  if (execRes.failedChanges.length > 0) {
-                    finalReply = `${finalReply}\n\n(No pude actualizar: ${execRes.failedChanges.join(
-                      ', '
-                    )}.)`;
-                  }
-                } catch {
-                  finalReply = `${finalReply}\n\n(No pude guardar algunos cambios en la base; probá de nuevo en un momento.)`;
-                }
-              }
-
-              persistAssistantTurn(finalReply, appliedChanges.join(' · '));
-              return {
-                reply: finalReply,
-                sources:
-                  Array.isArray(aiData.sources) && aiData.sources.length > 0
-                    ? aiData.sources
-                    : undefined,
-                appliedChanges: appliedChanges.length > 0 ? appliedChanges : undefined,
-                appliedCards: appliedCards.length > 0 ? appliedCards : undefined,
-              };
-            }
-          }
-        } catch {
-          // Seamless offline / fallback to deterministic Clara advisor
-        }
-      }
-
       if (offlineAgendaParse.handled) {
-        if (user && offlineAgendaParse.actions.length > 0) {
-          try {
-            const execRes = await executeClaraDataActionsAndMemories({
-              uid: user.uid,
-              actions: offlineAgendaParse.actions,
-              memoriesToUpsert: [],
-              context: {
-                selectedPeriod,
-                defaultCurrency: settings.defaultCurrency,
-                transactions,
-                budgets,
-                goals,
-                invoices,
-                paymentReminders,
-                serviceRates,
-                servicePlans,
-                automationRules,
-                agendaItems,
-                settings,
-                runPendingAutomations,
-                onCelebration: (goalName) => setCelebratingGoalName(goalName),
-                onSyncAgendaToGoogle: queueOrPushAgendaGoogleOp,
-              },
-              runMutation,
-            });
-            persistAssistantTurn(offlineAgendaParse.reply, execRes.appliedChanges.join(' · '));
-            return {
-              reply: offlineAgendaParse.reply,
-              appliedChanges:
-                execRes.appliedChanges.length > 0 ? execRes.appliedChanges : undefined,
-              appliedCards: execRes.appliedCards.length > 0 ? execRes.appliedCards : undefined,
-            };
-          } catch {
-            // Fall through to plain reply
-          }
-        }
         persistAssistantTurn(offlineAgendaParse.reply);
         return { reply: offlineAgendaParse.reply };
+      }
+
+      // If we actually tried online AI and it failed/timed out, never silently give an unrelated guessed reply.
+      if (attemptedOnlineAi && result.isFallbackReply) {
+        const retryReply =
+          'Tuve un cortecito recién y no llegué a leer bien tu pregunta. ¿Me la mandás de nuevo en unos segundos así te respondo justo lo que me preguntaste?';
+        persistAssistantTurn(retryReply);
+        return { reply: retryReply };
       }
 
       persistAssistantTurn(result.reply);
