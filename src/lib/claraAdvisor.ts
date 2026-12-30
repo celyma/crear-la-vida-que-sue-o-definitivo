@@ -1253,6 +1253,8 @@ type IntentTopic =
   | 'community_manager'
   | 'digital_marketing'
   | 'digital_memberships'
+  | 'web_online_business'
+  | 'brand_automations'
   | 'time_organization'
   | 'business_coach'
   | 'comercio_comparison'
@@ -1371,12 +1373,37 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     return 'educational_concept';
   }
 
+  // Strategic automations tailored to goal & audience for a business, web, or personal brand
+  // (distinct from internal finance/app automation rules handled by `automation_advisor`).
+  if (
+    /\b(automatiz\w*|flujo\w*\s+automatic\w*|manychat|zapier|make\.com|n8n|brevo|mailerlite|convertkit|flodesk|cal\.com|calendly|webhook\w*|crm)\b/.test(
+      norm
+    ) &&
+    /\b(objetiv\w*|public\w*|audienci\w*|marca\w*\s+personal\w*|mis\s+marcas|diferentes\s+negocios|cada\s+negocio|negocio\w*\s+online|pagina\w*\s+web|sitio\w*\s+web|instagram|dm\w*|whatsapp|mail\w*|email\w*|newsletter|lead\w*|client\w*|alumn\w*|captar|nutrir|convertir|retener|reactivar|agendar|filtrar|bienvenida|onboarding|embudo|funnel|pilates|coaching|secretaria|venta\w*)\b/.test(
+      norm
+    ) &&
+    !/\b(regla\w*\s+en\s+la\s+app|ejecut\w*\s+las?\s+automatiz|automatiz\w*\s+pendiente\w*|cierre\s+automatic\w*|ahorro\s+automatic\w*)\b/.test(
+      norm
+    )
+  ) {
+    return 'brand_automations';
+  }
+
   if (
     /\b(automatiz\w*|reglas?\s+automatic\w*|cierre\s+automatic\w*|mis\s+(?:diferentes\s+)?webs|todas\s+mis\s+webs|membresias?\s+de\s+(?:mis\s+)?webs|productos?\s+digitales?\s+de\s+(?:mis\s+)?webs|planes?\s+asincronic\w*)\b/.test(
       norm
     )
   ) {
     return 'automation_advisor';
+  }
+
+  // Successful websites & online business architecture/conversion
+  if (
+    /\b(pagina\w*\s+web\w*|sitio\w*\s+web\w*|mi\s+web|mis\s+webs|diseno\s+web|armar\s+(?:una\s+|mi\s+)?web|crear\s+(?:una\s+|mi\s+)?web|mejorar\s+(?:una\s+|mi\s+)?web|negocios?\s+online\s+exitos\w*|negocio\s+online|negocios\s+online|tienda\s+online|ecommerce|e-commerce|landing\s+page|pagina\s+de\s+(?:venta|inicio|gracias|contacto)|checkout|cro\b|ux\b|velocidad\s+de\s+carga|seo\s+local|google\s+business|search\s+console|ga4|prueba\s+social)\b/.test(
+      norm
+    )
+  ) {
+    return 'web_online_business';
   }
 
   if (
@@ -2738,6 +2765,8 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     'life_coach',
     'digital_marketing',
     'digital_memberships',
+    'web_online_business',
+    'brand_automations',
     'time_organization',
     'business_coach',
     'monotributo',
@@ -4522,6 +4551,87 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     };
   }
 
+  // 13b) PÁGINAS WEB Y NEGOCIOS ONLINE EXITOSOS
+  if (topic === 'web_online_business') {
+    if (/\b(seo|google|trafico\s+organico|buscadores|search\s+console|ga4|analitic\w*|metrica\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para que tu web traiga consultas sola desde Google (**SEO**, posicionamiento en buscadores): usá títulos claros con lo que busca tu clienta real, cargá tu ficha de **Google Business** si tenés servicio local, cuidá que cargue rápido en celular y medí en **GA4** (analítica gratuita de Google) cuántos clics llegan a tu botón principal o formulario.`,
+            `En una web no hace falta mirar cien gráficos: solo controlá tres cosas al mes — cuántas personas entran desde el celular, cuántas hacen clic en tu llamado a la acción (**CTA**) y cuántas terminan reservando o comprando.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(checkout|pago\w*|comprar|carrito|no\s+vende|conversion|cro\b|landing|pagina\s+de\s+venta)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Una página de venta que convierte (**CRO**, mejora de conversión) se apoya en cuatro pilares: promesa clara arriba del todo en 5 segundos, prueba social real (testimonios o resultados), respuestas breves a las dudas más frecuentes y un único botón de compra o consulta bien visible desde el celular.`,
+            `Si tu web recibe visitas pero pocas ventas, revisá tres frenos comunes: demasiados botones que distraen, formulario o pago con pasos de más, o falta de claridad sobre qué incluye y para quién es la oferta.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Para construir una web y un negocio online exitosos, mantenela simple y pensada primero para celular (**UX**, experiencia de usuario): inicio que diga en 5 segundos qué hacés y a quién ayudás, prueba social real, un llamado a la acción claro y un camino corto hasta el pago o turno. Contame de cuál de tus negocios o webs hablamos y la revisamos paso a paso.`,
+          `Una web rentable no es la más cargada, sino la más clara: página de inicio enfocada en tu propuesta de valor, sección sobre vos que genere confianza, oferta concreta con preguntas frecuentes y cobro sin fricción. ¿Cuál es el objetivo principal de la web que querés potenciar hoy?`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 13c) AUTOMATIZACIONES SEGÚN OBJETIVO Y PÚBLICO (POR NEGOCIO Y MARCA PERSONAL)
+  if (topic === 'brand_automations') {
+    if (/\b(pilates|alumn\w*|clase\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para tu marca de **Pilates**, lo que mejor funciona según el objetivo es: si buscás **captar**, DM automático en Instagram (con ManyChat) entregando una mini rutina gratis o info de horarios hacia WhatsApp; si buscás **retener**, recordatorio automático de clase/pago y bienvenida de los primeros 7 días para cada alumna nueva.`,
+            `Con alumnas de Pilates conviene automatizar lo repetitivo (horarios, precios, turnos y recordatorio de renovación) y dejar siempre el toque humano en el seguimiento de cómo se sintieron después de clase.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(secretaria|coaching|client\w*|sesion\w*|b2b|emprended\w*)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para **Secretaría virtual o Coaching**, un público ocupado valora rapidez y orden: armá un formulario corto que filtre necesidad + presupuesto, dispará un turno automático (**Calendly/Cal.com**) y enviá una confirmación con qué preparar antes de la llamada. Así solo atendés consultas calificadas sin perder horas en idas y vueltas.`,
+            `El flujo ideal para servicios 1:1 es: contenido o web -> formulario breve de filtro -> agenda automática -> mail/WhatsApp de bienvenida con enlace y contrato o seña. Dejá sin automatizar la propuesta final y la charla humana.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    if (/\b(membresia|producto\w*\s+digital\w*|curso\w*|ebook\w*|tienda|evergreen)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para **membresías y productos digitales**, automatizá el ciclo completo: recurso gratis -> secuencia de 3 a 5 mails que educa y resuelve objeciones (**Brevo o MailerLite**) -> cobro automático (**Mercado Pago/Hotmart/Stripe**) -> correo de bienvenida (**onboarding**) inmediato con el acceso.`,
+            `Si tu objetivo es vender en piloto automático sin depender del algoritmo, conectá el pago con un **webhook** (aviso automático entre apps) que entregue el acceso y sume a la clienta a tu lista de seguimiento para retenerla o recomendarle el siguiente paso.`,
+          ],
+          input.history
+        ),
+      };
+    }
+    return {
+      reply: pickNatural(
+        [
+          `Para elegir la automatización justa en cada uno de tus negocios o marcas personales, partí siempre de dos cosas: tu **objetivo** (captar consultas, filtrar y agendar, vender, dar bienvenida o retener) y tu **público** (qué canal usa más: Instagram DM, WhatsApp, email o web). Decime qué negocio o marca querés automatizar y qué querés lograr, y te armo el flujo con disparador, pasos y herramienta liviana.`,
+          `No todas tus marcas necesitan la misma automatización: para públicos de redes rinde respuesta automática en DM hacia WhatsApp o recurso gratis; para clientes ejecutivos o 1:1, formulario filtro + agenda automática; y para productos digitales, mails de bienvenida + cobro recurrente. ¿Con cuál de tus negocios empezamos?`,
+        ],
+        input.history
+      ),
+    };
+  }
+
   // 14) ORGANIZACIÓN Y GESTIÓN DEL TIEMPO
   if (topic === 'time_organization') {
     if (/\b(procrastin\w*|cuesta\s+arrancar|pospong\w*|dejo\s+para\s+despues|bloqueo)\b/.test(normQ)) {
@@ -4693,9 +4803,10 @@ function tryExtractOfflineMemoryNote(question: string): ClaraMemoryDraft | null 
   let category: ClaraMemoryCategory = 'otro';
   let topic = 'Nota guardada';
 
-  if (/\b(web|sitio|pagina|pilates|estudio|secretaria|clienta|alumna|membresia|tienda|producto|coaching)\b/.test(contentNorm)) {
+  if (/\b(web|sitio|pagina|pilates|estudio|secretaria|clienta|alumna|membresia|tienda|producto|coaching|marca\s+personal|marcas?|publico|audiencia|objetivo|automatiz)\b/.test(contentNorm)) {
     category = 'negocio';
-    if (/\b(web|sitio|tienda|membresia)\b/.test(contentNorm)) topic = 'Webs y membresías';
+    if (/\b(automatiz)\b/.test(contentNorm)) topic = 'Automatizaciones por marca';
+    else if (/\b(web|sitio|tienda|membresia|marca\s+personal|marcas?)\b/.test(contentNorm)) topic = 'Webs y marcas personales';
     else if (/\bpilates|estudio\b/.test(contentNorm)) topic = 'Clases de Pilates';
     else if (/\bsecretaria\b/.test(contentNorm)) topic = 'Secretaria virtual';
     else topic = 'Negocio y servicios';
