@@ -584,7 +584,13 @@ export function getAgendaItemIcon(item: {
     if (/(secretaria|correo|email|mail|responder mensaje|bandeja|administracion|planilla)/.test(norm)) {
       return ILLUSTRATIONS.secretariaVirtual;
     }
-    if (/(descanso|siesta|dormir|cafe|desayuno|merienda|te |mate|leer|libro|lectura|autocuidado|spa|relax|medit|yoga|pausa|libre|respiro|caminar|caminata)/.test(norm)) {
+    if (/(medit|mindfulness|respiracion consciente|respiracion 4-6|respirar)/.test(norm)) {
+      return ILLUSTRATIONS.meditacion;
+    }
+    if (/(yoga|vinyasa|hatha|asana|saludo al sol)/.test(norm)) {
+      return ILLUSTRATIONS.yoga;
+    }
+    if (/(descanso|siesta|dormir|cafe|desayuno|merienda|te |mate|leer|libro|lectura|autocuidado|spa|relax|pausa|libre|respiro|caminar|caminata)/.test(norm)) {
       return ILLUSTRATIONS.descanso;
     }
     if (/(proyecto|idea|curso|ebook|web|pagina|membresia|instagram|reel|tiktok|contenido|marketing|diseno|disenar|estudiar|estudio|taller|seminario|publicar|anuncio|campana|lanzar|lanzamiento|newsletter|grabar|video|canva|guion)/.test(norm)) {
@@ -1180,7 +1186,7 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
   if (/\b(pilates|reformer|colchoneta|cadillac)\b/.test(norm)) {
     return 'pilates_presencial';
   }
-  if (/(gym|gimnasio|yoga|descanso|caminar|agua|salud|entrenar|autocuidado)/.test(norm)) {
+  if (/(gym|gimnasio|yoga|medit|mindfulness|descanso|caminar|agua|salud|entrenar|autocuidado)/.test(norm)) {
     return 'bienestar';
   }
   if (/(web|membresia|curso|ebook|lanzamiento|reel|instagram|contenido|marketing|proyecto|producto digital|newsletter)/.test(norm)) {
@@ -1213,7 +1219,7 @@ const EXPLICIT_ICON_PHRASES: { re: RegExp; category: AgendaCategory }[] = [
   { re: /\b(medico|medica|doctor|salud|turno medico|dentista)\b/, category: 'medico' },
   { re: /\b(pago|pagar|factura|monotributo|dinero|plata|cobro)\b/, category: 'pago' },
   { re: /\b(feriado|vacaciones|fiesta patria)\b/, category: 'feriado' },
-  { re: /\b(bienestar|gym|yoga|autocuidado)\b/, category: 'bienestar' },
+  { re: /\b(bienestar|gym|yoga|meditar|meditacion|mindfulness|autocuidado)\b/, category: 'bienestar' },
   { re: /\b(proyecto|proyectos|web|contenido|idea)\b/, category: 'proyectos' },
   { re: /\b(trabajo|trabajo remoto|remoto|home office|reunion|clase|laboral)\b/, category: 'trabajo' },
   { re: /\b(personal|evento|general)\b/, category: 'personal' },

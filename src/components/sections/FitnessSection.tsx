@@ -127,8 +127,9 @@ const VIEW_TITLES: Record<FitnessView, string> = {
 function getStickerForActivity(activity: FitnessActivityType): string {
   if (activity === 'gym') return ILLUSTRATIONS.gym;
   if (activity === 'correr' || activity === 'caminata') return STICKER_CORRER;
-  if (activity === 'yoga' || activity === 'meditacion' || activity === 'movilidad') {
-    return ILLUSTRATIONS.descanso;
+  if (activity === 'meditacion') return ILLUSTRATIONS.meditacion;
+  if (activity === 'yoga' || activity === 'movilidad') {
+    return ILLUSTRATIONS.yoga;
   }
   if (activity === 'pilates') return ILLUSTRATIONS.profePilates;
   return STICKER_MEDIDAS;
@@ -1049,7 +1050,7 @@ export function FitnessSection({
                 done={summary.weekYogaCount}
                 goal={profile?.weeklyYogaGoal ?? 2}
                 subtitle="Movilidad y calma"
-                stickerSrc={ILLUSTRATIONS.descanso}
+                stickerSrc={ILLUSTRATIONS.yoga}
                 stickerAlt="Yoga"
                 barColor="bg-[#8B76BD]"
                 tintBg="bg-[#EEE9F9]/75"
@@ -1064,7 +1065,7 @@ export function FitnessSection({
                     ? `${summary.monthMeditationMin} min mes`
                     : 'Respiración y descanso'
                 }
-                stickerSrc={ILLUSTRATIONS.descanso}
+                stickerSrc={ILLUSTRATIONS.meditacion}
                 stickerAlt="Meditación"
                 barColor="bg-[#4C8A7E]"
                 tintBg="bg-[#E2F0ED]/70"

@@ -486,6 +486,8 @@ export const ILLUSTRATIONS = {
   aguinaldo: '/assets/aistudio/aguinaldo_ab42f265.jfif',
   wifi: '/assets/aistudio/IMG_2675_60e12cd0.png',
   descanso: '/assets/aistudio/image_3384e1b3_f308bef9.jpg',
+  meditacion: '/assets/aistudio/meditacion.jpg',
+  yoga: '/assets/aistudio/yoga.jpg',
   agenda: '/assets/aistudio/agenda_icono.jpg',
   agendaEvento: '/assets/aistudio/agenda_evento.jpg',
   agendaTarea: '/assets/aistudio/agenda_tarea.jpg',
