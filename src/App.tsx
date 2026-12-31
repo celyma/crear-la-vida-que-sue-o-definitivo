@@ -33,6 +33,7 @@ import { AvisosSection } from './components/sections/AvisosSection.tsx';
 import { ConfiguracionSection } from './components/sections/ConfiguracionSection.tsx';
 import { CrecimientoSection } from './components/sections/CrecimientoSection.tsx';
 import { FacturacionSection } from './components/sections/FacturacionSection.tsx';
+import { FitnessSection } from './components/sections/FitnessSection.tsx';
 import { HistorialSection } from './components/sections/HistorialSection.tsx';
 import {
   BALANCE_ADJUSTMENT_NOTE_PREFIX,
@@ -137,6 +138,8 @@ import {
   createAgendaItem,
   createAutomationRule,
   createBudget,
+  createFitnessCheckin,
+  createFitnessWorkout,
   createGoal,
   createInvoice,
   createPaymentReminder,
@@ -152,12 +155,15 @@ import {
   removeAgendaItem,
   removeAutomationRule,
   removeBudget,
+  removeFitnessCheckin,
+  removeFitnessWorkout,
   removeGoal,
   removeInvoice,
   removePaymentReminder,
   removeProjectionGoal,
   removeServicePlan,
   removeTransaction,
+  saveFitnessProfile,
   saveSecurityPin,
   seedConfirmedAutomationsOnce,
   setFirestoreWriteListeners,
@@ -168,6 +174,9 @@ import {
   subscribeClaraMemories,
   subscribeClaraMessages,
   subscribeFirestoreInSync,
+  subscribeFitnessCheckins,
+  subscribeFitnessProfile,
+  subscribeFitnessWorkouts,
   subscribeGoalContributions,
   subscribeGoals,
   subscribeInvoices,
@@ -182,6 +191,8 @@ import {
   updateAgendaItem,
   updateAutomationRule,
   updateBudget,
+  updateFitnessCheckin,
+  updateFitnessWorkout,
   updateGoal,
   updateInvoice,
   updatePaymentReminder,
@@ -232,6 +243,9 @@ import {
   type ClaraMessageChannel,
   type CurrencyCode,
   type ExchangeRatesData,
+  type FitnessCheckin,
+  type FitnessProfile,
+  type FitnessWorkout,
   type Goal,
   type GoalContribution,
   type GoalIllustrationKey,
@@ -380,6 +394,9 @@ function FinanceAppContent() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [projectionGoals, setProjectionGoals] = useState<ProjectionGoal[]>([]);
+  const [fitnessWorkouts, setFitnessWorkouts] = useState<FitnessWorkout[]>([]);
+  const [fitnessCheckins, setFitnessCheckins] = useState<FitnessCheckin[]>([]);
+  const [fitnessProfile, setFitnessProfile] = useState<FitnessProfile | null>(null);
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentReminders, setPaymentReminders] = useState<PaymentReminder[]>([]);
@@ -923,6 +940,9 @@ function FinanceAppContent() {
       setBudgets([]);
       setGoals([]);
       setProjectionGoals([]);
+      setFitnessWorkouts([]);
+      setFitnessCheckins([]);
+      setFitnessProfile(null);
       setGoalContributions([]);
       setInvoices([]);
       setPaymentReminders([]);
@@ -995,6 +1015,21 @@ function FinanceAppContent() {
       subscribeProjectionGoals(
         user.uid,
         (list) => setProjectionGoals(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeFitnessProfile(
+        user.uid,
+        (profile) => setFitnessProfile(profile),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeFitnessWorkouts(
+        user.uid,
+        (list) => setFitnessWorkouts(list),
+        (msg) => setSyncError(msg)
+      ),
+      subscribeFitnessCheckins(
+        user.uid,
+        (list) => setFitnessCheckins(list),
         (msg) => setSyncError(msg)
       ),
       subscribeGoalContributions(
@@ -2361,6 +2396,9 @@ function FinanceAppContent() {
             calendarSyncedAt,
             calendarConnectedInSession,
             memories: claraMemories,
+            fitnessWorkouts,
+            fitnessCheckins,
+            fitnessProfile,
             question,
             history: effectiveHistory,
           });
@@ -2467,6 +2505,9 @@ function FinanceAppContent() {
         question,
         history: effectiveHistory,
         memories: claraMemories,
+        fitnessWorkouts,
+        fitnessCheckins,
+        fitnessProfile,
       });
 
       const offlineAgendaParse = parseOfflineAgendaDirectives({
@@ -2636,6 +2677,9 @@ function FinanceAppContent() {
       settings,
       claraMemories,
       claraMessages,
+      fitnessWorkouts,
+      fitnessCheckins,
+      fitnessProfile,
     ]
   );
 
@@ -3740,6 +3784,40 @@ function FinanceAppContent() {
                   setTxModalDraft(null);
                   setTxModalType(type);
                   setTxModalOpen(true);
+                }}
+                onAskClara={(presetQuestion) => {
+                  setFloatingChatOpen(true);
+                  setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
+                }}
+              />
+            )}
+
+            {activeSection === 'fitness' && (
+              <FitnessSection
+                workouts={fitnessWorkouts}
+                checkins={fitnessCheckins}
+                profile={fitnessProfile}
+                busy={mutationBusy}
+                onCreateWorkout={async (input) => {
+                  await runMutation(() => createFitnessWorkout(user.uid, input));
+                }}
+                onUpdateWorkout={async (id, patch) => {
+                  await runMutation(() => updateFitnessWorkout(user.uid, id, patch));
+                }}
+                onDeleteWorkout={async (id) => {
+                  await runMutation(() => removeFitnessWorkout(user.uid, id));
+                }}
+                onCreateCheckin={async (input) => {
+                  await runMutation(() => createFitnessCheckin(user.uid, input));
+                }}
+                onUpdateCheckin={async (id, patch) => {
+                  await runMutation(() => updateFitnessCheckin(user.uid, id, patch));
+                }}
+                onDeleteCheckin={async (id) => {
+                  await runMutation(() => removeFitnessCheckin(user.uid, id));
+                }}
+                onSaveProfile={async (input) => {
+                  await runMutation(() => saveFitnessProfile(user.uid, input));
                 }}
                 onAskClara={(presetQuestion) => {
                   setFloatingChatOpen(true);

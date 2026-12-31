@@ -8,6 +8,9 @@ import {
   type ClaraMemory,
   type CurrencyCode,
   type ExchangeRatesData,
+  type FitnessCheckin,
+  type FitnessProfile,
+  type FitnessWorkout,
   type Goal,
   type Invoice,
   type PaymentReminder,
@@ -24,6 +27,7 @@ import {
 } from './agendaHelpers.ts';
 import { evaluateAutomations } from './automationEngine.ts';
 import { convertAmount, getMonthLabelEs, getTodayDateStr, roundMoney, sumMoney } from './currency.ts';
+import { buildFitnessSummary, formatPaceMinPerKm } from './fitnessEngine.ts';
 import { evaluateUpcomingCalendarEvents, type CalendarEventItem } from './googleCalendar.ts';
 import { mapInvoicesToIncomeTransactions } from './invoiceCollection.ts';
 import { evaluatePaymentReminders } from './paymentReminders.ts';
@@ -343,6 +347,74 @@ export interface ClientAssistantRequestPayload {
       location: string;
     }[];
   };
+  fitnessSummary?: {
+    todayDate: string;
+    profile: {
+      heightCm: number;
+      startWeightKg: number;
+      goalWeightKg: number;
+      startWaistCm: number;
+      goalWaistCm: number;
+      weeklyGymGoal: number;
+      weeklyRunGoal: number;
+      weeklyYogaGoal: number;
+      weeklyMeditationGoal: number;
+      dailyWaterGoalL: number;
+      dailyStepsGoal: number;
+      notes: string;
+    } | null;
+    week: {
+      gymCount: number;
+      runCount: number;
+      runKm: number;
+      yogaCount: number;
+      meditationCount: number;
+      otherMovementCount: number;
+      totalMinutes: number;
+    };
+    month: {
+      workoutsCount: number;
+      runKm: number;
+      totalMinutes: number;
+      meditationMinutes: number;
+    };
+    progress: {
+      latestWeightKg: number | null;
+      latestWaistCm: number | null;
+      latestAbdomenCm: number | null;
+      weightDeltaFromPrevKg: number | null;
+      weightDeltaFromStartKg: number | null;
+      waistDeltaFromPrevCm: number | null;
+      waistDeltaFromStartCm: number | null;
+      abdomenDeltaFromStartCm: number | null;
+      weightProgressPct: number | null;
+      waistProgressPct: number | null;
+      waistToHeightRatio: number | null;
+      latestWaterL: number;
+    };
+    recentWorkouts: {
+      date: string;
+      activity: string;
+      title: string;
+      durationMin: number;
+      distanceKm: number;
+      paceMinPerKm: string;
+      intensity: string;
+      mood: string;
+      exercisesText: string;
+    }[];
+    recentCheckins: {
+      date: string;
+      weightKg: number;
+      waistCm: number;
+      abdomenCm: number;
+      hipCm: number;
+      energy: string;
+      sleepQuality: string;
+      waterLiters: number;
+      notes: string;
+    }[];
+  } | null;
 }
 
 export const OWNER_BASELINE_AGE = 44;
@@ -400,6 +472,9 @@ export function buildAssistantSummaryPayload(params: {
   calendarSyncedAt?: string | null;
   calendarConnectedInSession?: boolean;
   benchmarks?: ArgentinaBenchmarksData | null;
+  fitnessWorkouts?: FitnessWorkout[];
+  fitnessCheckins?: FitnessCheckin[];
+  fitnessProfile?: FitnessProfile | null;
   question?: string;
   history?: AssistantChatHistoryItem[];
 }): ClientAssistantRequestPayload {
@@ -421,6 +496,9 @@ export function buildAssistantSummaryPayload(params: {
     calendarSyncedAt = null,
     calendarConnectedInSession = false,
     benchmarks,
+    fitnessWorkouts = [],
+    fitnessCheckins = [],
+    fitnessProfile = null,
     question,
     history,
   } = params;
@@ -1012,6 +1090,89 @@ export function buildAssistantSummaryPayload(params: {
         conflictsCount: briefing.conflictsCount,
         freeBlocks: briefing.freeBlocks,
         items: prioritized,
+      };
+    })(),
+    fitnessSummary: (() => {
+      const hasAnyFitness =
+        fitnessWorkouts.length > 0 || fitnessCheckins.length > 0 || Boolean(fitnessProfile);
+      if (!hasAnyFitness) return null;
+      const todayDate = getTodayDateStr();
+      const fs = buildFitnessSummary(fitnessWorkouts, fitnessCheckins, fitnessProfile, todayDate);
+      const sortedW = [...fitnessWorkouts]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 12);
+      const sortedC = [...fitnessCheckins]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 10);
+      return {
+        todayDate,
+        profile: fitnessProfile
+          ? {
+              heightCm: fitnessProfile.heightCm,
+              startWeightKg: fitnessProfile.startWeightKg,
+              goalWeightKg: fitnessProfile.goalWeightKg,
+              startWaistCm: fitnessProfile.startWaistCm,
+              goalWaistCm: fitnessProfile.goalWaistCm,
+              weeklyGymGoal: fitnessProfile.weeklyGymGoal,
+              weeklyRunGoal: fitnessProfile.weeklyRunGoal,
+              weeklyYogaGoal: fitnessProfile.weeklyYogaGoal,
+              weeklyMeditationGoal: fitnessProfile.weeklyMeditationGoal,
+              dailyWaterGoalL: fitnessProfile.dailyWaterGoalL,
+              dailyStepsGoal: fitnessProfile.dailyStepsGoal,
+              notes: (fitnessProfile.notes || '').slice(0, 200),
+            }
+          : null,
+        week: {
+          gymCount: fs.weekGymCount,
+          runCount: fs.weekRunCount,
+          runKm: fs.weekRunKm,
+          yogaCount: fs.weekYogaCount,
+          meditationCount: fs.weekMeditationCount,
+          otherMovementCount: fs.weekWalkPilatesOtherCount,
+          totalMinutes: fs.weekTotalMin,
+        },
+        month: {
+          workoutsCount: fs.monthWorkoutsCount,
+          runKm: fs.monthRunKm,
+          totalMinutes: fs.monthTotalMin,
+          meditationMinutes: fs.monthMeditationMin,
+        },
+        progress: {
+          latestWeightKg: fs.latestCheckin ? fs.latestCheckin.weightKg : null,
+          latestWaistCm: fs.latestCheckin && fs.latestCheckin.waistCm > 0 ? fs.latestCheckin.waistCm : null,
+          latestAbdomenCm: fs.latestCheckin && fs.latestCheckin.abdomenCm > 0 ? fs.latestCheckin.abdomenCm : null,
+          weightDeltaFromPrevKg: fs.weightDeltaFromPrev,
+          weightDeltaFromStartKg: fs.weightDeltaFromStart,
+          waistDeltaFromPrevCm: fs.waistDeltaFromPrev,
+          waistDeltaFromStartCm: fs.waistDeltaFromStart,
+          abdomenDeltaFromStartCm: fs.abdomenDeltaFromStart,
+          weightProgressPct: fs.weightProgressPct,
+          waistProgressPct: fs.waistProgressPct,
+          waistToHeightRatio: fs.waistToHeightRatio,
+          latestWaterL: fs.latestWaterL,
+        },
+        recentWorkouts: sortedW.map((w) => ({
+          date: w.date,
+          activity: w.activity,
+          title: (w.title || '').slice(0, 80),
+          durationMin: w.durationMin,
+          distanceKm: w.distanceKm,
+          paceMinPerKm: w.activity === 'correr' ? formatPaceMinPerKm(w.durationMin, w.distanceKm) : '',
+          intensity: w.intensity,
+          mood: w.energyMood,
+          exercisesText: (w.exercisesText || '').slice(0, 160),
+        })),
+        recentCheckins: sortedC.map((c) => ({
+          date: c.date,
+          weightKg: c.weightKg,
+          waistCm: c.waistCm,
+          abdomenCm: c.abdomenCm,
+          hipCm: c.hipCm,
+          energy: c.energy,
+          sleepQuality: c.sleepQuality,
+          waterLiters: c.waterLiters,
+          notes: (c.notes || '').slice(0, 120),
+        })),
       };
     })(),
   };

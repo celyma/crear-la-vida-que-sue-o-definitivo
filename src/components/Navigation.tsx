@@ -106,6 +106,14 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'planning',
   },
   {
+    id: 'fitness',
+    label: 'Cuidado personal',
+    shortLabel: 'Cuidado',
+    iconSrc: ILLUSTRATIONS.cuidadoPersonal,
+    isPhotoIcon: false,
+    group: 'planning',
+  },
+  {
     id: 'configuracion',
     label: 'Configuración',
     shortLabel: 'Ajustes',

@@ -12,6 +12,7 @@ export type SectionId =
   | 'presupuesto'
   | 'historial'
   | 'crecimiento'
+  | 'fitness'
   | 'configuracion';
 
 export type TransactionType = 'income' | 'expense';
@@ -478,6 +479,7 @@ export const ILLUSTRATIONS = {
   contadoraAvatar: '/assets/aistudio/image_731ad1e9_0f5f3455.jpg',
   avisos: '/assets/aistudio/avisos_campanita.jpg',
   gym: '/assets/aistudio/gym_70b672b2.jpg',
+  cuidadoPersonal: '/assets/aistudio/IMG_2700_f5a88d45.png',
   feriados: '/assets/aistudio/image_23a6b9f5_bc38d889.jpg',
   findes: '/assets/aistudio/findes_4a249e2e.jfif',
   fondoEmergencia: '/assets/aistudio/fondo_de_emergencia_11aec5a2.jfif',
@@ -959,5 +961,139 @@ export interface ProjectionGoal {
   updatedAt?: unknown;
 }
 
+export type FitnessActivityType =
+  | 'gym'
+  | 'correr'
+  | 'yoga'
+  | 'meditacion'
+  | 'caminata'
+  | 'pilates'
+  | 'movilidad'
+  | 'otro';
 
+export type FitnessIntensity = 'suave' | 'moderada' | 'alta';
+export type FitnessMood = 'cansada' | 'baja' | 'bien' | 'genial';
+export type FitnessEnergyLevel = 'baja' | 'media' | 'alta';
+export type FitnessSleepQuality = 'mal' | 'regular' | 'bien';
 
+export interface FitnessWorkout {
+  id: string;
+  ownerId: string;
+  activity: FitnessActivityType;
+  title: string;
+  date: string; // YYYY-MM-DD
+  durationMin: number;
+  distanceKm: number;
+  paceMinPerKm: string; // '' or 'M:SS'
+  caloriesEst: number;
+  intensity: FitnessIntensity;
+  energyMood: FitnessMood;
+  exercisesText: string;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FitnessCheckin {
+  id: string;
+  ownerId: string;
+  date: string; // YYYY-MM-DD
+  weightKg: number;
+  waistCm: number; // 0 if omitted
+  abdomenCm: number; // 0 if omitted
+  hipCm: number; // 0 if omitted
+  energy: FitnessEnergyLevel;
+  sleepQuality: FitnessSleepQuality;
+  waterLiters: number;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FitnessProfile {
+  ownerId: string;
+  heightCm: number; // 0 if unset
+  startWeightKg: number;
+  goalWeightKg: number;
+  startWaistCm: number;
+  goalWaistCm: number;
+  weeklyGymGoal: number;
+  weeklyRunGoal: number;
+  weeklyYogaGoal: number;
+  weeklyMeditationGoal: number;
+  dailyWaterGoalL: number;
+  dailyStepsGoal: number;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const FITNESS_ACTIVITY_META: Record<
+  FitnessActivityType,
+  { label: string; shortLabel: string; bg: string; text: string; defaultTitle: string; defaultDuration: number }
+> = {
+  gym: {
+    label: 'Gym / Fuerza',
+    shortLabel: 'Gym',
+    bg: 'bg-[#FAD3CB]',
+    text: 'text-[#7A2F22]',
+    defaultTitle: 'Gym fuerza',
+    defaultDuration: 55,
+  },
+  correr: {
+    label: 'Correr',
+    shortLabel: 'Correr',
+    bg: 'bg-[#E8F2DF]',
+    text: 'text-[#3C6E29]',
+    defaultTitle: 'Salida a correr',
+    defaultDuration: 35,
+  },
+  yoga: {
+    label: 'Yoga',
+    shortLabel: 'Yoga',
+    bg: 'bg-[#EAE4F7]',
+    text: 'text-[#4E3A7A]',
+    defaultTitle: 'Práctica de Yoga',
+    defaultDuration: 45,
+  },
+  meditacion: {
+    label: 'Meditación / Respiración',
+    shortLabel: 'Meditar',
+    bg: 'bg-[#E6F2EF]',
+    text: 'text-[#245A50]',
+    defaultTitle: 'Meditación guiada',
+    defaultDuration: 15,
+  },
+  caminata: {
+    label: 'Caminata activa',
+    shortLabel: 'Caminar',
+    bg: 'bg-[#FCE79C]',
+    text: 'text-[#6A4A0B]',
+    defaultTitle: 'Caminata activa',
+    defaultDuration: 45,
+  },
+  pilates: {
+    label: 'Pilates propio',
+    shortLabel: 'Pilates',
+    bg: 'bg-[#E3EEF7]',
+    text: 'text-[#285075]',
+    defaultTitle: 'Práctica de Pilates',
+    defaultDuration: 50,
+  },
+  movilidad: {
+    label: 'Movilidad / Elongación',
+    shortLabel: 'Movilidad',
+    bg: 'bg-[#F3EBF7]',
+    text: 'text-[#5A3F6E]',
+    defaultTitle: 'Movilidad y estiramiento',
+    defaultDuration: 20,
+  },
+  otro: {
+    label: 'Otro movimiento',
+    shortLabel: 'Otro',
+    bg: 'bg-[#F6EDE0]',
+    text: 'text-[#5C3A21]',
+    defaultTitle: 'Entrenamiento',
+    defaultDuration: 30,
+  },
+};

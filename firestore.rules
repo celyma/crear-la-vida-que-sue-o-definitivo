@@ -578,6 +578,150 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFitnessWorkout(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'activity',
+          'title',
+          'date',
+          'durationMin',
+          'distanceKm',
+          'paceMinPerKm',
+          'caloriesEst',
+          'intensity',
+          'energyMood',
+          'exercisesText',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'activity',
+          'title',
+          'date',
+          'durationMin',
+          'distanceKm',
+          'paceMinPerKm',
+          'caloriesEst',
+          'intensity',
+          'energyMood',
+          'exercisesText',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.activity is string && data.activity in ['gym', 'correr', 'yoga', 'meditacion', 'caminata', 'pilates', 'movilidad', 'otro']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && isValidDateStr(data.date)
+        && data.durationMin is number && data.durationMin >= 1 && data.durationMin <= 600
+        && data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 200
+        && data.paceMinPerKm is string && data.paceMinPerKm.size() <= 16
+        && data.caloriesEst is number && data.caloriesEst >= 0 && data.caloriesEst <= 5000
+        && data.intensity is string && data.intensity in ['suave', 'moderada', 'alta']
+        && data.energyMood is string && data.energyMood in ['cansada', 'baja', 'bien', 'genial']
+        && data.exercisesText is string && data.exercisesText.size() <= 500
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFitnessCheckin(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'date',
+          'weightKg',
+          'waistCm',
+          'abdomenCm',
+          'hipCm',
+          'energy',
+          'sleepQuality',
+          'waterLiters',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'date',
+          'weightKg',
+          'waistCm',
+          'abdomenCm',
+          'hipCm',
+          'energy',
+          'sleepQuality',
+          'waterLiters',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isValidDateStr(data.date)
+        && data.weightKg is number && data.weightKg >= 25 && data.weightKg <= 300
+        && data.waistCm is number && data.waistCm >= 0 && data.waistCm <= 220
+        && data.abdomenCm is number && data.abdomenCm >= 0 && data.abdomenCm <= 220
+        && data.hipCm is number && data.hipCm >= 0 && data.hipCm <= 220
+        && data.energy is string && data.energy in ['baja', 'media', 'alta']
+        && data.sleepQuality is string && data.sleepQuality in ['mal', 'regular', 'bien']
+        && data.waterLiters is number && data.waterLiters >= 0 && data.waterLiters <= 10
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFitnessProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'heightCm',
+          'startWeightKg',
+          'goalWeightKg',
+          'startWaistCm',
+          'goalWaistCm',
+          'weeklyGymGoal',
+          'weeklyRunGoal',
+          'weeklyYogaGoal',
+          'weeklyMeditationGoal',
+          'dailyWaterGoalL',
+          'dailyStepsGoal',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'heightCm',
+          'startWeightKg',
+          'goalWeightKg',
+          'startWaistCm',
+          'goalWaistCm',
+          'weeklyGymGoal',
+          'weeklyRunGoal',
+          'weeklyYogaGoal',
+          'weeklyMeditationGoal',
+          'dailyWaterGoalL',
+          'dailyStepsGoal',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.heightCm is number && data.heightCm >= 0 && data.heightCm <= 250
+        && data.startWeightKg is number && data.startWeightKg >= 0 && data.startWeightKg <= 300
+        && data.goalWeightKg is number && data.goalWeightKg >= 0 && data.goalWeightKg <= 300
+        && data.startWaistCm is number && data.startWaistCm >= 0 && data.startWaistCm <= 220
+        && data.goalWaistCm is number && data.goalWaistCm >= 0 && data.goalWaistCm <= 220
+        && data.weeklyGymGoal is number && data.weeklyGymGoal >= 0 && data.weeklyGymGoal <= 14
+        && data.weeklyRunGoal is number && data.weeklyRunGoal >= 0 && data.weeklyRunGoal <= 14
+        && data.weeklyYogaGoal is number && data.weeklyYogaGoal >= 0 && data.weeklyYogaGoal <= 21
+        && data.weeklyMeditationGoal is number && data.weeklyMeditationGoal >= 0 && data.weeklyMeditationGoal <= 21
+        && data.dailyWaterGoalL is number && data.dailyWaterGoalL >= 0 && data.dailyWaterGoalL <= 10
+        && data.dailyStepsGoal is number && data.dailyStepsGoal >= 0 && data.dailyStepsGoal <= 50000
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isAuthorizedOwner(userId);
       allow list: if false;
@@ -1073,6 +1217,116 @@ service cloud.firestore {
           && ownerExists(userId);
         allow delete: if isValidId(userId)
           && isValidId(projectionId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /private/fitnessProfile {
+        allow get: if isValidId(userId) && isAuthorizedOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && isAuthorizedOwner(userId)
+          && isValidFitnessProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isAuthorizedOwner(userId)
+          && isValidFitnessProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'heightCm',
+            'startWeightKg',
+            'goalWeightKg',
+            'startWaistCm',
+            'goalWaistCm',
+            'weeklyGymGoal',
+            'weeklyRunGoal',
+            'weeklyYogaGoal',
+            'weeklyMeditationGoal',
+            'dailyWaterGoalL',
+            'dailyStepsGoal',
+            'notes',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if false;
+      }
+
+      match /fitnessWorkouts/{workoutId} {
+        allow get: if isValidId(userId) && isValidId(workoutId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(workoutId)
+          && isAuthorizedOwner(userId)
+          && isValidFitnessWorkout(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(workoutId)
+          && isAuthorizedOwner(userId)
+          && isValidFitnessWorkout(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'activity',
+            'title',
+            'date',
+            'durationMin',
+            'distanceKm',
+            'paceMinPerKm',
+            'caloriesEst',
+            'intensity',
+            'energyMood',
+            'exercisesText',
+            'notes',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(workoutId)
+          && isAuthorizedOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && ownerExists(userId);
+      }
+
+      match /fitnessCheckins/{checkinId} {
+        allow get: if isValidId(userId) && isValidId(checkinId) && isAuthorizedOwner(userId);
+        allow list: if isValidId(userId) && isAuthorizedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(checkinId)
+          && isAuthorizedOwner(userId)
+          && isValidFitnessCheckin(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownerExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(checkinId)
+          && isAuthorizedOwner(userId)
+          && isValidFitnessCheckin(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date',
+            'weightKg',
+            'waistCm',
+            'abdomenCm',
+            'hipCm',
+            'energy',
+            'sleepQuality',
+            'waterLiters',
+            'notes',
+            'updatedAt'
+          ])
+          && ownerExists(userId);
+        allow delete: if isValidId(userId)
+          && isValidId(checkinId)
           && isAuthorizedOwner(userId)
           && existing().ownerId == request.auth.uid
           && ownerExists(userId);

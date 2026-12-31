@@ -494,6 +494,15 @@ export function InicioSection({
         group: 'planning',
       },
       {
+        id: 'fitness',
+        title: 'Cuidado personal',
+        shortTitle: 'Cuidado personal',
+        subtitle: 'Gym, correr, yoga, meditación y peso',
+        iconSrc: ILLUSTRATIONS.cuidadoPersonal,
+        bgClass: 'bg-[#FFFDF7] hover:bg-[#FAD3CB]/40',
+        group: 'planning',
+      },
+      {
         id: 'historial',
         title: 'Historial',
         shortTitle: 'Historial',
@@ -908,7 +917,9 @@ export function InicioSection({
               ) : (
                 <div
                   className={`grid grid-cols-2 gap-2 min-[360px]:gap-3 sm:gap-4 ${
-                    group.items.length === 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+                    group.items.length === 5 || group.items.length === 6
+                      ? 'lg:grid-cols-3'
+                      : 'lg:grid-cols-4'
                   }`}
                 >
                   {group.items.map((tile) => (

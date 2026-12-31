@@ -14,6 +14,9 @@ import {
   type ClaraMemoryDraft,
   type CurrencyCode,
   type ExchangeRatesData,
+  type FitnessCheckin,
+  type FitnessProfile,
+  type FitnessWorkout,
   type Goal,
   type GoalContribution,
   type Invoice,
@@ -40,6 +43,7 @@ import {
   sumMoney,
 } from './currency.ts';
 import type { AutomationRuleInput } from './firestoreService.ts';
+import { buildFitnessSummary, formatCm, formatKg, formatSignedDelta } from './fitnessEngine.ts';
 import {
   evaluateUpcomingCalendarEvents,
   type CalendarEventItem,
@@ -66,6 +70,9 @@ export interface ClaraAdvisorInput {
   question: string;
   history?: AssistantChatHistoryItem[];
   memories?: ClaraMemory[];
+  fitnessWorkouts?: FitnessWorkout[];
+  fitnessCheckins?: FitnessCheckin[];
+  fitnessProfile?: FitnessProfile | null;
   now?: Date;
 }
 
@@ -1256,6 +1263,7 @@ type IntentTopic =
   | 'digital_memberships'
   | 'web_online_business'
   | 'brand_automations'
+  | 'womens_fitness_nutrition'
   | 'time_organization'
   | 'business_coach'
   | 'comercio_comparison'
@@ -1405,6 +1413,16 @@ function inferTopicFromText(norm: string): IntentTopic | null {
     )
   ) {
     return 'web_online_business';
+  }
+
+  // Female 44yo nutrition, gym + running + yoga + meditation & metabolism
+  if (
+    /\b(gym|gimnasio|correr|running|trotar|trote|yoga|meditar|meditacion|respiracion|bajar\s+de\s+peso|barriga|panza|grasa\s+abdominal|abdomen|cintura|metabolismo|perimenopausia|premenopausia|menopausia|hormona\w*|cortisol|nutricion|alimentacion|comida\s+sana|proteina|deficit\s+calorico|calorias|sentadilla|gluteos|entrenamiento|entrenar|fuerza|zona\s+2|masa\s+muscular|retencion\s+de\s+agua|hambre\s+emocional|antojos)\b/.test(
+      norm
+    ) &&
+    !/\b(gaste|pague|abono\s+del\s+gym|cuota\s+del\s+gym|presupuesto|factura|monotributo)\b/.test(norm)
+  ) {
+    return 'womens_fitness_nutrition';
   }
 
   if (
@@ -2785,6 +2803,7 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
     'digital_memberships',
     'web_online_business',
     'brand_automations',
+    'womens_fitness_nutrition',
     'time_organization',
     'business_coach',
     'monotributo',
@@ -4644,6 +4663,65 @@ export function askClaraWithActions(input: ClaraAdvisorInput): ClaraAdvisorResul
         [
           `Para elegir la automatización justa en cada uno de tus negocios o marcas personales, partí siempre de dos cosas: tu **objetivo** (captar consultas, filtrar y agendar, vender, dar bienvenida o retener) y tu **público** (qué canal usa más: Instagram DM, WhatsApp, email o web). Decime qué negocio o marca querés automatizar y qué querés lograr, y te armo el flujo con disparador, pasos y herramienta liviana.`,
           `No todas tus marcas necesitan la misma automatización: para públicos de redes rinde respuesta automática en DM hacia WhatsApp o recurso gratis; para clientes ejecutivos o 1:1, formulario filtro + agenda automática; y para productos digitales, mails de bienvenida + cobro recurrente. ¿Con cuál de tus negocios empezamos?`,
+        ],
+        input.history
+      ),
+    };
+  }
+
+  // 13d) NUTRICIÓN, FITNESS (GYM + CORRER + YOGA + MEDITACIÓN) Y METABOLISMO +40 (44 AÑOS)
+  if (topic === 'womens_fitness_nutrition') {
+    const fs = buildFitnessSummary(
+      input.fitnessWorkouts || [],
+      input.fitnessCheckins || [],
+      input.fitnessProfile || null
+    );
+    const statsSnippet = (() => {
+      const bits: string[] = [];
+      if (fs.latestCheckin) {
+        bits.push(`tu último registro marca **${formatKg(fs.latestCheckin.weightKg)}**`);
+        if (fs.latestCheckin.waistCm > 0) bits.push(`cintura **${formatCm(fs.latestCheckin.waistCm)}**`);
+        if (fs.weightDeltaFromStart !== null) {
+          bits.push(`(${formatSignedDelta(fs.weightDeltaFromStart, 'kg')} desde el inicio)`);
+        }
+      }
+      if (fs.weekWorkouts.length > 0) {
+        bits.push(
+          `esta semana llevás **${fs.weekGymCount}** gym, **${fs.weekRunCount}** corridas, **${fs.weekYogaCount}** yoga y **${fs.weekMeditationCount}** meditaciones`
+        );
+      }
+      return bits.length > 0 ? ` Viendo tus datos: ${bits.join(', ')}.` : '';
+    })();
+
+    if (/\b(yoga|meditar|meditacion|respiracion|cortisol|estres|ansiedad|dormir|sueno|hambre\s+emocional)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Hacer **yoga y meditar** a los 44 años no es un "extra": es parte directa de bajar barriga. Cuando dormís poco o vivís acelerada sube el **cortisol** (hormona del estrés), y eso favorece grasa abdominal y antojos dulces; 10 a 15 minutos de respiración 4-6 o yoga suave bajan revoluciones y ayudan a que el cuerpo responda mejor al gym y al running.${statsSnippet}`,
+            `Combinar **yoga y meditación** con tu fuerza y corridas protege tu sistema nervioso y evita quemarte. Usá los días de yoga para soltar cadera y espalda baja después de correr, y la meditación corta a la noche para mejorar el descanso.${statsSnippet}`,
+          ],
+          input.history
+        ),
+      };
+    }
+
+    if (/\b(nutricion|alimentacion|comer|comida|proteina|deficit|calorias|barriga|panza|grasa|antojos)\b/.test(normQ)) {
+      return {
+        reply: pickNatural(
+          [
+            `Para bajar de peso y grasa abdominal a los 44 sin perder músculo, priorizá tres cosas: **proteína en cada comida** (huevos, pollo, pescado, carne magra, yogur griego, legumbres), **mucha fibra** en verduras/semillas y un **déficit calórico suave** (no comas de menos, porque eso frena energía y sube antojos).${statsSnippet} Con gym y running, hidratate bien y dormí 7 a 8 horas.`,
+            `A esta edad la barriga responde mucho mejor a **estabilidad glucémica** que a pasar hambre: armá platos con buena proteína primero, vegetales de colores, una porción justa de carbohidratos cerca del entrenamiento y grasas sanas (oliva, palta, nueces). Cuidar el alcohol y los dulces nocturnos acelera mucho el cambio en cintura.${statsSnippet}`,
+          ],
+          input.history
+        ),
+      };
+    }
+
+    return {
+      reply: pickNatural(
+        [
+          `A los 44 años la combinación que tenés (**gym de fuerza + correr + yoga + meditación**) es ideal para bajar peso y cintura protegiendo tu metabolismo: priorizá 2 a 3 días de fuerza con sobrecarga progresiva, 2 trotes suaves en **zona 2** (ritmo que te deje hablar), y sumá yoga y meditación para bajar estrés y recuperar mejor.${statsSnippet} Acordate de mirar **cintura, abdomen, fuerza y cómo te queda la ropa**, no solo la balanza.`,
+          `Si querés bajar barriga sin quemarte, alterná días exigentes de gym con trotes suaves, **yoga** para movilidad y 10–15 minutos de **meditación** para regular el cortisol.${statsSnippet} Y si sentís estancamiento o mucho cansancio, conviene charlar con tu médica sobre tiroides, hierro/ferritina, vitamina D y glucemia/insulina en ayunas.`,
         ],
         input.history
       ),

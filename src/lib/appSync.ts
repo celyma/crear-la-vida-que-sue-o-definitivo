@@ -49,6 +49,9 @@ const EXTRA_OFFLINE_ICONS = [
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
+  '/src/assets/images/fitness_correr_sticker_1798731149092.jpg',
+  '/src/assets/images/fitness_medidas_sticker_1798731148399.jpg',
+  '/src/assets/images/fitness_nutricion_sticker_1798731148664.jpg',
 ];
 
 async function getAllOfflineImageUrls(): Promise<string[]> {

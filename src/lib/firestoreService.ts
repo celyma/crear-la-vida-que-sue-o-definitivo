@@ -53,6 +53,14 @@ import type {
   AgendaRecurrence,
   AgendaSource,
   AgendaSyncState,
+  FitnessActivityType,
+  FitnessCheckin,
+  FitnessEnergyLevel,
+  FitnessIntensity,
+  FitnessMood,
+  FitnessProfile,
+  FitnessSleepQuality,
+  FitnessWorkout,
   ProjectionGoal,
   ProjectionIconKey,
   ProjectionTemplateType,
@@ -2504,3 +2512,463 @@ export async function removeProjectionGoal(uid: string, id: string): Promise<voi
     path
   );
 }
+
+// ============================================================
+// Cuidado personal / Fitness & Bienestar (Gym, Correr, Yoga, Meditación, Peso y Cintura)
+// ============================================================
+
+const ALLOWED_FITNESS_ACTIVITIES = new Set<FitnessActivityType>([
+  'gym',
+  'correr',
+  'yoga',
+  'meditacion',
+  'caminata',
+  'pilates',
+  'movilidad',
+  'otro',
+]);
+const ALLOWED_FITNESS_INTENSITY = new Set<FitnessIntensity>(['suave', 'moderada', 'alta']);
+const ALLOWED_FITNESS_MOOD = new Set<FitnessMood>(['cansada', 'baja', 'bien', 'genial']);
+const ALLOWED_FITNESS_ENERGY = new Set<FitnessEnergyLevel>(['baja', 'media', 'alta']);
+const ALLOWED_FITNESS_SLEEP = new Set<FitnessSleepQuality>(['mal', 'regular', 'bien']);
+
+export interface FitnessWorkoutInput {
+  activity: FitnessActivityType;
+  title: string;
+  date: string;
+  durationMin: number;
+  distanceKm: number;
+  paceMinPerKm: string;
+  caloriesEst: number;
+  intensity: FitnessIntensity;
+  energyMood: FitnessMood;
+  exercisesText: string;
+  notes: string;
+}
+
+export interface FitnessCheckinInput {
+  date: string;
+  weightKg: number;
+  waistCm: number;
+  abdomenCm: number;
+  hipCm: number;
+  energy: FitnessEnergyLevel;
+  sleepQuality: FitnessSleepQuality;
+  waterLiters: number;
+  notes: string;
+}
+
+export interface FitnessProfileInput {
+  heightCm: number;
+  startWeightKg: number;
+  goalWeightKg: number;
+  startWaistCm: number;
+  goalWaistCm: number;
+  weeklyGymGoal: number;
+  weeklyRunGoal: number;
+  weeklyYogaGoal: number;
+  weeklyMeditationGoal: number;
+  dailyWaterGoalL: number;
+  dailyStepsGoal: number;
+  notes: string;
+}
+
+export function defaultFitnessProfile(uid: string): FitnessProfile {
+  return {
+    ownerId: uid,
+    heightCm: 0,
+    startWeightKg: 0,
+    goalWeightKg: 0,
+    startWaistCm: 0,
+    goalWaistCm: 0,
+    weeklyGymGoal: 3,
+    weeklyRunGoal: 2,
+    weeklyYogaGoal: 2,
+    weeklyMeditationGoal: 4,
+    dailyWaterGoalL: 2,
+    dailyStepsGoal: 8000,
+    notes: '',
+  };
+}
+
+function sanitizeDateYmd(raw: string): string {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function sanitizeFitnessNum(val: number, min: number, max: number, fallback: number, decimals = 1): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  const factor = Math.pow(10, decimals);
+  const rounded = Math.round(num * factor) / factor;
+  return Math.min(max, Math.max(min, rounded));
+}
+
+export function subscribeFitnessProfile(
+  uid: string,
+  onData: (profile: FitnessProfile) => void,
+  onErrorMsg?: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/private/fitnessProfile`;
+  const ref = doc(db, 'users', uid, 'private', 'fitnessProfile');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(defaultFitnessProfile(uid));
+        return;
+      }
+      const d = snap.data();
+      onData({
+        ownerId: String(d.ownerId || uid),
+        heightCm: Number(d.heightCm || 0),
+        startWeightKg: Number(d.startWeightKg || 0),
+        goalWeightKg: Number(d.goalWeightKg || 0),
+        startWaistCm: Number(d.startWaistCm || 0),
+        goalWaistCm: Number(d.goalWaistCm || 0),
+        weeklyGymGoal: Number(d.weeklyGymGoal ?? 3),
+        weeklyRunGoal: Number(d.weeklyRunGoal ?? 2),
+        weeklyYogaGoal: Number(d.weeklyYogaGoal ?? 2),
+        weeklyMeditationGoal: Number(d.weeklyMeditationGoal ?? 4),
+        dailyWaterGoalL: Number(d.dailyWaterGoalL ?? 2),
+        dailyStepsGoal: Number(d.dailyStepsGoal ?? 8000),
+        notes: String(d.notes || ''),
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      });
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      console.error('Error subscribing fitnessProfile:', err);
+      onErrorMsg?.('No se pudo sincronizar tu plan de cuidado personal.');
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  );
+}
+
+export async function saveFitnessProfile(
+  uid: string,
+  input: FitnessProfileInput
+): Promise<void> {
+  const path = `users/${uid}/private/fitnessProfile`;
+  const ref = doc(db, 'users', uid, 'private', 'fitnessProfile');
+  const existingSnap = await getDoc(ref);
+  const payload = {
+    ownerId: uid,
+    heightCm: sanitizeFitnessNum(input.heightCm, 0, 250, 0, 1),
+    startWeightKg: sanitizeFitnessNum(input.startWeightKg, 0, 300, 0, 1),
+    goalWeightKg: sanitizeFitnessNum(input.goalWeightKg, 0, 300, 0, 1),
+    startWaistCm: sanitizeFitnessNum(input.startWaistCm, 0, 220, 0, 1),
+    goalWaistCm: sanitizeFitnessNum(input.goalWaistCm, 0, 220, 0, 1),
+    weeklyGymGoal: sanitizeFitnessNum(input.weeklyGymGoal, 0, 14, 3, 0),
+    weeklyRunGoal: sanitizeFitnessNum(input.weeklyRunGoal, 0, 14, 2, 0),
+    weeklyYogaGoal: sanitizeFitnessNum(input.weeklyYogaGoal, 0, 21, 2, 0),
+    weeklyMeditationGoal: sanitizeFitnessNum(input.weeklyMeditationGoal, 0, 21, 4, 0),
+    dailyWaterGoalL: sanitizeFitnessNum(input.dailyWaterGoalL, 0, 10, 2, 1),
+    dailyStepsGoal: sanitizeFitnessNum(input.dailyStepsGoal, 0, 50000, 8000, 0),
+    notes: clampStr(input.notes || '', 300),
+  };
+
+  if (existingSnap.exists()) {
+    const { ownerId: _ignoreOwner, ...updateFields } = payload;
+    await settleFirestoreWrite(
+      updateDoc(ref, { ...updateFields, updatedAt: serverTimestamp() }),
+      OperationType.UPDATE,
+      path
+    );
+  } else {
+    await settleFirestoreWrite(
+      setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      OperationType.CREATE,
+      path
+    );
+  }
+}
+
+export function subscribeFitnessWorkouts(
+  uid: string,
+  onData: (items: FitnessWorkout[]) => void,
+  onErrorMsg?: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/fitnessWorkouts`;
+  const q = query(
+    collection(db, 'users', uid, 'fitnessWorkouts'),
+    where('ownerId', '==', uid),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: FitnessWorkout[] = snap.docs.map((d) => {
+        const data = d.data();
+        const actRaw = String(data.activity || 'gym') as FitnessActivityType;
+        const intRaw = String(data.intensity || 'moderada') as FitnessIntensity;
+        const moodRaw = String(data.energyMood || 'bien') as FitnessMood;
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId || uid),
+          activity: ALLOWED_FITNESS_ACTIVITIES.has(actRaw) ? actRaw : 'otro',
+          title: String(data.title || 'Entrenamiento'),
+          date: sanitizeDateYmd(String(data.date || '')),
+          durationMin: Number(data.durationMin || 0),
+          distanceKm: Number(data.distanceKm || 0),
+          paceMinPerKm: String(data.paceMinPerKm || ''),
+          caloriesEst: Number(data.caloriesEst || 0),
+          intensity: ALLOWED_FITNESS_INTENSITY.has(intRaw) ? intRaw : 'moderada',
+          energyMood: ALLOWED_FITNESS_MOOD.has(moodRaw) ? moodRaw : 'bien',
+          exercisesText: String(data.exercisesText || ''),
+          notes: String(data.notes || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      });
+      items.sort((a, b) => {
+        const dateCmp = b.date.localeCompare(a.date);
+        if (dateCmp !== 0) return dateCmp;
+        const ta =
+          typeof (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis === 'function'
+            ? (a.createdAt as { toMillis: () => number }).toMillis()
+            : 0;
+        const tb =
+          typeof (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis === 'function'
+            ? (b.createdAt as { toMillis: () => number }).toMillis()
+            : 0;
+        return tb - ta;
+      });
+      onData(items);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      console.error('Error subscribing fitnessWorkouts:', err);
+      onErrorMsg?.('No se pudieron sincronizar tus entrenos.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function createFitnessWorkout(
+  uid: string,
+  input: FitnessWorkoutInput
+): Promise<FitnessWorkout> {
+  const id = assertSafeId('fwk');
+  const path = `users/${uid}/fitnessWorkouts/${id}`;
+  const title = clampStr(input.title, 100);
+  if (!title) throw new Error('Ingresá un título para tu entrenamiento.');
+
+  const payload = {
+    ownerId: uid,
+    activity: ALLOWED_FITNESS_ACTIVITIES.has(input.activity) ? input.activity : 'gym',
+    title,
+    date: sanitizeDateYmd(input.date),
+    durationMin: sanitizeFitnessNum(input.durationMin, 1, 600, 30, 0),
+    distanceKm: sanitizeFitnessNum(input.distanceKm, 0, 200, 0, 2),
+    paceMinPerKm: clampStr(input.paceMinPerKm || '', 16),
+    caloriesEst: sanitizeFitnessNum(input.caloriesEst, 0, 5000, 0, 0),
+    intensity: ALLOWED_FITNESS_INTENSITY.has(input.intensity) ? input.intensity : 'moderada',
+    energyMood: ALLOWED_FITNESS_MOOD.has(input.energyMood) ? input.energyMood : 'bien',
+    exercisesText: clampStr(input.exercisesText || '', 500),
+    notes: clampStr(input.notes || '', 300),
+  };
+
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'fitnessWorkouts', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    OperationType.CREATE,
+    path
+  );
+
+  return { id, ...payload };
+}
+
+export async function updateFitnessWorkout(
+  uid: string,
+  id: string,
+  patch: Partial<FitnessWorkoutInput>
+): Promise<void> {
+  const path = `users/${uid}/fitnessWorkouts/${id}`;
+  const updateData: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.activity !== undefined && ALLOWED_FITNESS_ACTIVITIES.has(patch.activity)) {
+    updateData.activity = patch.activity;
+  }
+  if (patch.title !== undefined) {
+    const clean = clampStr(patch.title, 100);
+    if (!clean) throw new Error('El título no puede quedar vacío.');
+    updateData.title = clean;
+  }
+  if (patch.date !== undefined) updateData.date = sanitizeDateYmd(patch.date);
+  if (patch.durationMin !== undefined) {
+    updateData.durationMin = sanitizeFitnessNum(patch.durationMin, 1, 600, 30, 0);
+  }
+  if (patch.distanceKm !== undefined) {
+    updateData.distanceKm = sanitizeFitnessNum(patch.distanceKm, 0, 200, 0, 2);
+  }
+  if (patch.paceMinPerKm !== undefined) {
+    updateData.paceMinPerKm = clampStr(patch.paceMinPerKm || '', 16);
+  }
+  if (patch.caloriesEst !== undefined) {
+    updateData.caloriesEst = sanitizeFitnessNum(patch.caloriesEst, 0, 5000, 0, 0);
+  }
+  if (patch.intensity !== undefined && ALLOWED_FITNESS_INTENSITY.has(patch.intensity)) {
+    updateData.intensity = patch.intensity;
+  }
+  if (patch.energyMood !== undefined && ALLOWED_FITNESS_MOOD.has(patch.energyMood)) {
+    updateData.energyMood = patch.energyMood;
+  }
+  if (patch.exercisesText !== undefined) {
+    updateData.exercisesText = clampStr(patch.exercisesText || '', 500);
+  }
+  if (patch.notes !== undefined) {
+    updateData.notes = clampStr(patch.notes || '', 300);
+  }
+
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'fitnessWorkouts', id), updateData),
+    OperationType.UPDATE,
+    path
+  );
+}
+
+export async function removeFitnessWorkout(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/fitnessWorkouts/${id}`;
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'fitnessWorkouts', id)),
+    OperationType.DELETE,
+    path
+  );
+}
+
+export function subscribeFitnessCheckins(
+  uid: string,
+  onData: (items: FitnessCheckin[]) => void,
+  onErrorMsg?: (msg: string) => void
+): Unsubscribe {
+  const path = `users/${uid}/fitnessCheckins`;
+  const q = query(
+    collection(db, 'users', uid, 'fitnessCheckins'),
+    where('ownerId', '==', uid),
+    limit(150)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: FitnessCheckin[] = snap.docs.map((d) => {
+        const data = d.data();
+        const enRaw = String(data.energy || 'media') as FitnessEnergyLevel;
+        const slRaw = String(data.sleepQuality || 'bien') as FitnessSleepQuality;
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId || uid),
+          date: sanitizeDateYmd(String(data.date || '')),
+          weightKg: Number(data.weightKg || 0),
+          waistCm: Number(data.waistCm || 0),
+          abdomenCm: Number(data.abdomenCm || 0),
+          hipCm: Number(data.hipCm || 0),
+          energy: ALLOWED_FITNESS_ENERGY.has(enRaw) ? enRaw : 'media',
+          sleepQuality: ALLOWED_FITNESS_SLEEP.has(slRaw) ? slRaw : 'bien',
+          waterLiters: Number(data.waterLiters || 0),
+          notes: String(data.notes || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      });
+      items.sort((a, b) => b.date.localeCompare(a.date));
+      onData(items);
+    },
+    (err) => {
+      if (isOfflineFirestoreError(err)) return;
+      console.error('Error subscribing fitnessCheckins:', err);
+      onErrorMsg?.('No se pudieron sincronizar tus registros de peso y medidas.');
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function createFitnessCheckin(
+  uid: string,
+  input: FitnessCheckinInput
+): Promise<FitnessCheckin> {
+  const id = assertSafeId('fchk');
+  const path = `users/${uid}/fitnessCheckins/${id}`;
+  const weightKg = sanitizeFitnessNum(input.weightKg, 25, 300, 0, 1);
+  if (weightKg < 25) throw new Error('Ingresá tu peso actual en kg.');
+
+  const payload = {
+    ownerId: uid,
+    date: sanitizeDateYmd(input.date),
+    weightKg,
+    waistCm: sanitizeFitnessNum(input.waistCm, 0, 220, 0, 1),
+    abdomenCm: sanitizeFitnessNum(input.abdomenCm, 0, 220, 0, 1),
+    hipCm: sanitizeFitnessNum(input.hipCm, 0, 220, 0, 1),
+    energy: ALLOWED_FITNESS_ENERGY.has(input.energy) ? input.energy : 'media',
+    sleepQuality: ALLOWED_FITNESS_SLEEP.has(input.sleepQuality) ? input.sleepQuality : 'bien',
+    waterLiters: sanitizeFitnessNum(input.waterLiters, 0, 10, 0, 1),
+    notes: clampStr(input.notes || '', 300),
+  };
+
+  await settleFirestoreWrite(
+    setDoc(doc(db, 'users', uid, 'fitnessCheckins', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+    OperationType.CREATE,
+    path
+  );
+
+  return { id, ...payload };
+}
+
+export async function updateFitnessCheckin(
+  uid: string,
+  id: string,
+  patch: Partial<FitnessCheckinInput>
+): Promise<void> {
+  const path = `users/${uid}/fitnessCheckins/${id}`;
+  const updateData: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.date !== undefined) updateData.date = sanitizeDateYmd(patch.date);
+  if (patch.weightKg !== undefined) {
+    const w = sanitizeFitnessNum(patch.weightKg, 25, 300, 0, 1);
+    if (w < 25) throw new Error('Ingresá un peso válido en kg.');
+    updateData.weightKg = w;
+  }
+  if (patch.waistCm !== undefined) updateData.waistCm = sanitizeFitnessNum(patch.waistCm, 0, 220, 0, 1);
+  if (patch.abdomenCm !== undefined) updateData.abdomenCm = sanitizeFitnessNum(patch.abdomenCm, 0, 220, 0, 1);
+  if (patch.hipCm !== undefined) updateData.hipCm = sanitizeFitnessNum(patch.hipCm, 0, 220, 0, 1);
+  if (patch.energy !== undefined && ALLOWED_FITNESS_ENERGY.has(patch.energy)) {
+    updateData.energy = patch.energy;
+  }
+  if (patch.sleepQuality !== undefined && ALLOWED_FITNESS_SLEEP.has(patch.sleepQuality)) {
+    updateData.sleepQuality = patch.sleepQuality;
+  }
+  if (patch.waterLiters !== undefined) {
+    updateData.waterLiters = sanitizeFitnessNum(patch.waterLiters, 0, 10, 0, 1);
+  }
+  if (patch.notes !== undefined) updateData.notes = clampStr(patch.notes || '', 300);
+
+  await settleFirestoreWrite(
+    updateDoc(doc(db, 'users', uid, 'fitnessCheckins', id), updateData),
+    OperationType.UPDATE,
+    path
+  );
+}
+
+export async function removeFitnessCheckin(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/fitnessCheckins/${id}`;
+  await settleFirestoreWrite(
+    deleteDoc(doc(db, 'users', uid, 'fitnessCheckins', id)),
+    OperationType.DELETE,
+    path
+  );
+}
+
