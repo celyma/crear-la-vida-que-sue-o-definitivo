@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   Minus,
   Plus,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -45,13 +47,19 @@ import {
   formatSignedDelta,
 } from '../../lib/fitnessEngine.ts';
 import { getTodayDateStr } from '../../lib/currency.ts';
+import {
+  buildHealthIcs,
+  triggerFileDownload,
+  type HealthShortcutDraft,
+} from '../../lib/healthSync.ts';
 import { IllustrationImg } from '../DoodleChrome.tsx';
+import { HealthSyncView } from './HealthSyncView.tsx';
 
 const STICKER_CORRER = '/src/assets/images/fitness_correr_sticker_1798731149092.jpg';
 const STICKER_MEDIDAS = '/src/assets/images/fitness_medidas_sticker_1798731148399.jpg';
 const STICKER_NUTRICION = '/src/assets/images/fitness_nutricion_sticker_1798731148664.jpg';
 
-type FitnessView = 'resumen' | 'entrenos' | 'avances' | 'plan' | 'clara';
+type FitnessView = 'resumen' | 'entrenos' | 'avances' | 'plan' | 'sincronizar' | 'clara';
 type ActivityFilter = 'todos' | 'gym' | 'correr' | 'yoga' | 'meditacion' | 'otros';
 
 interface FitnessSectionProps {
@@ -67,6 +75,8 @@ interface FitnessSectionProps {
   onDeleteCheckin: (id: string) => Promise<void>;
   onSaveProfile: (input: FitnessProfileInput) => Promise<void>;
   onAskClara: (prompt: string) => void;
+  shortcutDraft?: HealthShortcutDraft | null;
+  onConsumeShortcutDraft?: () => void;
 }
 
 const ACTIVITY_ORDER: FitnessActivityType[] = [
@@ -110,6 +120,7 @@ const VIEW_TITLES: Record<FitnessView, string> = {
   entrenos: 'Sesiones',
   avances: 'Avances',
   plan: 'Mi plan',
+  sincronizar: 'Sincronizar',
   clara: 'Clara · Bienestar',
 };
 
@@ -396,6 +407,8 @@ export function FitnessSection({
   onDeleteCheckin,
   onSaveProfile,
   onAskClara,
+  shortcutDraft,
+  onConsumeShortcutDraft,
 }: FitnessSectionProps) {
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const [activeView, setActiveView] = useState<FitnessView>('resumen');
@@ -472,6 +485,42 @@ export function FitnessSection({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [workoutModalOpen, checkinModalOpen]);
+
+  useEffect(() => {
+    if (!shortcutDraft) return;
+    setConfirmModalDelete(false);
+    setErrorMsg(null);
+    if (shortcutDraft.kind === 'checkin' && shortcutDraft.checkin) {
+      const ck = shortcutDraft.checkin;
+      setEditingCheckin(null);
+      setCkDate(ck.date || getTodayDateStr());
+      setCkWeight(ck.weightKg ? String(ck.weightKg) : '');
+      setCkWaist(ck.waistCm ? String(ck.waistCm) : '');
+      setCkAbdomen(ck.abdomenCm ? String(ck.abdomenCm) : '');
+      setCkHip(ck.hipCm ? String(ck.hipCm) : '');
+      setCkEnergy('media');
+      setCkSleep('bien');
+      setCkWater(ck.waterLiters ? String(ck.waterLiters) : String(profile?.dailyWaterGoalL ?? 2));
+      setCkNotes(ck.notes || '');
+      setCheckinModalOpen(true);
+    } else if (shortcutDraft.workout) {
+      const wk = shortcutDraft.workout;
+      const act = wk.activity || 'gym';
+      const meta = FITNESS_ACTIVITY_META[act];
+      setEditingWorkout(null);
+      setWkActivity(act);
+      setWkTitle(wk.title || meta.defaultTitle);
+      setWkDate(wk.date || getTodayDateStr());
+      setWkDuration(String(wk.durationMin || meta.defaultDuration));
+      setWkDistance(wk.distanceKm ? String(wk.distanceKm) : '');
+      setWkIntensity(act === 'yoga' || act === 'meditacion' ? 'suave' : 'moderada');
+      setWkMood('bien');
+      setWkExercises('');
+      setWkNotes(wk.notes || '');
+      setWorkoutModalOpen(true);
+    }
+    onConsumeShortcutDraft?.();
+  }, [shortcutDraft, profile?.dailyWaterGoalL, onConsumeShortcutDraft]);
 
   const showToast = (msg: string) => {
     setSavedNotice(msg);
@@ -857,17 +906,23 @@ export function FitnessSection({
                   <span>Medir</span>
                 </button>
               )}
-              {(activeView === 'plan' || activeView === 'clara') && (
+              {(activeView === 'plan' || activeView === 'clara' || activeView === 'sincronizar') && (
                 <div className="w-10 h-10 flex items-center justify-center">
-                  <IllustrationImg
-                    src={
-                      activeView === 'clara'
-                        ? ILLUSTRATIONS.contadoraAvatar
-                        : ILLUSTRATIONS.cuidadoPersonal
-                    }
-                    alt=""
-                    className="w-9 h-9"
-                  />
+                  {activeView === 'sincronizar' ? (
+                    <span className="w-9 h-9 rounded-xl bg-[#E2F0ED] text-[#2F645B] flex items-center justify-center">
+                      <Smartphone className="w-4 h-4" />
+                    </span>
+                  ) : (
+                    <IllustrationImg
+                      src={
+                        activeView === 'clara'
+                          ? ILLUSTRATIONS.contadoraAvatar
+                          : ILLUSTRATIONS.cuidadoPersonal
+                      }
+                      alt=""
+                      className="w-9 h-9"
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -881,7 +936,8 @@ export function FitnessSection({
         >
           {segmentedTabs.map((tab) => {
             const active =
-              activeView === tab.id || (activeView === 'clara' && tab.id === 'resumen');
+              activeView === tab.id ||
+              ((activeView === 'clara' || activeView === 'sincronizar') && tab.id === 'resumen');
             return (
               <button
                 key={tab.id}
@@ -1224,6 +1280,25 @@ export function FitnessSection({
                         profile.goalWaistCm ? ` · ${formatCm(profile.goalWaistCm)}` : ''
                       }`
                     : 'Configurá tus metas a tu ritmo'}
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-[#9A7B63] shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateView('sincronizar')}
+              className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-[#FBF5E6] active:bg-[#F6EDE0] transition-colors cursor-pointer text-left min-h-[62px]"
+            >
+              <span className="w-10 h-10 rounded-2xl bg-[#E2F0ED] text-[#2F645B] flex items-center justify-center shrink-0">
+                <Smartphone className="w-5 h-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-[#4A2E1B]">
+                  Sincronizar con salud (iOS y Android)
+                </div>
+                <div className="text-xs text-[#7A5B44] truncate">
+                  Apple Salud, Google Fit, podómetro, Strava y calendario
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-[#9A7B63] shrink-0" />
@@ -1788,6 +1863,19 @@ export function FitnessSection({
           </div>
         </div>
       )}
+
+      {/* VIEW 6: SINCRONIZAR CON APPS DE SALUD (iOS Y ANDROID) */}
+      {activeView === 'sincronizar' && (
+        <HealthSyncView
+          workouts={workouts}
+          checkins={checkins}
+          profile={profile}
+          busy={busy}
+          onCreateWorkout={onCreateWorkout}
+          onCreateCheckin={onCreateCheckin}
+          onNotify={showToast}
+        />
+      )}
       </div>
 
       {/* BOTTOM SHEET: REGISTRAR / EDITAR SESIÓN */}
@@ -1810,14 +1898,34 @@ export function FitnessSection({
                 <h2 className="font-display text-lg font-bold text-[#4A2E1B]">
                   {editingWorkout ? 'Editar sesión' : 'Registrar sesión'}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setWorkoutModalOpen(false)}
-                  aria-label="Cerrar"
-                  className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-[#F6EDE0] flex items-center justify-center text-[#7A5B44] cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {editingWorkout && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerFileDownload(
+                          buildHealthIcs([editingWorkout]),
+                          `sesion-${editingWorkout.date}.ics`,
+                          'text/calendar;charset=utf-8'
+                        );
+                        showToast('Archivo .ics listo para tu calendario.');
+                      }}
+                      aria-label="Agregar sesión al calendario"
+                      title="Agregar al calendario (.ics)"
+                      className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-[#F6EDE0] flex items-center justify-center text-[#7A5B44] cursor-pointer"
+                    >
+                      <CalendarPlus className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setWorkoutModalOpen(false)}
+                    aria-label="Cerrar"
+                    className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-[#F6EDE0] flex items-center justify-center text-[#7A5B44] cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
             </div>
 

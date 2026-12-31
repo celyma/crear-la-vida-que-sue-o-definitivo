@@ -44,6 +44,10 @@ import { MovimientosSection } from './components/sections/MovimientosSection.tsx
 import { PresupuestoSection } from './components/sections/PresupuestoSection.tsx';
 import { ProyeccionSection } from './components/sections/ProyeccionSection.tsx';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
+import {
+  parseHealthShortcutUrl,
+  type HealthShortcutDraft,
+} from './lib/healthSync.ts';
 import { inferAgendaCategory, parseOfflineAgendaDirectives } from './lib/agendaHelpers.ts';
 import {
   clearGoogleSyncQueue,
@@ -397,6 +401,7 @@ function FinanceAppContent() {
   const [fitnessWorkouts, setFitnessWorkouts] = useState<FitnessWorkout[]>([]);
   const [fitnessCheckins, setFitnessCheckins] = useState<FitnessCheckin[]>([]);
   const [fitnessProfile, setFitnessProfile] = useState<FitnessProfile | null>(null);
+  const [healthShortcutDraft, setHealthShortcutDraft] = useState<HealthShortcutDraft | null>(null);
   const [goalContributions, setGoalContributions] = useState<GoalContribution[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [paymentReminders, setPaymentReminders] = useState<PaymentReminder[]>([]);
@@ -935,6 +940,21 @@ function FinanceAppContent() {
   }, [isUnlocked, autoLockPolicy, privacyVeilEnabled, pinLockAvailable]);
 
   useEffect(() => {
+    if (!authReady || !user || !isUnlocked || typeof window === 'undefined') return;
+    if (!window.location.search) return;
+    const draft = parseHealthShortcutUrl(window.location.search);
+    if (!draft) return;
+    setHealthShortcutDraft(draft);
+    setActiveSectionState('fitness');
+    try {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState(null, '', cleanUrl);
+    } catch {
+      // Ignore history errors on restricted browsers
+    }
+  }, [authReady, user, isUnlocked]);
+
+  useEffect(() => {
     if (!authReady || !user || !isUnlocked) {
       setTransactions([]);
       setBudgets([]);
@@ -943,6 +963,7 @@ function FinanceAppContent() {
       setFitnessWorkouts([]);
       setFitnessCheckins([]);
       setFitnessProfile(null);
+      setHealthShortcutDraft(null);
       setGoalContributions([]);
       setInvoices([]);
       setPaymentReminders([]);
@@ -3823,6 +3844,8 @@ function FinanceAppContent() {
                   setFloatingChatOpen(true);
                   setFloatingChatPrompt({ id: Date.now(), text: presetQuestion });
                 }}
+                shortcutDraft={healthShortcutDraft}
+                onConsumeShortcutDraft={() => setHealthShortcutDraft(null)}
               />
             )}
 
