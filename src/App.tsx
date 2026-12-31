@@ -408,6 +408,7 @@ function FinanceAppContent() {
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
   const [automationModalOpen, setAutomationModalOpen] = useState(false);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [hiddenCalendarEventIds, setHiddenCalendarEventIds] = useState<string[]>([]);
   const [calendarSyncedAt, setCalendarSyncedAt] = useState<string | null>(null);
   const [calendarConnectedInSession, setCalendarConnectedInSession] = useState(false);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -1275,14 +1276,22 @@ function FinanceAppContent() {
     [paymentReminders, transactions, invoices]
   );
 
+  const visibleCalendarEvents = useMemo(
+    () =>
+      hiddenCalendarEventIds.length === 0
+        ? calendarEvents
+        : calendarEvents.filter((ev) => !hiddenCalendarEventIds.includes(ev.id)),
+    [calendarEvents, hiddenCalendarEventIds]
+  );
+
   const calendarOverview = useMemo(
     () =>
       evaluateUpcomingCalendarEvents({
-        events: calendarEvents,
+        events: visibleCalendarEvents,
         syncedAt: calendarSyncedAt,
         connectedInSession: calendarConnectedInSession,
       }),
-    [calendarEvents, calendarSyncedAt, calendarConnectedInSession]
+    [visibleCalendarEvents, calendarSyncedAt, calendarConnectedInSession]
   );
 
   const automationOverview = useMemo(
@@ -1337,14 +1346,22 @@ function FinanceAppContent() {
           ? 'upsert_task'
           : 'upsert_event';
 
+      if (
+        item.externalCalendarId === 'builtin' ||
+        (item.externalId && item.externalId.startsWith('builtin-'))
+      ) {
+        return;
+      }
+
       if (op === 'delete' && !item.externalId) {
-        // Never existed remotely — just drop any pending upsert for this local item
-        const nextQueue = readGoogleSyncQueue(user.uid).filter((e) => e.itemId !== item.id);
-        const removed = readGoogleSyncQueue(user.uid).find((e) => e.itemId === item.id);
-        if (removed) {
-          removeGoogleSyncOp(user.uid, removed.id);
+        // Never existed remotely — drop all pending queued ops for this local item
+        const allQueued = readGoogleSyncQueue(user.uid);
+        for (const q of allQueued) {
+          if (q.itemId === item.id) {
+            removeGoogleSyncOp(user.uid, q.id);
+          }
         }
-        setGoogleSyncQueueCount(nextQueue.length);
+        setGoogleSyncQueueCount(readGoogleSyncQueue(user.uid).length);
         return;
       }
 
@@ -2126,10 +2143,53 @@ function FinanceAppContent() {
     [user, runMutation, queueOrPushAgendaGoogleOp]
   );
 
+  useEffect(() => {
+    if (!user) {
+      setHiddenCalendarEventIds([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`cely_hidden_cal_events_v1_${user.uid}`);
+      if (!raw) {
+        setHiddenCalendarEventIds([]);
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setHiddenCalendarEventIds(parsed.filter((v): v is string => typeof v === 'string'));
+      }
+    } catch {
+      setHiddenCalendarEventIds([]);
+    }
+  }, [user]);
+
+  const handleHideCalendarEvent = useCallback(
+    (eventId: string) => {
+      if (!user || !eventId) return;
+      setHiddenCalendarEventIds((prev) => {
+        if (prev.includes(eventId)) return prev;
+        const next = [...prev, eventId].slice(-500);
+        try {
+          localStorage.setItem(`cely_hidden_cal_events_v1_${user.uid}`, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [user]
+  );
+
   const handleDeleteAgendaItem = useCallback(
     async (item: AgendaItem) => {
       if (!user) return;
-      await runMutation(() => removeAgendaItem(user.uid, item.id));
+      const childSteps = agendaItemsRef.current.filter((x) => x.parentTaskId === item.id);
+      await runMutation(async () => {
+        await removeAgendaItem(user.uid, item.id);
+        for (const child of childSteps) {
+          await removeAgendaItem(user.uid, child.id).catch(() => {});
+        }
+      });
       if (item.externalId) {
         setCalendarEvents((prev) => {
           const next = prev.filter((ev) => ev.id !== item.externalId);
@@ -2140,8 +2200,62 @@ function FinanceAppContent() {
         });
       }
       queueOrPushAgendaGoogleOp('delete', item);
+      for (const child of childSteps) {
+        queueOrPushAgendaGoogleOp('delete', child);
+      }
     },
     [user, calendarSyncedAt, runMutation, queueOrPushAgendaGoogleOp]
+  );
+
+  const handleDeleteCalendarEvent = useCallback(
+    async (ev: CalendarEventItem) => {
+      if (!user) return;
+      const isBuiltin = ev.calendarId === 'builtin' || ev.id.startsWith('builtin-');
+      handleHideCalendarEvent(ev.id);
+
+      setCalendarEvents((prev) => {
+        const next = prev.filter((c) => c.id !== ev.id);
+        if (next.length !== prev.length && calendarSyncedAt) {
+          writeCachedCalendarEvents(user.uid, next, calendarSyncedAt);
+        }
+        return next;
+      });
+
+      const linkedLocal = agendaItemsRef.current.find(
+        (i) => i.externalId && i.externalId === ev.id
+      );
+      if (linkedLocal) {
+        await handleDeleteAgendaItem(linkedLocal);
+        return;
+      }
+
+      if (!isBuiltin && ev.isEditable) {
+        const syntheticItem: AgendaItem = {
+          id: `cal_${ev.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || Date.now()}`,
+          ownerId: user.uid,
+          kind: 'event',
+          title: ev.title,
+          description: ev.description || '',
+          category: 'personal',
+          priority: 'media',
+          date: ev.startDate,
+          startTime: ev.isAllDay ? '' : ev.startTimeLabel || '',
+          endTime: ev.isAllDay ? '' : ev.endTimeLabel || '',
+          completed: false,
+          recurrence: 'none',
+          source: 'google_calendar',
+          externalId: ev.id,
+          externalCalendarId: ev.calendarId || 'primary',
+          syncState: 'pending_delete',
+          location: ev.location || '',
+          parentTaskId: '',
+          completedAt: '',
+          updatedAtMs: Date.now(),
+        };
+        queueOrPushAgendaGoogleOp('delete', syntheticItem);
+      }
+    },
+    [user, calendarSyncedAt, handleHideCalendarEvent, handleDeleteAgendaItem, queueOrPushAgendaGoogleOp]
   );
 
   const handleUndoActionCard = useCallback(
@@ -3521,7 +3635,8 @@ function FinanceAppContent() {
             {activeSection === 'agenda' && (
               <AgendaSection
                 items={agendaItems}
-                calendarEvents={calendarEvents}
+                calendarEvents={visibleCalendarEvents}
+                hiddenCalendarEventIds={hiddenCalendarEventIds}
                 paymentReminders={paymentReminders}
                 isOnline={isOnline}
                 googleConnected={calendarConnectedInSession}
@@ -3537,6 +3652,16 @@ function FinanceAppContent() {
                 onUpdateItem={handleUpdateAgendaItem}
                 onToggleComplete={handleToggleAgendaItem}
                 onDeleteItem={handleDeleteAgendaItem}
+                onDeleteCalendarEvent={handleDeleteCalendarEvent}
+                onHideCalendarEvent={handleHideCalendarEvent}
+                onUpdatePaymentReminder={async (id, next) => {
+                  if (!user) return;
+                  await runMutation(() => updatePaymentReminder(user.uid, id, next));
+                }}
+                onRemovePaymentReminder={async (id) => {
+                  if (!user) return;
+                  await runMutation(() => removePaymentReminder(user.uid, id));
+                }}
                 onAskClaraDay={(prompt) => {
                   setFloatingChatOpen(true);
                   setFloatingChatPrompt({ id: Date.now(), text: prompt });

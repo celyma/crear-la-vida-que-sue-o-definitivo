@@ -32,7 +32,7 @@ import {
   type AgendaRecurrence,
   type PaymentReminder,
 } from '../../types.ts';
-import type { AgendaItemInput } from '../../lib/firestoreService.ts';
+import type { AgendaItemInput, PaymentReminderInput } from '../../lib/firestoreService.ts';
 import type { CalendarEventItem } from '../../lib/googleCalendar.ts';
 import {
   addDaysYmd,
@@ -75,6 +75,7 @@ const RECURRENCE_LABELS: Record<AgendaRecurrence, string> = {
 interface AgendaSectionProps {
   items: AgendaItem[];
   calendarEvents: CalendarEventItem[];
+  hiddenCalendarEventIds?: string[];
   paymentReminders: PaymentReminder[];
   isOnline: boolean;
   googleConnected: boolean;
@@ -90,6 +91,10 @@ interface AgendaSectionProps {
   onUpdateItem: (id: string, patch: Partial<AgendaItemInput>, existing?: AgendaItem) => Promise<void>;
   onToggleComplete: (item: AgendaItem) => Promise<void>;
   onDeleteItem: (item: AgendaItem) => Promise<void>;
+  onDeleteCalendarEvent?: (ev: CalendarEventItem) => Promise<void>;
+  onHideCalendarEvent?: (eventId: string) => void;
+  onUpdatePaymentReminder?: (id: string, input: PaymentReminderInput) => Promise<void>;
+  onRemovePaymentReminder?: (id: string) => Promise<void>;
   onAskClaraDay?: (prompt: string) => void;
 }
 
@@ -128,6 +133,7 @@ function isSameGoogleEvent(localItems: AgendaItem[], ev: CalendarEventItem): boo
 export function AgendaSection({
   items,
   calendarEvents,
+  hiddenCalendarEventIds = [],
   paymentReminders,
   isOnline,
   googleConnected,
@@ -143,11 +149,16 @@ export function AgendaSection({
   onUpdateItem,
   onToggleComplete,
   onDeleteItem,
+  onDeleteCalendarEvent,
+  onHideCalendarEvent,
+  onUpdatePaymentReminder,
+  onRemovePaymentReminder,
   onAskClaraDay,
 }: AgendaSectionProps) {
   const todayStr = getTodayDateStr();
   const [viewMode, setViewMode] = useState<AgendaViewMode>('month');
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [taskKindFilter, setTaskKindFilter] = useState<'all' | AgendaItemKind>('all');
   const [taskCategoryFilter, setTaskCategoryFilter] = useState<'all' | AgendaCategory>('all');
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
 
@@ -156,6 +167,7 @@ export function AgendaSection({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<AgendaItem | null>(null);
+  const [editingCalEvent, setEditingCalEvent] = useState<CalendarEventItem | null>(null);
   const [draft, setDraft] = useState<AgendaItemInput>({
     kind: 'event',
     title: '',
@@ -173,8 +185,23 @@ export function AgendaSection({
   const [manualCategoryPicked, setManualCategoryPicked] = useState(false);
   const [manualRecurrencePicked, setManualRecurrencePicked] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<AgendaItem | null>(null);
+
+  type DeleteTargetState =
+    | { type: 'item'; item: AgendaItem }
+    | { type: 'cal'; ev: CalendarEventItem }
+    | { type: 'reminder'; rem: PaymentReminder };
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTargetState | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [editingReminder, setEditingReminder] = useState<PaymentReminder | null>(null);
+  const [reminderDraft, setReminderDraft] = useState<PaymentReminderInput | null>(null);
+  const [savingReminder, setSavingReminder] = useState(false);
+  const [reminderError, setReminderError] = useState<string | null>(null);
+
+  const [statusFeedback, setStatusFeedback] = useState<{
+    tone: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   const [brainDumpText, setBrainDumpText] = useState('');
   const [brainDumpBusy, setBrainDumpBusy] = useState(false);
@@ -182,6 +209,20 @@ export function AgendaSection({
 
   const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
   const [splittingId, setSplittingId] = useState<string | null>(null);
+  const [newStepDrafts, setNewStepDrafts] = useState<Record<string, string>>({});
+  const [savingStepTaskId, setSavingStepTaskId] = useState<string | null>(null);
+
+  const showStatus = (tone: 'ok' | 'error', text: string) => {
+    setStatusFeedback({ tone, text });
+  };
+
+  useEffect(() => {
+    if (!statusFeedback || statusFeedback.tone !== 'ok') return;
+    const t = window.setTimeout(() => setStatusFeedback(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [statusFeedback]);
+
+  const hiddenCalIdSet = useMemo(() => new Set(hiddenCalendarEventIds), [hiddenCalendarEventIds]);
 
   const visibleItems = useMemo(
     () => items.filter((i) => i.syncState !== 'pending_delete'),
@@ -191,10 +232,13 @@ export function AgendaSection({
   const selectedYear = Number(selectedDate.slice(0, 4)) || new Date().getFullYear();
 
   const readOnlyCalendarEvents = useMemo(() => {
-    const base = calendarEvents.filter((ev) => !isSameGoogleEvent(visibleItems, ev));
+    const base = calendarEvents.filter(
+      (ev) => !hiddenCalIdSet.has(ev.id) && !isSameGoogleEvent(visibleItems, ev)
+    );
     const extras: CalendarEventItem[] = [];
     for (const yr of [selectedYear - 1, selectedYear, selectedYear + 1]) {
       for (const builtIn of getBuiltinSpecialEventsForYear(yr)) {
+        if (hiddenCalIdSet.has(builtIn.id)) continue;
         if (builtIn.kind === 'birthday' && isMyBirthdayCalendarEvent(builtIn)) {
           const hasBdayCal = base.some(
             (ev) => ev.startDate === builtIn.startDate && isMyBirthdayCalendarEvent(ev)
@@ -240,7 +284,7 @@ export function AgendaSection({
       }
     }
     return extras.length > 0 ? [...base, ...extras] : base;
-  }, [calendarEvents, visibleItems, selectedYear]);
+  }, [calendarEvents, visibleItems, selectedYear, hiddenCalIdSet]);
 
   useEffect(() => {
     if (!focusItemId) return;
@@ -392,7 +436,7 @@ export function AgendaSection({
     const prioOrder: Record<AgendaPriority, number> = { alta: 0, media: 1, baja: 2 };
     return visibleItems
       .filter((item) => !item.parentTaskId)
-      .filter((item) => item.kind === 'task' || item.kind === 'reminder' || item.kind === 'note')
+      .filter((item) => (taskKindFilter === 'all' ? true : item.kind === taskKindFilter))
       .filter((item) => taskCategoryFilter === 'all' || item.category === taskCategoryFilter)
       .filter((item) => showCompletedTasks || !item.completed)
       .sort((a, b) => {
@@ -404,7 +448,7 @@ export function AgendaSection({
         const db = b.date || '9999-99-99';
         return da.localeCompare(db);
       });
-  }, [visibleItems, taskCategoryFilter, showCompletedTasks]);
+  }, [visibleItems, taskKindFilter, taskCategoryFilter, showCompletedTasks]);
 
   const draftConflicts = useMemo(() => {
     if (!modalOpen || !draft.date || !draft.startTime) return [];
@@ -418,6 +462,7 @@ export function AgendaSection({
 
   const openCreateModal = (opts?: { kind?: AgendaItemKind; date?: string; startTime?: string }) => {
     setEditingItem(null);
+    setEditingCalEvent(null);
     setFormError(null);
     setManualCategoryPicked(false);
     setManualRecurrencePicked(false);
@@ -441,6 +486,7 @@ export function AgendaSection({
 
   const openEditModal = (item: AgendaItem) => {
     setEditingItem(item);
+    setEditingCalEvent(null);
     setFormError(null);
     setManualCategoryPicked(true);
     setManualRecurrencePicked(true);
@@ -459,6 +505,70 @@ export function AgendaSection({
       parentTaskId: item.parentTaskId,
     });
     setModalOpen(true);
+  };
+
+  const openEditCalendarEvent = (ev: CalendarEventItem) => {
+    const linked = visibleItems.find((i) => i.externalId && i.externalId === ev.id);
+    if (linked) {
+      openEditModal(linked);
+      return;
+    }
+    const special = matchSpecialCalendarEvent(ev);
+    const inferredCategory: AgendaCategory = isMyBirthdayCalendarEvent(ev)
+      ? 'cumpleanos'
+      : special?.category
+      ? special.category
+      : isDayOffCalendarEvent(ev)
+      ? 'franco'
+      : ev.kind === 'holiday'
+      ? 'feriado'
+      : ev.kind === 'birthday'
+      ? 'cumpleanos'
+      : inferAgendaCategory(`${ev.title} ${ev.description || ''}`);
+    const startTime = ev.isAllDay ? '' : ev.startTimeLabel || '';
+    const endTime = ev.isAllDay
+      ? ''
+      : ev.endTimeLabel || (startTime ? addHourToTime(startTime, 60) : '');
+
+    setEditingItem(null);
+    setEditingCalEvent(ev);
+    setFormError(null);
+    setManualCategoryPicked(true);
+    setManualRecurrencePicked(true);
+    setDraft({
+      kind: 'event',
+      title: ev.title,
+      description: ev.description || '',
+      category: inferredCategory,
+      priority: 'media',
+      date: ev.startDate || selectedDate,
+      startTime,
+      endTime,
+      completed: false,
+      recurrence:
+        ev.kind === 'birthday' || special !== null || ev.id.startsWith('builtin-')
+          ? 'yearly'
+          : 'none',
+      location: ev.location || '',
+      parentTaskId: '',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditReminderModal = (rem: PaymentReminder) => {
+    setEditingReminder(rem);
+    setReminderError(null);
+    setReminderDraft({
+      name: rem.name,
+      category: rem.category,
+      dueDay: rem.dueDay,
+      advanceDays: rem.advanceDays,
+      requiresInvoiceCheck: rem.requiresInvoiceCheck,
+      expectedAmount: rem.expectedAmount,
+      currency: rem.currency,
+      enabled: rem.enabled,
+      notes: rem.notes,
+    });
   };
 
   const computeAutoDraftPatch = (
@@ -503,9 +613,34 @@ export function AgendaSection({
           : draft.endTime || '';
       if (editingItem) {
         await onUpdateItem(editingItem.id, { ...draft, endTime: normalizedEnd }, editingItem);
+        showStatus('ok', 'Cambios guardados en tu Agenda.');
+      } else if (editingCalEvent) {
+        const isBuiltin =
+          editingCalEvent.calendarId === 'builtin' || editingCalEvent.id.startsWith('builtin-');
+        if (isBuiltin) {
+          onHideCalendarEvent?.(editingCalEvent.id);
+          await onCreateItem({
+            ...draft,
+            endTime: normalizedEnd,
+            source: 'local',
+            externalId: '',
+            externalCalendarId: '',
+          });
+        } else {
+          await onCreateItem({
+            ...draft,
+            endTime: normalizedEnd,
+            source: 'google_calendar',
+            externalId: editingCalEvent.id,
+            externalCalendarId: editingCalEvent.calendarId || 'primary',
+          });
+        }
+        showStatus('ok', 'Evento guardado y actualizado en tu Agenda.');
       } else {
         await onCreateItem({ ...draft, endTime: normalizedEnd });
+        showStatus('ok', 'Guardado en tu Agenda.');
       }
+      setEditingCalEvent(null);
       setModalOpen(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'No se pudo guardar en la Agenda.');
@@ -514,17 +649,98 @@ export function AgendaSection({
     }
   };
 
+  const handleSaveReminderModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingReminder || !reminderDraft || !onUpdatePaymentReminder) return;
+    if (!reminderDraft.name.trim()) {
+      setReminderError('Escribí un nombre para el vencimiento.');
+      return;
+    }
+    setSavingReminder(true);
+    setReminderError(null);
+    try {
+      await onUpdatePaymentReminder(editingReminder.id, {
+        ...reminderDraft,
+        name: reminderDraft.name.trim(),
+        dueDay: Math.min(31, Math.max(1, Math.round(Number(reminderDraft.dueDay) || 1))),
+        expectedAmount: Math.max(0, Number(reminderDraft.expectedAmount) || 0),
+      });
+      setEditingReminder(null);
+      setReminderDraft(null);
+      showStatus('ok', 'Vencimiento mensual actualizado.');
+    } catch (err) {
+      setReminderError(
+        err instanceof Error ? err.message : 'No se pudo guardar el vencimiento.'
+      );
+    } finally {
+      setSavingReminder(false);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await onDeleteItem(deleteTarget);
-      setDeleteTarget(null);
-      if (editingItem?.id === deleteTarget.id) {
-        setModalOpen(false);
+      if (deleteTarget.type === 'item') {
+        await onDeleteItem(deleteTarget.item);
+        if (editingItem?.id === deleteTarget.item.id) {
+          setModalOpen(false);
+        }
+        showStatus('ok', 'Se eliminó de tu Agenda.');
+      } else if (deleteTarget.type === 'cal') {
+        if (onDeleteCalendarEvent) {
+          await onDeleteCalendarEvent(deleteTarget.ev);
+        } else {
+          onHideCalendarEvent?.(deleteTarget.ev.id);
+        }
+        if (editingCalEvent?.id === deleteTarget.ev.id) {
+          setModalOpen(false);
+          setEditingCalEvent(null);
+        }
+        showStatus('ok', 'Evento quitado de tu Agenda.');
+      } else if (deleteTarget.type === 'reminder') {
+        if (onRemovePaymentReminder) {
+          await onRemovePaymentReminder(deleteTarget.rem.id);
+        }
+        if (editingReminder?.id === deleteTarget.rem.id) {
+          setEditingReminder(null);
+          setReminderDraft(null);
+        }
+        showStatus('ok', 'Vencimiento mensual eliminado.');
       }
+      setDeleteTarget(null);
+    } catch (err) {
+      showStatus(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo eliminar. Probá de nuevo.'
+      );
+      setDeleteTarget(null);
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleAddInlineSubStep = async (parent: AgendaItem) => {
+    const title = (newStepDrafts[parent.id] || '').trim();
+    if (!title) return;
+    setSavingStepTaskId(parent.id);
+    try {
+      await onCreateItem({
+        kind: 'task',
+        title,
+        category: parent.category,
+        priority: parent.priority,
+        date: parent.date || selectedDate,
+        parentTaskId: parent.id,
+        source: 'local',
+      });
+      setNewStepDrafts((prev) => ({ ...prev, [parent.id]: '' }));
+      setExpandedTaskIds((prev) => ({ ...prev, [parent.id]: true }));
+      showStatus('ok', 'Paso guardado.');
+    } catch (err) {
+      showStatus('error', err instanceof Error ? err.message : 'No se pudo guardar el paso.');
+    } finally {
+      setSavingStepTaskId(null);
     }
   };
 
@@ -661,7 +877,7 @@ export function AgendaSection({
             }
           }}
           title={`${getAgendaKindLabel(item.kind)}: ${item.title} (arrastrá para reprogramar)`}
-          className={`group relative flex items-center gap-3.5 sm:gap-4 rounded-2xl border-2 p-3 sm:p-3.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 shadow-[0_3px_0_rgba(74,46,27,0.09)] ${
+          className={`group relative flex flex-col min-[420px]:flex-row min-[420px]:items-center gap-2.5 sm:gap-4 rounded-2xl border-2 p-3 sm:p-3.5 cursor-grab active:cursor-grabbing transition-all text-left min-w-0 shadow-[0_3px_0_rgba(74,46,27,0.09)] ${
             item.completed
               ? 'bg-[#F5EFE0] border-[#4A2E1B]/20 text-[#7B583E] line-through opacity-75'
               : item.category === 'cancelacion'
@@ -673,63 +889,91 @@ export function AgendaSection({
               : `${cat.bg} border-[#4A2E1B]/35 ${cat.text}`
           }`}
         >
-          <div className="relative shrink-0">
-            <PhotoIllustrationImg
-              src={getAgendaItemIcon(item)}
-              alt={cat.label}
-              framed
-              className="w-20 h-20 sm:w-24 sm:h-24"
-            />
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+            <div className="relative shrink-0">
+              <PhotoIllustrationImg
+                src={getAgendaItemIcon(item)}
+                alt={cat.label}
+                framed
+                className="w-20 h-20 sm:w-24 sm:h-24"
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void onToggleComplete(item);
+                }}
+                aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
+                className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] shadow-xs flex items-center justify-center shrink-0 cursor-pointer hover:scale-110 transition-transform"
+              >
+                {item.completed ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
+                ) : isTask ? (
+                  <Circle className="w-4 h-4 text-[#7B583E]" />
+                ) : item.kind === 'reminder' ? (
+                  <Bell className="w-3.5 h-3.5 text-[#C5422D]" />
+                ) : (
+                  <Clock className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                )}
+              </button>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="text-[15px] sm:text-base font-display font-bold leading-snug line-clamp-2">
+                {item.title}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold">
+                {item.startTime && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFDF7]/85 border border-[#4A2E1B]/20 text-[#4A2E1B] font-bold">
+                    <Clock className="w-3 h-3" />
+                    {item.startTime}
+                    {item.endTime ? `–${item.endTime}` : ''}
+                  </span>
+                )}
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold border border-[#4A2E1B]/15 bg-[#FFFDF7]/80 text-[#4A2E1B]">
+                  {cat.label}
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${prio.badge}`}>
+                  {prio.label}
+                </span>
+                {item.location && (
+                  <span className="inline-flex items-center gap-0.5 opacity-85 truncate max-w-[180px]">
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{item.location}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-1.5 pt-2 min-[420px]:pt-0 border-t min-[420px]:border-t-0 border-[#4A2E1B]/10 shrink-0">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                void onToggleComplete(item);
+                openEditModal(item);
               }}
-              aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como completado'}
-              className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] shadow-xs flex items-center justify-center shrink-0 cursor-pointer hover:scale-110 transition-transform"
+              aria-label={`Editar ${item.title}`}
+              className="min-h-[34px] px-2.5 min-[420px]:px-0 min-[420px]:w-8 min-[420px]:h-8 rounded-full bg-[#FFFDF7]/90 hover:bg-[#FCE79C] border border-[#4A2E1B]/20 flex items-center justify-center gap-1 cursor-pointer text-[11px] font-display font-bold text-[#4A2E1B]"
             >
-              {item.completed ? (
-                <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
-              ) : isTask ? (
-                <Circle className="w-4 h-4 text-[#7B583E]" />
-              ) : item.kind === 'reminder' ? (
-                <Bell className="w-3.5 h-3.5 text-[#C5422D]" />
-              ) : (
-                <Clock className="w-3.5 h-3.5 text-[#4A2E1B]" />
-              )}
+              <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+              <span className="min-[420px]:hidden">Editar</span>
             </button>
-          </div>
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <p className="text-[15px] sm:text-base font-display font-bold leading-snug line-clamp-2">
-              {item.title}
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold">
-              {item.startTime && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFDF7]/85 border border-[#4A2E1B]/20 text-[#4A2E1B] font-bold">
-                  <Clock className="w-3 h-3" />
-                  {item.startTime}
-                  {item.endTime ? `–${item.endTime}` : ''}
-                </span>
-              )}
-              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold border border-[#4A2E1B]/15 bg-[#FFFDF7]/80 text-[#4A2E1B]">
-                {cat.label}
-              </span>
-              <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${prio.badge}`}>
-                {prio.label}
-              </span>
-              {item.location && (
-                <span className="inline-flex items-center gap-0.5 opacity-85 truncate max-w-[180px]">
-                  <MapPin className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{item.location}</span>
-                </span>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteTarget({ type: 'item', item });
+              }}
+              aria-label={`Eliminar ${item.title}`}
+              className="min-h-[34px] px-2.5 min-[420px]:px-0 min-[420px]:w-8 min-[420px]:h-8 rounded-full bg-[#FFFDF7]/90 hover:bg-[#FAD3CB] border border-[#4A2E1B]/20 flex items-center justify-center gap-1 cursor-pointer text-[11px] font-display font-bold text-[#C5422D]"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-[#C5422D]" />
+              <span className="min-[420px]:hidden">Borrar</span>
+            </button>
           </div>
           {item.syncState !== 'synced' && (
             <span
               title="Pendiente de sincronizar con Google Calendar"
-              className="absolute top-2.5 right-2.5 w-2.5 h-2.5 rounded-full bg-[#F58E3C] shrink-0"
+              className="absolute top-2 left-2 w-2.5 h-2.5 rounded-full bg-[#F58E3C] shrink-0"
             />
           )}
         </div>
@@ -810,6 +1054,19 @@ export function AgendaSection({
             {item.title}
           </span>
         </div>
+        {!compact && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDeleteTarget({ type: 'item', item });
+            }}
+            aria-label={`Eliminar ${item.title}`}
+            className="w-7 h-7 rounded-full hover:bg-[#FAD3CB] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-[#C5422D]" />
+          </button>
+        )}
         {item.syncState !== 'synced' && (
           <span
             title="Pendiente de sincronizar con Google Calendar"
@@ -885,6 +1142,27 @@ export function AgendaSection({
           </button>
         </div>
       </header>
+
+      {statusFeedback && (
+        <div
+          role="status"
+          className={`rounded-2xl border-2 px-3.5 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-between gap-2 ${
+            statusFeedback.tone === 'ok'
+              ? 'bg-[#E8F2DF] border-[#3C6E29]/35 text-[#2F5B22]'
+              : 'bg-[#FAD3CB] border-[#C5422D]/45 text-[#8C2819]'
+          }`}
+        >
+          <span>{statusFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusFeedback(null)}
+            aria-label="Cerrar aviso"
+            className="p-1 rounded-full hover:bg-black/5 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* BRIEFING STRIP ("Mi día de hoy") */}
       <section className="doodle-card p-3.5 sm:p-4 bg-[#FFF8E3] flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -979,7 +1257,7 @@ export function AgendaSection({
         <div
           role="tablist"
           aria-label="Vistas de agenda"
-          className="inline-flex items-center gap-1 p-1 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] w-full sm:w-auto overflow-x-auto"
+          className="grid grid-cols-2 min-[430px]:inline-flex items-center gap-1 p-1 rounded-2xl border-2 border-[#4A2E1B] bg-[#FFFDF7] w-full sm:w-auto"
         >
           {(
             [
@@ -998,7 +1276,7 @@ export function AgendaSection({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setViewMode(tab.id)}
-                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[38px] ${
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[40px] ${
                   active
                     ? 'bg-[#FCE79C] text-[#4A2E1B] border border-[#4A2E1B]/40'
                     : 'text-[#7B583E] hover:bg-[#FBF5E6]'
@@ -1233,9 +1511,15 @@ export function AgendaSection({
                             ? 'bg-[#FAD3CB]/70 border-[#A23220]/30 text-[#7A2F22]'
                             : 'bg-[#FBF5E6] border-[#4A2E1B]/20 text-[#4A2E1B]';
                           return (
-                          <div
+                          <button
                             key={ev.id}
-                            className={`flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[10.5px] font-semibold truncate border ${chipTone}`}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditCalendarEvent(ev);
+                            }}
+                            title={`Editar ${ev.title}`}
+                            className={`w-full text-left flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[10.5px] font-semibold truncate border cursor-pointer hover:brightness-95 ${chipTone}`}
                           >
                             <PhotoIllustrationImg
                               src={getCalendarEventIcon(ev)}
@@ -1243,7 +1527,7 @@ export function AgendaSection({
                               className="w-6 h-6 shrink-0 rounded-md"
                             />
                             <span className="truncate">{ev.title}</span>
-                          </div>
+                          </button>
                           );
                         })}
                       {totalEntries > 2 && (
@@ -1327,64 +1611,94 @@ export function AgendaSection({
                   return (
                     <div
                       key={item.id}
-                      className={`p-3 rounded-2xl border-2 flex items-center gap-3 transition-colors relative ${
+                      onClick={() => openEditModal(item)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openEditModal(item);
+                        }
+                      }}
+                      className={`p-3 rounded-2xl border-2 flex flex-col gap-2.5 transition-colors cursor-pointer ${
                         item.completed
                           ? 'bg-[#F5EFE0] border-[#4A2E1B]/15 opacity-75'
-                          : 'bg-[#FFFDF7] border-[#4A2E1B]/25'
+                          : 'bg-[#FFFDF7] border-[#4A2E1B]/25 hover:border-[#4A2E1B]/50'
                       }`}
                     >
-                      <div className="relative shrink-0">
-                        <PhotoIllustrationImg
-                          src={getAgendaItemIcon(item)}
-                          alt=""
-                          framed
-                          className="w-20 h-20"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void onToggleComplete(item)}
-                          aria-label={item.completed ? 'Marcar pendiente' : 'Marcar completado'}
-                          className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 cursor-pointer"
-                        >
-                          {item.completed ? (
-                            <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
-                          ) : (
-                            <Circle className="w-4 h-4 text-[#7B583E]" />
-                          )}
-                        </button>
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1.5 pr-6">
-                        <p
-                          className={`text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B] leading-snug ${
-                            item.completed ? 'line-through' : ''
-                          }`}
-                        >
-                          {item.title}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {item.startTime && (
-                            <span className="text-[11px] font-bold text-[#63442F] inline-flex items-center gap-0.5">
-                              <Clock className="w-3 h-3" />
-                              {item.startTime}
-                              {item.endTime ? `–${item.endTime}` : ''}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative shrink-0">
+                          <PhotoIllustrationImg
+                            src={getAgendaItemIcon(item)}
+                            alt=""
+                            framed
+                            className="w-20 h-20"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onToggleComplete(item);
+                            }}
+                            aria-label={item.completed ? 'Marcar pendiente' : 'Marcar completado'}
+                            className="absolute -top-1.5 -left-1.5 w-7 h-7 rounded-full bg-[#FFFDF7] border-2 border-[#4A2E1B] flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            {item.completed ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#3C6E29]" />
+                            ) : (
+                              <Circle className="w-4 h-4 text-[#7B583E]" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <p
+                            className={`text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B] leading-snug ${
+                              item.completed ? 'line-through' : ''
+                            }`}
+                          >
+                            {item.title}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {item.startTime && (
+                              <span className="text-[11px] font-bold text-[#63442F] inline-flex items-center gap-0.5">
+                                <Clock className="w-3 h-3" />
+                                {item.startTime}
+                                {item.endTime ? `–${item.endTime}` : ''}
+                              </span>
+                            )}
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${cat.bg} ${cat.text}`}>
+                              {cat.label}
                             </span>
-                          )}
-                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${cat.bg} ${cat.text}`}>
-                            {cat.label}
-                          </span>
-                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${prio.badge}`}>
-                            {prio.label}
-                          </span>
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${prio.badge}`}>
+                              {prio.label}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        aria-label="Editar"
-                        className="absolute top-2 right-2 p-1.5 rounded-full hover:bg-[#FCE79C] cursor-pointer shrink-0"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
-                      </button>
+                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#4A2E1B]/10">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditModal(item);
+                          }}
+                          className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteTarget({ type: 'item', item });
+                          }}
+                          className="doodle-pill-btn bg-[#FAD3CB]/70 hover:bg-[#FAD3CB] px-2.5 py-1 text-[11px] font-display font-bold text-[#A23220] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Borrar</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1392,21 +1706,57 @@ export function AgendaSection({
                 {selectedDayCalEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="p-2.5 min-[360px]:p-3 rounded-2xl border-2 border-[#4A2E1B]/20 bg-[#FBF5E6] flex items-center gap-2.5 min-[360px]:gap-3"
+                    onClick={() => openEditCalendarEvent(ev)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openEditCalendarEvent(ev);
+                      }
+                    }}
+                    className="p-2.5 min-[360px]:p-3 rounded-2xl border-2 border-[#4A2E1B]/20 hover:border-[#4A2E1B]/45 bg-[#FBF5E6] flex flex-col gap-2.5 cursor-pointer"
                   >
-                    <PhotoIllustrationImg
-                      src={getCalendarEventIcon(ev)}
-                      alt=""
-                      framed
-                      className="w-20 h-20 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B] leading-snug">
-                        {ev.title}
-                      </p>
-                      <p className="text-xs font-semibold text-[#7B583E]">
-                        Google Calendar {ev.startTimeLabel ? `· ${ev.startTimeLabel}` : '· Todo el día'}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-[360px]:gap-3 min-w-0">
+                      <PhotoIllustrationImg
+                        src={getCalendarEventIcon(ev)}
+                        alt=""
+                        framed
+                        className="w-20 h-20 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B] leading-snug">
+                          {ev.title}
+                        </p>
+                        <p className="text-xs font-semibold text-[#7B583E]">
+                          {ev.calendarId === 'builtin' ? 'Fecha especial' : 'Google Calendar'}{' '}
+                          {ev.startTimeLabel ? `· ${ev.startTimeLabel}` : '· Todo el día'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#4A2E1B]/10">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditCalendarEvent(ev);
+                        }}
+                        className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                        <span>Editar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget({ type: 'cal', ev });
+                        }}
+                        className="doodle-pill-btn bg-[#FAD3CB]/70 hover:bg-[#FAD3CB] px-2.5 py-1 text-[11px] font-display font-bold text-[#A23220] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Borrar</span>
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1414,20 +1764,46 @@ export function AgendaSection({
                 {selectedDayPayReminders.map((r) => (
                   <div
                     key={r.id}
-                    className="p-2.5 min-[360px]:p-3 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex items-center gap-2.5 min-[360px]:gap-3"
+                    className="p-2.5 min-[360px]:p-3 rounded-2xl border-2 border-[#C5422D]/30 bg-[#FAD3CB]/45 flex flex-col gap-2.5"
                   >
-                    <PhotoIllustrationImg
-                      src={ILLUSTRATIONS.avisos}
-                      alt=""
-                      framed
-                      className="w-20 h-20 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B]">{r.name}</p>
-                      <p className="text-xs font-semibold text-[#7A2F22]">
-                        Vencimiento mensual · {r.category}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-[360px]:gap-3 min-w-0">
+                      <PhotoIllustrationImg
+                        src={ILLUSTRATIONS.avisos}
+                        alt=""
+                        framed
+                        className="w-20 h-20 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-sm sm:text-[15px] font-display font-bold text-[#4A2E1B]">{r.name}</p>
+                        <p className="text-xs font-semibold text-[#7A2F22]">
+                          Vencimiento mensual · {r.category}
+                        </p>
+                      </div>
                     </div>
+                    {(onUpdatePaymentReminder || onRemovePaymentReminder) && (
+                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#C5422D]/20">
+                        {onUpdatePaymentReminder && (
+                          <button
+                            type="button"
+                            onClick={() => openEditReminderModal(r)}
+                            className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                            <span>Editar</span>
+                          </button>
+                        )}
+                        {onRemovePaymentReminder && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ type: 'reminder', rem: r })}
+                            className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-2.5 py-1 text-[11px] font-display font-bold text-[#A23220] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Borrar</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1510,7 +1886,20 @@ export function AgendaSection({
                   {dayCal.map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex items-center gap-2.5 rounded-xl bg-[#FBF5E6] border border-[#4A2E1B]/20 p-2 text-xs font-semibold text-[#4A2E1B]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditCalendarEvent(ev);
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openEditCalendarEvent(ev);
+                        }
+                      }}
+                      className="flex items-center gap-2 rounded-xl bg-[#FBF5E6] border border-[#4A2E1B]/20 hover:border-[#4A2E1B]/45 p-2 text-xs font-semibold text-[#4A2E1B] cursor-pointer"
                     >
                       <PhotoIllustrationImg
                         src={getCalendarEventIcon(ev)}
@@ -1518,7 +1907,18 @@ export function AgendaSection({
                         framed
                         className="w-12 h-12 shrink-0"
                       />
-                      <span className="line-clamp-2 leading-snug">{ev.title}</span>
+                      <span className="line-clamp-2 leading-snug flex-1 min-w-0">{ev.title}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget({ type: 'cal', ev });
+                        }}
+                        aria-label={`Eliminar ${ev.title}`}
+                        className="w-7 h-7 rounded-full hover:bg-[#FAD3CB] flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-[#C5422D]" />
+                      </button>
                     </div>
                   ))}
                   {dayItems.length === 0 && dayCal.length === 0 && (
@@ -1606,21 +2006,56 @@ export function AgendaSection({
                   {selectedDayCalEvents.map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex items-center gap-3.5 p-2.5 rounded-2xl border-2 border-[#4A2E1B]/15 bg-[#FBF5E6]"
+                      onClick={() => openEditCalendarEvent(ev)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openEditCalendarEvent(ev);
+                        }
+                      }}
+                      className="flex flex-col gap-2.5 p-2.5 rounded-2xl border-2 border-[#4A2E1B]/15 hover:border-[#4A2E1B]/45 bg-[#FBF5E6] cursor-pointer"
                     >
-                      <PhotoIllustrationImg
-                        src={getCalendarEventIcon(ev)}
-                        alt=""
-                        framed
-                        className="w-20 h-20 sm:w-[88px] sm:h-[88px] shrink-0"
-                      />
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="text-[15px] font-display font-bold text-[#4A2E1B] leading-snug line-clamp-2">
-                          {ev.title}
-                        </p>
-                        <p className="text-xs font-semibold text-[#7B583E]">
-                          {ev.startTimeLabel || 'Todo el día'}
-                        </p>
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <PhotoIllustrationImg
+                          src={getCalendarEventIcon(ev)}
+                          alt=""
+                          framed
+                          className="w-20 h-20 sm:w-[88px] sm:h-[88px] shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="text-[15px] font-display font-bold text-[#4A2E1B] leading-snug line-clamp-2">
+                            {ev.title}
+                          </p>
+                          <p className="text-xs font-semibold text-[#7B583E]">
+                            {ev.startTimeLabel || 'Todo el día'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#4A2E1B]/10">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditCalendarEvent(ev);
+                          }}
+                          className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FCE79C] px-2.5 py-1 text-[11px] font-display font-bold inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteTarget({ type: 'cal', ev });
+                          }}
+                          className="doodle-pill-btn bg-[#FAD3CB]/70 hover:bg-[#FAD3CB] px-2.5 py-1 text-[11px] font-display font-bold text-[#A23220] inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Borrar</span>
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1700,6 +2135,32 @@ export function AgendaSection({
               </button>
             </div>
           </form>
+
+          {/* Kind Filter Strip (Tasks, Events, Reminders, Notes) */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'Todo' },
+                { id: 'task', label: 'Tareas' },
+                { id: 'event', label: 'Eventos' },
+                { id: 'reminder', label: 'Recordatorios' },
+                { id: 'note', label: 'Notas' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTaskKindFilter(opt.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-display font-bold border-2 cursor-pointer transition-colors min-h-[34px] ${
+                  taskKindFilter === opt.id
+                    ? 'bg-[#4A2E1B] border-[#4A2E1B] text-[#FFFDF7]'
+                    : 'bg-[#FFFDF7] border-[#4A2E1B]/20 text-[#7B583E] hover:border-[#4A2E1B]/45'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
           {/* Category Filters */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -1856,7 +2317,7 @@ export function AgendaSection({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDeleteTarget(task)}
+                          onClick={() => setDeleteTarget({ type: 'item', item: task })}
                           aria-label="Eliminar"
                           className="p-2 rounded-full hover:bg-[#FAD3CB] cursor-pointer"
                         >
@@ -1865,43 +2326,97 @@ export function AgendaSection({
                       </div>
                     </div>
 
-                    {subSteps.length > 0 && (
-                      <div className="pl-9 space-y-1.5 border-t border-[#4A2E1B]/10 pt-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedTaskIds((prev) => ({ ...prev, [task.id]: !isExpanded }))
-                          }
-                          className="text-xs font-display font-bold text-[#7B583E] hover:text-[#4A2E1B] cursor-pointer"
-                        >
-                          {subSteps.filter((s) => s.completed).length}/{subSteps.length} pasos completados{' '}
-                          {isExpanded ? '▴' : '▾'}
-                        </button>
-                        {isExpanded && (
-                          <div className="space-y-1">
+                    {(subSteps.length > 0 || task.kind === 'task') && (
+                      <div className="pl-2 sm:pl-9 space-y-2 border-t border-[#4A2E1B]/10 pt-2">
+                        {subSteps.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedTaskIds((prev) => ({ ...prev, [task.id]: !isExpanded }))
+                            }
+                            className="text-xs font-display font-bold text-[#7B583E] hover:text-[#4A2E1B] cursor-pointer"
+                          >
+                            {subSteps.filter((s) => s.completed).length}/{subSteps.length} pasos completados{' '}
+                            {isExpanded ? '▴' : '▾'}
+                          </button>
+                        )}
+                        {(isExpanded || subSteps.length === 0) && task.kind === 'task' && (
+                          <div className="space-y-1.5">
                             {subSteps.map((step) => (
-                              <button
+                              <div
                                 key={step.id}
-                                type="button"
-                                onClick={() => void onToggleComplete(step)}
-                                className="w-full flex items-center gap-2 text-left text-xs py-1 px-2 rounded-xl hover:bg-[#FBF5E6] cursor-pointer"
+                                className="flex items-center gap-1.5 py-1 px-2 rounded-xl hover:bg-[#FBF5E6]"
                               >
-                                {step.completed ? (
-                                  <Check className="w-4 h-4 text-[#3C6E29] shrink-0" />
-                                ) : (
-                                  <Circle className="w-4 h-4 text-[#7B583E] shrink-0" />
-                                )}
-                                <span
-                                  className={
-                                    step.completed
-                                      ? 'line-through text-[#7B583E]'
-                                      : 'text-[#4A2E1B] font-semibold'
-                                  }
+                                <button
+                                  type="button"
+                                  onClick={() => void onToggleComplete(step)}
+                                  className="flex-1 flex items-center gap-2 text-left text-xs min-w-0 cursor-pointer"
                                 >
-                                  {step.title}
-                                </span>
-                              </button>
+                                  {step.completed ? (
+                                    <Check className="w-4 h-4 text-[#3C6E29] shrink-0" />
+                                  ) : (
+                                    <Circle className="w-4 h-4 text-[#7B583E] shrink-0" />
+                                  )}
+                                  <span
+                                    className={`min-w-0 break-words ${
+                                      step.completed
+                                        ? 'line-through text-[#7B583E]'
+                                        : 'text-[#4A2E1B] font-semibold'
+                                    }`}
+                                  >
+                                    {step.title}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(step)}
+                                  aria-label={`Editar paso ${step.title}`}
+                                  className="p-1.5 rounded-full hover:bg-[#FCE79C] cursor-pointer shrink-0"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-[#4A2E1B]" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget({ type: 'item', item: step })}
+                                  aria-label={`Eliminar paso ${step.title}`}
+                                  className="p-1.5 rounded-full hover:bg-[#FAD3CB] cursor-pointer shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-[#C5422D]" />
+                                </button>
+                              </div>
                             ))}
+
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <input
+                                type="text"
+                                value={newStepDrafts[task.id] || ''}
+                                onChange={(e) =>
+                                  setNewStepDrafts((prev) => ({
+                                    ...prev,
+                                    [task.id]: e.target.value,
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleAddInlineSubStep(task);
+                                  }
+                                }}
+                                placeholder="+ Agregar paso..."
+                                className="flex-1 min-w-0 rounded-xl border border-[#4A2E1B]/25 bg-[#FFFDF7] px-2.5 py-1.5 text-xs text-[#4A2E1B] focus:outline-none focus:border-[#4A2E1B]"
+                              />
+                              <button
+                                type="button"
+                                disabled={
+                                  savingStepTaskId === task.id ||
+                                  !(newStepDrafts[task.id] || '').trim()
+                                }
+                                onClick={() => void handleAddInlineSubStep(task)}
+                                className="doodle-pill-btn bg-[#E8F2DF] hover:bg-[#D8EAC8] px-2.5 py-1.5 text-[11px] font-display font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                Guardar
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1943,7 +2458,7 @@ export function AgendaSection({
                   className="w-20 h-20 sm:w-24 sm:h-24 shrink-0"
                 />
                 <h2 className="font-display font-bold text-lg sm:text-xl text-[#4A2E1B]">
-                  {editingItem ? 'Editar en tu Agenda' : 'Nuevo en tu Agenda'}
+                  {editingItem || editingCalEvent ? 'Editar en tu Agenda' : 'Nuevo en tu Agenda'}
                 </h2>
               </div>
               <button
@@ -2206,7 +2721,176 @@ export function AgendaSection({
               {editingItem ? (
                 <button
                   type="button"
-                  onClick={() => setDeleteTarget(editingItem)}
+                  onClick={() => setDeleteTarget({ type: 'item', item: editingItem })}
+                  className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-3.5 py-2 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              ) : editingCalEvent ? (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget({ type: 'cal', ev: editingCalEvent })}
+                  className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-3.5 py-2 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCalEvent(null);
+                    setModalOpen(false);
+                  }}
+                  className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 py-2 text-xs font-display font-bold cursor-pointer min-h-[40px]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-60 min-h-[40px]"
+                >
+                  {saving
+                    ? 'Guardando...'
+                    : editingItem || editingCalEvent
+                    ? 'Guardar cambios'
+                    : 'Guardar'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* PAYMENT REMINDER EDIT MODAL */}
+      {editingReminder && reminderDraft && (
+        <div
+          className="fixed modal-overlay-vv z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#4A2E1B]/45 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingReminder) {
+              setEditingReminder(null);
+              setReminderDraft(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleSaveReminderModal}
+            className="doodle-card modal-card-vv w-full max-w-md overflow-y-auto overscroll-contain rounded-b-none sm:rounded-[26px] p-4 sm:p-6 space-y-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <PhotoIllustrationImg
+                  src={ILLUSTRATIONS.avisos}
+                  alt=""
+                  framed
+                  className="w-16 h-16 shrink-0"
+                />
+                <h2 className="font-display font-bold text-lg text-[#4A2E1B]">
+                  Editar vencimiento
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingReminder(null);
+                  setReminderDraft(null);
+                }}
+                className="w-9 h-9 rounded-full border-2 border-[#4A2E1B] bg-[#FBF5E6] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4 text-[#4A2E1B]" />
+              </button>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-display font-bold text-[#4A2E1B]">Nombre *</span>
+              <input
+                type="text"
+                required
+                value={reminderDraft.name}
+                onChange={(e) =>
+                  setReminderDraft((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                }
+                className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2 text-sm text-[#4A2E1B]"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">Día del mes</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={reminderDraft.dueDay}
+                  onChange={(e) =>
+                    setReminderDraft((prev) =>
+                      prev ? { ...prev, dueDay: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-display font-bold text-[#4A2E1B]">
+                  Monto estimado
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={reminderDraft.expectedAmount}
+                  onChange={(e) =>
+                    setReminderDraft((prev) =>
+                      prev ? { ...prev, expectedAmount: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3 py-2 text-sm text-[#4A2E1B]"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-display font-bold text-[#4A2E1B]">Notas</span>
+              <textarea
+                rows={2}
+                value={reminderDraft.notes}
+                onChange={(e) =>
+                  setReminderDraft((prev) => (prev ? { ...prev, notes: e.target.value } : prev))
+                }
+                className="w-full rounded-2xl border-2 border-[#4A2E1B]/30 bg-[#FFFDF7] px-3.5 py-2 text-sm text-[#4A2E1B]"
+              />
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-[#4A2E1B] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={reminderDraft.enabled}
+                onChange={(e) =>
+                  setReminderDraft((prev) =>
+                    prev ? { ...prev, enabled: e.target.checked } : prev
+                  )
+                }
+                className="w-4 h-4 accent-[#4A2E1B]"
+              />
+              Aviso activo cada mes
+            </label>
+
+            {reminderError && <p className="text-xs font-bold text-[#C5422D]">{reminderError}</p>}
+
+            <div className="modal-footer-sticky flex flex-wrap items-center justify-between gap-2">
+              {onRemovePaymentReminder ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeleteTarget({ type: 'reminder', rem: editingReminder })
+                  }
                   className="doodle-pill-btn bg-[#FAD3CB] hover:bg-[#F5B5A8] px-3.5 py-2 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[40px]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -2218,17 +2902,20 @@ export function AgendaSection({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  onClick={() => {
+                    setEditingReminder(null);
+                    setReminderDraft(null);
+                  }}
                   className="doodle-pill-btn bg-[#FFFDF7] hover:bg-[#FBF5E6] px-4 py-2 text-xs font-display font-bold cursor-pointer min-h-[40px]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-5 py-2 text-xs sm:text-sm font-display font-bold cursor-pointer disabled:opacity-60 min-h-[40px]"
+                  disabled={savingReminder}
+                  className="doodle-pill-btn bg-[#FCE79C] hover:bg-[#F6D55C] px-4 py-2 text-xs font-display font-bold cursor-pointer disabled:opacity-60 min-h-[40px]"
                 >
-                  {saving ? 'Guardando...' : editingItem ? 'Guardar cambios' : 'Agregar'}
+                  {savingReminder ? 'Guardando...' : 'Guardar cambios'}
                 </button>
               </div>
             </div>
@@ -2238,14 +2925,37 @@ export function AgendaSection({
 
       <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="¿Eliminar de tu Agenda?"
-        message={`Se quitará "${deleteTarget?.title || ''}" de tu calendario local${
-          deleteTarget?.externalId ? ' y también de Google Calendar/Tasks al sincronizar' : ''
-        }.`}
+        title={
+          deleteTarget?.type === 'reminder'
+            ? '¿Eliminar vencimiento?'
+            : '¿Eliminar de tu Agenda?'
+        }
+        message={
+          deleteTarget?.type === 'item'
+            ? `Se quitará "${deleteTarget.item.title}" de tu agenda${
+                (subStepsByParent.get(deleteTarget.item.id)?.length || 0) > 0
+                  ? ` junto con sus ${subStepsByParent.get(deleteTarget.item.id)?.length} pasos`
+                  : ''
+              }${
+                deleteTarget.item.externalId &&
+                !deleteTarget.item.externalId.startsWith('builtin-')
+                  ? ' y también de Google Calendar/Tasks al sincronizar'
+                  : ''
+              }.`
+            : deleteTarget?.type === 'cal'
+            ? `Se quitará "${deleteTarget.ev.title}" de tu calendario${
+                deleteTarget.ev.isEditable && deleteTarget.ev.calendarId !== 'builtin'
+                  ? ' y también de Google Calendar al sincronizar'
+                  : ''
+              }.`
+            : deleteTarget?.type === 'reminder'
+            ? `Se quitará el vencimiento mensual "${deleteTarget.rem.name}".`
+            : ''
+        }
         confirmLabel="Sí, eliminar"
         danger
         busy={deleting}
-        illustration={ILLUSTRATIONS.agenda}
+        illustration={deleteTarget?.type === 'reminder' ? ILLUSTRATIONS.avisos : ILLUSTRATIONS.agenda}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />

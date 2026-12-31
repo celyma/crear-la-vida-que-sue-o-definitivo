@@ -839,18 +839,18 @@ export function FitnessSection({
       {/* Native Pinned Top Bar (changes cleanly between hub & sub-views) */}
       <header className="shrink-0 z-20 pt-0.5 pb-2 space-y-2.5">
         {activeView === 'resumen' ? (
-          <div className="rounded-[26px] bg-[#FFFDF7] border border-[#4A2E1B]/12 px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5 min-w-0">
+          <div className="rounded-[26px] bg-[#FFFDF7] border border-[#4A2E1B]/12 px-3.5 py-3 sm:px-5 sm:py-4 flex flex-col min-[410px]:flex-row min-[410px]:items-center min-[410px]:justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <IllustrationImg
                 src={ILLUSTRATIONS.cuidadoPersonal}
                 alt="Cuidado personal"
                 className="w-16 h-16 sm:w-[76px] sm:h-[76px] shrink-0"
               />
               <div className="min-w-0">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#4A2E1B] leading-tight truncate">
+                <h1 className="font-display text-lg min-[360px]:text-xl sm:text-2xl font-bold text-[#4A2E1B] leading-tight">
                   Cuidado personal
                 </h1>
-                <p className="text-xs sm:text-sm text-[#7A5B44] truncate mt-0.5 tabular-nums">
+                <p className="text-xs sm:text-sm text-[#7A5B44] mt-0.5 tabular-nums leading-snug">
                   {weeklySessionCount === 0
                     ? 'Tu espacio de cuerpo, calma y avances'
                     : `${weeklySessionCount} ${
@@ -864,10 +864,10 @@ export function FitnessSection({
               type="button"
               onClick={() => openNewWorkoutModal('gym')}
               aria-label="Registrar sesión"
-              className="min-h-[44px] px-3.5 sm:px-4 rounded-2xl bg-[#4A2E1B] hover:bg-[#5E3B23] text-[#FFFDF7] text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-transform cursor-pointer"
+              className="w-full min-[410px]:w-auto min-h-[44px] px-3.5 sm:px-4 rounded-2xl bg-[#4A2E1B] hover:bg-[#5E3B23] text-[#FFFDF7] text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-transform cursor-pointer"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span className="hidden min-[380px]:inline">Registrar</span>
+              <span>Registrar</span>
             </button>
           </div>
         ) : (
@@ -944,14 +944,14 @@ export function FitnessSection({
                 type="button"
                 onClick={() => navigateView(tab.id)}
                 aria-current={activeView === tab.id ? 'page' : undefined}
-                className={`min-h-[42px] px-1.5 rounded-xl flex items-center justify-center gap-1.5 text-xs sm:text-[13px] font-display font-bold whitespace-nowrap transition-all cursor-pointer active:scale-[0.98] ${
+                className={`min-h-[46px] min-[390px]:min-h-[42px] px-1 min-[390px]:px-1.5 py-1.5 min-[390px]:py-0 rounded-xl flex flex-col min-[390px]:flex-row items-center justify-center gap-0.5 min-[390px]:gap-1.5 text-[10.5px] min-[390px]:text-xs sm:text-[13px] font-display font-bold whitespace-nowrap transition-all cursor-pointer active:scale-[0.98] ${
                   active
                     ? 'bg-[#FFFDF7] text-[#4A2E1B] shadow-[0_1px_3px_rgba(74,46,27,0.12)]'
                     : 'text-[#7A5B44] hover:text-[#4A2E1B]'
                 }`}
               >
                 {tab.icon}
-                <span className="truncate">{tab.label}</span>
+                <span className="truncate max-w-full">{tab.label}</span>
               </button>
             );
           })}
@@ -1021,7 +1021,7 @@ export function FitnessSection({
 
           {/* 2x2 Tactile Habit Action Tiles */}
           <section aria-label="Registro rápido de hábitos">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 min-[355px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               <HabitTile
                 label="Gym / Fuerza"
                 done={summary.weekGymCount}
@@ -1153,12 +1153,12 @@ export function FitnessSection({
                   return (
                     <div
                       key={w.id}
-                      className="px-3.5 py-3 flex items-center gap-3 hover:bg-[#FBF5E6]/70 transition-colors"
+                      className="px-3.5 py-3 flex flex-wrap items-center gap-2.5 sm:gap-3 hover:bg-[#FBF5E6]/70 transition-colors"
                     >
                       <button
                         type="button"
                         onClick={() => openEditWorkoutModal(w)}
-                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        className="flex items-center gap-3 min-w-0 flex-1 basis-[180px] text-left cursor-pointer"
                       >
                         <StickerThumb
                           src={getStickerForActivity(w.activity)}
@@ -1398,11 +1398,11 @@ export function FitnessSection({
                       const confirming = confirmDeleteWorkoutId === w.id;
                       return (
                         <article key={w.id} className="p-4 flex flex-col gap-2">
-                          <div className="flex items-start gap-3">
+                          <div className="flex flex-wrap items-start gap-2.5 sm:gap-3">
                             <button
                               type="button"
                               onClick={() => openEditWorkoutModal(w)}
-                              className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                              className="flex items-start gap-3 min-w-0 flex-1 basis-[180px] text-left cursor-pointer"
                             >
                               <StickerThumb
                                 src={getStickerForActivity(w.activity)}
@@ -1597,11 +1597,11 @@ export function FitnessSection({
                 {checkins.map((c) => {
                   const confirming = confirmDeleteCheckinId === c.id;
                   return (
-                    <article key={c.id} className="p-4 flex items-start gap-3">
+                    <article key={c.id} className="p-4 flex flex-wrap items-start gap-2.5 sm:gap-3">
                       <button
                         type="button"
                         onClick={() => openEditCheckinModal(c)}
-                        className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        className="flex items-start gap-3 min-w-0 flex-1 basis-[180px] text-left cursor-pointer"
                       >
                         <StickerThumb src={STICKER_MEDIDAS} alt="Control" className="w-11 h-11" />
                         <div className="min-w-0 flex-1">
@@ -1677,7 +1677,7 @@ export function FitnessSection({
         <form onSubmit={handleSavePlan} className="space-y-4">
           <section className="rounded-[26px] bg-[#FFFDF7] border border-[#4A2E1B]/12 p-4 sm:p-5 space-y-3">
             <h2 className="text-sm font-display font-bold text-[#4A2E1B]">Tu cuerpo y metas</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 gap-3">
               <label className="block text-xs font-semibold text-[#7A5B44]">
                 Altura (cm)
                 <input
@@ -1950,7 +1950,7 @@ export function FitnessSection({
 
               <div>
                 <div className="text-xs font-semibold text-[#4A2E1B] mb-1.5">Actividad</div>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-1.5">
                   {ACTIVITY_ORDER.map((act) => {
                     const meta = FITNESS_ACTIVITY_META[act];
                     const active = wkActivity === act;
@@ -1983,8 +1983,8 @@ export function FitnessSection({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs font-semibold text-[#4A2E1B] col-span-2">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
+                <label className="block text-xs font-semibold text-[#4A2E1B] min-[360px]:col-span-2">
                   Título
                   <input
                     type="text"
@@ -2201,7 +2201,7 @@ export function FitnessSection({
             </div>
 
             <div className="overflow-y-auto overscroll-contain p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <label className="block text-xs font-semibold text-[#4A2E1B]">
                   Fecha
                   <input
