@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 
-const MIN_ZOOM = 0.6;
-const MAX_ZOOM = 3.0;
-const SOFT_OVERSTRETCH = 0.12;
-const SNAP_EPSILON = 0.06;
+const MIN_ZOOM = 0.65;
+const MAX_ZOOM = 2.8;
+const SOFT_OVERSTRETCH = 0.1;
+const SNAP_EPSILON = 0.07;
 const STEP_ZOOM = 0.2;
-const SETTLE_MS = 200;
+const SETTLE_MS = 190;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -16,13 +16,20 @@ function clamp(value: number, min: number, max: number): number {
 function rubberBand(value: number, min: number, max: number): number {
   if (value < min) {
     const over = min - value;
-    return min - Math.min(SOFT_OVERSTRETCH, over * 0.28);
+    return min - Math.min(SOFT_OVERSTRETCH, over * 0.25);
   }
   if (value > max) {
     const over = value - max;
-    return max + Math.min(SOFT_OVERSTRETCH, over * 0.28);
+    return max + Math.min(SOFT_OVERSTRETCH, over * 0.25);
   }
   return value;
+}
+
+function getBaseViewport(): { vw: number; vh: number } {
+  const de = document.documentElement;
+  const vw = Math.max(1, de.clientWidth || window.innerWidth);
+  const vh = Math.max(1, de.clientHeight || window.innerHeight);
+  return { vw, vh };
 }
 
 function getTouchDistance(t1: Touch, t2: Touch): number {
@@ -44,26 +51,28 @@ function findTouchById(list: TouchList, id: number | null): Touch | null {
   return null;
 }
 
-function computePanForZoom(
-  panX: number,
-  panY: number,
+/**
+ * Computes pan bounds for ANY (zoom, layoutZoom) pair.
+ * Because #root's CSS box is (vw / layoutZoom) x (vh / layoutZoom):
+ * - renderedW = (vw / layoutZoom) * zoom
+ * - When renderedW <= vw, content stays centered (0 when zoom === layoutZoom!)
+ * - When renderedW > vw, pan stays strictly inside [vw - renderedW, 0] with zero empty gaps.
+ */
+function computePan(
+  rawPanX: number,
+  rawPanY: number,
   zoom: number,
+  layoutZoom: number,
   vw: number,
   vh: number
 ): { x: number; y: number } {
-  if (zoom <= 1) {
-    // Perfectly continuous at zoom === 1 (returns 0, 0) and centers smoothly when zoomed out
-    return {
-      x: (vw - vw * zoom) / 2,
-      y: (vh - vh * zoom) / 2,
-    };
-  }
-  const minX = vw - vw * zoom;
-  const minY = vh - vh * zoom;
-  return {
-    x: clamp(panX, minX, 0),
-    y: clamp(panY, minY, 0),
-  };
+  const renderedW = (vw / layoutZoom) * zoom;
+  const renderedH = (vh / layoutZoom) * zoom;
+  const x =
+    renderedW <= vw + 0.5 ? (vw - renderedW) / 2 : clamp(rawPanX, vw - renderedW, 0);
+  const y =
+    renderedH <= vh + 0.5 ? (vh - renderedH) / 2 : clamp(rawPanY, vh - renderedH, 0);
+  return { x, y };
 }
 
 function isZoomUiTarget(target: EventTarget | null): boolean {
@@ -113,8 +122,10 @@ export function TouchZoomController() {
 
     const state = {
       zoom: 1,
+      layoutZoom: 1,
       panX: 0,
       panY: 0,
+      animating: false,
       pinching: false,
       pinchId1: null as number | null,
       pinchId2: null as number | null,
@@ -137,33 +148,84 @@ export function TouchZoomController() {
         window.clearTimeout(state.settleTimer);
         state.settleTimer = 0;
       }
+      state.animating = false;
+    };
+
+    const resetRootStylesClean = () => {
+      root.style.transition = '';
+      root.style.transform = '';
+      root.style.transformOrigin = '';
+      root.style.width = '';
+      root.style.height = '';
+      root.style.maxWidth = '';
+      root.style.maxHeight = '';
+      root.style.willChange = '';
+    };
+
+    /**
+     * Reads the live on-screen transform matrix when a new gesture interrupts an animation,
+     * so pinching again never jumps visually.
+     */
+    const syncStateFromComputedTransform = () => {
+      if (!state.animating) return;
+      clearTransitionTimer();
+      const computed = window.getComputedStyle(root).transform;
+      root.style.transition = '';
+      if (computed && computed !== 'none') {
+        try {
+          const m = new DOMMatrixReadOnly(computed);
+          if (Number.isFinite(m.a) && m.a > 0.2) {
+            const { vw, vh } = getBaseViewport();
+            state.zoom = clamp(m.a, MIN_ZOOM - SOFT_OVERSTRETCH, MAX_ZOOM + SOFT_OVERSTRETCH);
+            const clamped = computePan(m.e, m.f, state.zoom, state.layoutZoom, vw, vh);
+            state.panX = clamped.x;
+            state.panY = clamped.y;
+            root.style.transformOrigin = '0 0';
+            root.style.transform = `translate3d(${state.panX.toFixed(2)}px, ${state.panY.toFixed(2)}px, 0) scale(${state.zoom.toFixed(4)})`;
+          }
+        } catch {
+          // Ignore matrix parse issues on older WebViews
+        }
+      }
     };
 
     const applyStylesNow = (animate = false) => {
-      const { zoom, panX, panY } = state;
+      const { zoom, layoutZoom, panX, panY } = state;
       clearTransitionTimer();
 
+      const isDefault = Math.abs(zoom - 1) < 0.001 && Math.abs(layoutZoom - 1) < 0.001;
+
+      if (layoutZoom < 0.999) {
+        const pctSize = `${(100 / layoutZoom).toFixed(4)}%`;
+        root.style.width = pctSize;
+        root.style.height = pctSize;
+        root.style.maxWidth = 'none';
+        root.style.maxHeight = 'none';
+      } else {
+        root.style.width = '';
+        root.style.height = '';
+        root.style.maxWidth = '';
+        root.style.maxHeight = '';
+      }
+
       if (animate) {
+        state.animating = true;
         root.style.transition = `transform ${SETTLE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
         state.settleTimer = window.setTimeout(() => {
           state.settleTimer = 0;
+          state.animating = false;
           root.style.transition = '';
-          if (Math.abs(state.zoom - 1) < 0.001) {
-            root.style.transform = '';
-            root.style.transformOrigin = '';
-            root.style.willChange = '';
+          if (Math.abs(state.zoom - 1) < 0.001 && Math.abs(state.layoutZoom - 1) < 0.001) {
+            resetRootStylesClean();
           }
         }, SETTLE_MS + 24);
       } else {
         root.style.transition = '';
       }
 
-      if (Math.abs(zoom - 1) < 0.001 && !animate) {
-        root.style.transform = '';
-        root.style.transformOrigin = '';
-        root.style.willChange = '';
+      if (isDefault && !animate) {
+        resetRootStylesClean();
       } else {
-        // Pure GPU compositing at ALL zoom levels — zero layout reflow or flicker during pinch
         root.style.transformOrigin = '0 0';
         root.style.transform = `translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) scale(${zoom.toFixed(4)})`;
         root.style.willChange = 'transform';
@@ -185,6 +247,7 @@ export function TouchZoomController() {
     };
 
     const anchorPinch = (t1: Touch, t2: Touch) => {
+      syncStateFromComputedTransform();
       const mid = getTouchMidpoint(t1, t2);
       state.pinching = true;
       state.pinchId1 = t1.identifier;
@@ -196,92 +259,91 @@ export function TouchZoomController() {
       state.startMidY = mid.y;
       state.startPanX = state.panX;
       state.startPanY = state.panY;
-      clearTransitionTimer();
       root.style.transition = '';
     };
 
-    const setZoomAroundPoint = (
-      nextZoomRaw: number,
+    /**
+     * Normalizes layoutZoom ONLY when settled (on finger lift or button tap) so:
+     * - While pinching, zero layout reflow happens (smooth 60fps!)
+     * - Once settled at < 100%, #root fills 100% of the screen edge-to-edge with zero empty margins!
+     * - Once settled near 100%, ALL inline styles are cleanly removed so the screen is pristine!
+     */
+    const settleToZoom = (
+      targetZoomRaw: number,
       focalX: number,
       focalY: number,
-      { snap = false, animate = false } = {}
+      { snap = true, allowAnimate = true } = {}
     ) => {
-      let nextZoom = clamp(nextZoomRaw, MIN_ZOOM, MAX_ZOOM);
-      if (snap && Math.abs(nextZoom - 1) <= SNAP_EPSILON) {
-        nextZoom = 1;
-      }
-
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-
-      if (nextZoom <= 1) {
-        const centered = computePanForZoom(0, 0, nextZoom, vw, vh);
-        state.zoom = nextZoom;
-        state.panX = centered.x;
-        state.panY = centered.y;
-      } else {
-        const contentX = (focalX - state.panX) / state.zoom;
-        const contentY = (focalY - state.panY) / state.zoom;
-        const nextPan = computePanForZoom(
-          focalX - contentX * nextZoom,
-          focalY - contentY * nextZoom,
-          nextZoom,
-          vw,
-          vh
-        );
-        state.zoom = nextZoom;
-        state.panX = nextPan.x;
-        state.panY = nextPan.y;
-      }
-
       if (state.rafId) {
         window.cancelAnimationFrame(state.rafId);
         state.rafId = 0;
       }
-      applyStylesNow(animate);
-    };
 
-    const settlePinch = () => {
-      state.pinching = false;
-      state.pinchId1 = null;
-      state.pinchId2 = null;
+      const { vw, vh } = getBaseViewport();
+      const prevZoom = state.zoom;
+      const prevLayout = state.layoutZoom;
 
-      let targetZoom = state.zoom;
-      let needsAnimate = false;
-
-      if (targetZoom < MIN_ZOOM) {
-        targetZoom = MIN_ZOOM;
-        needsAnimate = true;
-      } else if (targetZoom > MAX_ZOOM) {
-        targetZoom = MAX_ZOOM;
-        needsAnimate = true;
-      } else if (Math.abs(targetZoom - 1) <= SNAP_EPSILON) {
+      let targetZoom = clamp(targetZoomRaw, MIN_ZOOM, MAX_ZOOM);
+      if (snap && Math.abs(targetZoom - 1) <= SNAP_EPSILON) {
         targetZoom = 1;
-        needsAnimate = true;
       }
 
-      if (needsAnimate) {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        setZoomAroundPoint(targetZoom, vw / 2, vh / 2, { snap: false, animate: true });
+      const nextLayout = targetZoom < 0.999 ? targetZoom : 1;
+      const layoutChanged = Math.abs(nextLayout - prevLayout) > 0.002;
+
+      if (targetZoom === 1) {
+        state.zoom = 1;
+        state.layoutZoom = 1;
+        state.panX = 0;
+        state.panY = 0;
+        applyStylesNow(allowAnimate && !layoutChanged);
+        return;
       }
+
+      if (targetZoom < 1) {
+        // Full-bleed edge-to-edge zoomed-out screen (zero empty borders!)
+        state.zoom = targetZoom;
+        state.layoutZoom = nextLayout;
+        state.panX = 0;
+        state.panY = 0;
+        applyStylesNow(false);
+        return;
+      }
+
+      // targetZoom > 1: ensure layoutZoom is back to 1 and keep focal point aligned
+      state.layoutZoom = 1;
+      const contentX = (focalX - state.panX) / prevZoom;
+      const contentY = (focalY - state.panY) / prevZoom;
+      const rawPanX = layoutChanged ? (vw - vw * targetZoom) / 2 : focalX - contentX * targetZoom;
+      const rawPanY = layoutChanged ? (vh - vh * targetZoom) / 2 : focalY - contentY * targetZoom;
+      const nextPan = computePan(rawPanX, rawPanY, targetZoom, 1, vw, vh);
+      state.zoom = targetZoom;
+      state.panX = nextPan.x;
+      state.panY = nextPan.y;
+      applyStylesNow(allowAnimate && !layoutChanged);
     };
 
     const onTouchStart = (e: TouchEvent) => {
       if (isZoomUiTarget(e.target)) return;
 
       if (e.touches.length >= 2) {
-        // Use the first two active touches cleanly and anchor without jumping
         anchorPinch(e.touches[0], e.touches[1]);
         return;
       }
 
-      if (e.touches.length === 1 && state.zoom > 1.02 && !isInteractiveDragTarget(e.target)) {
-        state.panId = e.touches[0].identifier;
-        state.lastX = e.touches[0].clientX;
-        state.lastY = e.touches[0].clientY;
-      } else {
-        state.panId = null;
+      if (e.touches.length === 1) {
+        syncStateFromComputedTransform();
+        const { vw, vh } = getBaseViewport();
+        const canPan =
+          (vw / state.layoutZoom) * state.zoom > vw + 2 ||
+          (vh / state.layoutZoom) * state.zoom > vh + 2;
+        if (canPan && !isInteractiveDragTarget(e.target)) {
+          state.panId = e.touches[0].identifier;
+          state.lastX = e.touches[0].clientX;
+          state.lastY = e.touches[0].clientY;
+        } else {
+          state.panId = null;
+        }
       }
     };
 
@@ -305,35 +367,32 @@ export function TouchZoomController() {
         const rawZoom = state.startZoom * (dist / state.startDist);
         const nextZoom = rubberBand(rawZoom, MIN_ZOOM, MAX_ZOOM);
 
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-
-        if (nextZoom <= 1) {
-          const centered = computePanForZoom(0, 0, nextZoom, vw, vh);
-          state.zoom = nextZoom;
-          state.panX = centered.x;
-          state.panY = centered.y;
-        } else {
-          // Anchor around the exact finger midpoint relative to the content point beneath startMid
-          const contentX = (state.startMidX - state.startPanX) / state.startZoom;
-          const contentY = (state.startMidY - state.startPanY) / state.startZoom;
-          const nextPan = computePanForZoom(
-            mid.x - contentX * nextZoom,
-            mid.y - contentY * nextZoom,
-            nextZoom,
-            vw,
-            vh
-          );
-          state.zoom = nextZoom;
-          state.panX = nextPan.x;
-          state.panY = nextPan.y;
-        }
+        const { vw, vh } = getBaseViewport();
+        const contentX = (state.startMidX - state.startPanX) / state.startZoom;
+        const contentY = (state.startMidY - state.startPanY) / state.startZoom;
+        const nextPan = computePan(
+          mid.x - contentX * nextZoom,
+          mid.y - contentY * nextZoom,
+          nextZoom,
+          state.layoutZoom,
+          vw,
+          vh
+        );
+        state.zoom = nextZoom;
+        state.panX = nextPan.x;
+        state.panY = nextPan.y;
 
         scheduleApply();
         return;
       }
 
-      if (e.touches.length === 1 && state.zoom > 1.02) {
+      if (e.touches.length === 1) {
+        const { vw, vh } = getBaseViewport();
+        const canPan =
+          (vw / state.layoutZoom) * state.zoom > vw + 2 ||
+          (vh / state.layoutZoom) * state.zoom > vh + 2;
+        if (!canPan) return;
+
         const touch = findTouchById(e.touches, state.panId) || e.touches[0];
         if (!touch) return;
         if (state.panId !== touch.identifier) {
@@ -352,9 +411,14 @@ export function TouchZoomController() {
         if (isInteractiveDragTarget(e.target)) return;
         if (canScrollInDirection(e.target, dx, dy)) return;
 
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const next = computePanForZoom(state.panX + dx, state.panY + dy, state.zoom, vw, vh);
+        const next = computePan(
+          state.panX + dx,
+          state.panY + dy,
+          state.zoom,
+          state.layoutZoom,
+          vw,
+          vh
+        );
         const moved = Math.abs(next.x - state.panX) > 0.2 || Math.abs(next.y - state.panY) > 0.2;
         if (moved) {
           state.panX = next.x;
@@ -367,13 +431,26 @@ export function TouchZoomController() {
 
     const onTouchEndOrCancel = (e: TouchEvent) => {
       if (state.pinching && e.touches.length < 2) {
-        settlePinch();
+        const focalX = state.startMidX;
+        const focalY = state.startMidY;
+        state.pinching = false;
+        state.pinchId1 = null;
+        state.pinchId2 = null;
+        settleToZoom(state.zoom, focalX, focalY, { snap: true, allowAnimate: true });
       }
 
-      if (e.touches.length === 1 && state.zoom > 1.02 && !isInteractiveDragTarget(e.target)) {
-        state.panId = e.touches[0].identifier;
-        state.lastX = e.touches[0].clientX;
-        state.lastY = e.touches[0].clientY;
+      if (e.touches.length === 1) {
+        const { vw, vh } = getBaseViewport();
+        const canPan =
+          (vw / state.layoutZoom) * state.zoom > vw + 2 ||
+          (vh / state.layoutZoom) * state.zoom > vh + 2;
+        if (canPan && !isInteractiveDragTarget(e.target)) {
+          state.panId = e.touches[0].identifier;
+          state.lastX = e.touches[0].clientX;
+          state.lastY = e.touches[0].clientY;
+        } else {
+          state.panId = null;
+        }
       } else {
         state.panId = null;
       }
@@ -387,7 +464,10 @@ export function TouchZoomController() {
       if (!e.ctrlKey && !e.metaKey) return;
       if (e.cancelable) e.preventDefault();
       const factor = Math.exp(-e.deltaY * 0.005);
-      setZoomAroundPoint(state.zoom * factor, e.clientX, e.clientY, { snap: false, animate: false });
+      settleToZoom(state.zoom * factor, e.clientX, e.clientY, {
+        snap: false,
+        allowAnimate: false,
+      });
     };
 
     const updateVisualViewport = () => {
@@ -429,13 +509,8 @@ export function TouchZoomController() {
 
     const onResize = () => {
       updateVisualViewport();
-      const next = computePanForZoom(
-        state.panX,
-        state.panY,
-        state.zoom,
-        window.innerWidth,
-        window.innerHeight
-      );
+      const { vw, vh } = getBaseViewport();
+      const next = computePan(state.panX, state.panY, state.zoom, state.layoutZoom, vw, vh);
       state.panX = next.x;
       state.panY = next.y;
       scheduleApply();
@@ -444,20 +519,19 @@ export function TouchZoomController() {
     const onProgrammaticZoom = (ev: Event) => {
       const detail = (ev as CustomEvent<{ mode: 'reset' | 'delta'; delta?: number }>).detail;
       if (!detail) return;
-      const cx = window.innerWidth / 2;
-      const cy = window.innerHeight / 2;
+      syncStateFromComputedTransform();
+      const { vw, vh } = getBaseViewport();
       if (detail.mode === 'reset') {
-        state.zoom = 1;
-        state.panX = 0;
-        state.panY = 0;
-        applyStylesNow(true);
+        settleToZoom(1, vw / 2, vh / 2, { snap: false, allowAnimate: true });
       } else if (typeof detail.delta === 'number') {
-        setZoomAroundPoint(state.zoom + detail.delta, cx, cy, { snap: true, animate: true });
+        settleToZoom(state.zoom + detail.delta, vw / 2, vh / 2, {
+          snap: true,
+          allowAnimate: true,
+        });
       }
     };
 
     updateVisualViewport();
-    // Capture-phase on document ensures 2-finger pinch works reliably inside modals, charts, and scroll views
     document.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
     document.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
     document.addEventListener('touchend', onTouchEndOrCancel, { passive: true, capture: true });
@@ -500,10 +574,7 @@ export function TouchZoomController() {
       html.style.removeProperty('--vvh');
       html.style.removeProperty('--vv-top');
       html.style.removeProperty('--keyboard-inset');
-      root.style.transition = '';
-      root.style.transform = '';
-      root.style.transformOrigin = '';
-      root.style.willChange = '';
+      resetRootStylesClean();
     };
   }, []);
 
