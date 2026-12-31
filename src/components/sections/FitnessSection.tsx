@@ -430,6 +430,7 @@ export function FitnessSection({
   const [ckWater, setCkWater] = useState('2');
   const [ckNotes, setCkNotes] = useState('');
   const [confirmDeleteCheckinId, setConfirmDeleteCheckinId] = useState<string | null>(null);
+  const [confirmModalDelete, setConfirmModalDelete] = useState(false);
 
   // Plan form state
   const [planHeight, setPlanHeight] = useState(profile?.heightCm ? String(profile.heightCm) : '');
@@ -479,6 +480,9 @@ export function FitnessSection({
 
   const navigateView = (next: FitnessView) => {
     setErrorMsg(null);
+    setConfirmDeleteWorkoutId(null);
+    setConfirmDeleteCheckinId(null);
+    setConfirmModalDelete(false);
     if (next === 'plan') {
       setPlanHeight(profile?.heightCm ? String(profile.heightCm) : '');
       setPlanStartWeight(profile?.startWeightKg ? String(profile.startWeightKg) : '');
@@ -497,6 +501,38 @@ export function FitnessSection({
     scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const handleDeleteWorkoutSafe = async (id: string, closeSheet = false) => {
+    setErrorMsg(null);
+    try {
+      await onDeleteWorkout(id);
+      setConfirmDeleteWorkoutId(null);
+      setConfirmModalDelete(false);
+      if (closeSheet) {
+        setEditingWorkout(null);
+        setWorkoutModalOpen(false);
+      }
+      showToast('Sesión eliminada.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No pude borrar la sesión.');
+    }
+  };
+
+  const handleDeleteCheckinSafe = async (id: string, closeSheet = false) => {
+    setErrorMsg(null);
+    try {
+      await onDeleteCheckin(id);
+      setConfirmDeleteCheckinId(null);
+      setConfirmModalDelete(false);
+      if (closeSheet) {
+        setEditingCheckin(null);
+        setCheckinModalOpen(false);
+      }
+      showToast('Control eliminado.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No pude borrar el control.');
+    }
+  };
+
   const openNewWorkoutModal = (presetActivity: FitnessActivityType = 'gym') => {
     const meta = FITNESS_ACTIVITY_META[presetActivity];
     setEditingWorkout(null);
@@ -513,6 +549,7 @@ export function FitnessSection({
     setWkMood('bien');
     setWkExercises('');
     setWkNotes('');
+    setConfirmModalDelete(false);
     setErrorMsg(null);
     setWorkoutModalOpen(true);
   };
@@ -528,6 +565,7 @@ export function FitnessSection({
     setWkMood(w.energyMood);
     setWkExercises(w.exercisesText);
     setWkNotes(w.notes);
+    setConfirmModalDelete(false);
     setErrorMsg(null);
     setWorkoutModalOpen(true);
   };
@@ -594,6 +632,7 @@ export function FitnessSection({
     setCkSleep('bien');
     setCkWater(String(profile?.dailyWaterGoalL ?? 2));
     setCkNotes('');
+    setConfirmModalDelete(false);
     setErrorMsg(null);
     setCheckinModalOpen(true);
   };
@@ -609,6 +648,7 @@ export function FitnessSection({
     setCkSleep(c.sleepQuality);
     setCkWater(c.waterLiters > 0 ? String(c.waterLiters) : '0');
     setCkNotes(c.notes);
+    setConfirmModalDelete(false);
     setErrorMsg(null);
     setCheckinModalOpen(true);
   };
@@ -694,6 +734,11 @@ export function FitnessSection({
     }
     return groups;
   }, [filteredWorkouts, todayYmd]);
+
+  const recentWorkouts = useMemo(
+    () => [...workouts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3),
+    [workouts]
+  );
 
   const weightChartItems = useMemo(
     () => checkins.filter((c) => c.weightKg > 0).map((c) => ({ date: c.date, value: c.weightKg })),
@@ -1030,6 +1075,96 @@ export function FitnessSection({
             </button>
           </section>
 
+          {/* Recent Saved Sessions on Hoy (direct Edit & Delete access) */}
+          {recentWorkouts.length > 0 && (
+            <section aria-label="Últimas sesiones guardadas" className="space-y-1.5">
+              <div className="px-2 flex items-center justify-between gap-2">
+                <h2 className="text-xs font-display font-bold text-[#7A5B44]">
+                  Últimas sesiones guardadas
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => navigateView('entrenos')}
+                  className="text-xs font-semibold text-[#4A2E1B] hover:underline cursor-pointer"
+                >
+                  Ver todas
+                </button>
+              </div>
+              <div className="rounded-[26px] bg-[#FFFDF7] border border-[#4A2E1B]/12 divide-y divide-[#4A2E1B]/8 overflow-hidden">
+                {recentWorkouts.map((w) => {
+                  const meta = FITNESS_ACTIVITY_META[w.activity];
+                  const confirming = confirmDeleteWorkoutId === w.id;
+                  return (
+                    <div
+                      key={w.id}
+                      className="px-3.5 py-3 flex items-center gap-3 hover:bg-[#FBF5E6]/70 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditWorkoutModal(w)}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <StickerThumb
+                          src={getStickerForActivity(w.activity)}
+                          alt={meta.label}
+                          className="w-11 h-11"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-[#4A2E1B] truncate">
+                            {w.title}
+                          </div>
+                          <div className="text-xs text-[#7A5B44] truncate tabular-nums">
+                            {formatGroupDateLabel(w.date, todayYmd)} · {w.durationMin} min
+                            {w.distanceKm > 0 ? ` · ${formatKm(w.distanceKm)}` : ''}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditWorkoutModal(w)}
+                          aria-label={`Editar ${w.title}`}
+                          className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-[#F6EDE0] flex items-center justify-center text-[#7A5B44] cursor-pointer"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        {confirming ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeleteWorkoutSafe(w.id)}
+                              className="min-h-[36px] px-2.5 rounded-xl bg-[#C5422D] text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Borrar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteWorkoutId(null)}
+                              className="min-h-[36px] px-2 rounded-xl bg-[#F6EDE0] text-[#4A2E1B] text-xs cursor-pointer"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteWorkoutId(w.id)}
+                            aria-label={`Borrar ${w.title}`}
+                            className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-[#FAD3CB] flex items-center justify-center text-[#7A5B44] hover:text-[#A23220] cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Native iOS-style Grouped Navigation Menu */}
           <section
             aria-label="Secciones de cuidado personal"
@@ -1189,26 +1324,32 @@ export function FitnessSection({
                       return (
                         <article key={w.id} className="p-4 flex flex-col gap-2">
                           <div className="flex items-start gap-3">
-                            <StickerThumb
-                              src={getStickerForActivity(w.activity)}
-                              alt={meta.label}
-                              className="w-12 h-12"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-baseline gap-x-2">
-                                <h3 className="text-sm font-bold text-[#4A2E1B]">{w.title}</h3>
-                                <span className="text-xs text-[#7A5B44]">{meta.shortLabel}</span>
+                            <button
+                              type="button"
+                              onClick={() => openEditWorkoutModal(w)}
+                              className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <StickerThumb
+                                src={getStickerForActivity(w.activity)}
+                                alt={meta.label}
+                                className="w-12 h-12"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline gap-x-2">
+                                  <h3 className="text-sm font-bold text-[#4A2E1B]">{w.title}</h3>
+                                  <span className="text-xs text-[#7A5B44]">{meta.shortLabel}</span>
+                                </div>
+                                <div className="mt-0.5 text-xs text-[#7A5B44] tabular-nums">
+                                  {w.durationMin} min
+                                  {w.distanceKm > 0 ? ` · ${formatKm(w.distanceKm)}` : ''}
+                                  {w.paceMinPerKm ? ` · ${w.paceMinPerKm} min/km` : ''}
+                                  {w.caloriesEst > 0 ? ` · ~${w.caloriesEst} kcal` : ''}
+                                </div>
+                                <div className="mt-0.5 text-xs text-[#7A5B44]">
+                                  {INTENSITY_LABELS[w.intensity]} · {MOOD_LABELS[w.energyMood]}
+                                </div>
                               </div>
-                              <div className="mt-0.5 text-xs text-[#7A5B44] tabular-nums">
-                                {w.durationMin} min
-                                {w.distanceKm > 0 ? ` · ${formatKm(w.distanceKm)}` : ''}
-                                {w.paceMinPerKm ? ` · ${w.paceMinPerKm} min/km` : ''}
-                                {w.caloriesEst > 0 ? ` · ~${w.caloriesEst} kcal` : ''}
-                              </div>
-                              <div className="mt-0.5 text-xs text-[#7A5B44]">
-                                {INTENSITY_LABELS[w.intensity]} · {MOOD_LABELS[w.energyMood]}
-                              </div>
-                            </div>
+                            </button>
 
                             <div className="flex items-center gap-1 shrink-0">
                               <button
@@ -1224,11 +1365,7 @@ export function FitnessSection({
                                   <button
                                     type="button"
                                     disabled={busy}
-                                    onClick={async () => {
-                                      await onDeleteWorkout(w.id);
-                                      setConfirmDeleteWorkoutId(null);
-                                      showToast('Sesión eliminada.');
-                                    }}
+                                    onClick={() => void handleDeleteWorkoutSafe(w.id)}
                                     className="min-h-[36px] px-2.5 rounded-xl bg-[#C5422D] text-white text-xs font-semibold cursor-pointer"
                                   >
                                     Borrar
@@ -1386,27 +1523,33 @@ export function FitnessSection({
                   const confirming = confirmDeleteCheckinId === c.id;
                   return (
                     <article key={c.id} className="p-4 flex items-start gap-3">
-                      <StickerThumb src={STICKER_MEDIDAS} alt="Control" className="w-11 h-11" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2">
-                          <span className="text-base font-bold text-[#4A2E1B] tabular-nums">
-                            {formatKg(c.weightKg)}
-                          </span>
-                          <span className="text-xs text-[#7A5B44]">
-                            {formatGroupDateLabel(c.date, todayYmd)}
-                          </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditCheckinModal(c)}
+                        className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <StickerThumb src={STICKER_MEDIDAS} alt="Control" className="w-11 h-11" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="text-base font-bold text-[#4A2E1B] tabular-nums">
+                              {formatKg(c.weightKg)}
+                            </span>
+                            <span className="text-xs text-[#7A5B44]">
+                              {formatGroupDateLabel(c.date, todayYmd)}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#7A5B44] tabular-nums">
+                            {c.waistCm > 0 ? `Cintura ${formatCm(c.waistCm)}` : 'Sin cintura'}
+                            {c.abdomenCm > 0 ? ` · Abdomen ${formatCm(c.abdomenCm)}` : ''}
+                            {c.hipCm > 0 ? ` · Cadera ${formatCm(c.hipCm)}` : ''}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#7A5B44]">
+                            Energía {ENERGY_LABELS[c.energy].toLowerCase()} · {SLEEP_LABELS[c.sleepQuality]}
+                            {c.waterLiters > 0 ? ` · ${c.waterLiters.toLocaleString('es-AR')} L` : ''}
+                          </div>
+                          {c.notes && <p className="mt-1 text-xs text-[#4A2E1B] italic">{c.notes}</p>}
                         </div>
-                        <div className="mt-0.5 text-xs text-[#7A5B44] tabular-nums">
-                          {c.waistCm > 0 ? `Cintura ${formatCm(c.waistCm)}` : 'Sin cintura'}
-                          {c.abdomenCm > 0 ? ` · Abdomen ${formatCm(c.abdomenCm)}` : ''}
-                          {c.hipCm > 0 ? ` · Cadera ${formatCm(c.hipCm)}` : ''}
-                        </div>
-                        <div className="mt-0.5 text-xs text-[#7A5B44]">
-                          Energía {ENERGY_LABELS[c.energy].toLowerCase()} · {SLEEP_LABELS[c.sleepQuality]}
-                          {c.waterLiters > 0 ? ` · ${c.waterLiters.toLocaleString('es-AR')} L` : ''}
-                        </div>
-                        {c.notes && <p className="mt-1 text-xs text-[#4A2E1B] italic">{c.notes}</p>}
-                      </div>
+                      </button>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
@@ -1421,11 +1564,7 @@ export function FitnessSection({
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={async () => {
-                                await onDeleteCheckin(c.id);
-                                setConfirmDeleteCheckinId(null);
-                                showToast('Control eliminado.');
-                              }}
+                              onClick={() => void handleDeleteCheckinSafe(c.id)}
                               className="min-h-[36px] px-2.5 rounded-xl bg-[#C5422D] text-white text-xs font-semibold cursor-pointer"
                             >
                               Borrar
@@ -1861,21 +2000,62 @@ export function FitnessSection({
               )}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-[#4A2E1B]/8 bg-[#FFFDF7] flex items-center gap-2 shrink-0 pb-safe">
-              <button
-                type="button"
-                onClick={() => setWorkoutModalOpen(false)}
-                className="flex-1 min-h-[46px] rounded-2xl bg-[#F6EDE0] text-[#4A2E1B] text-sm font-semibold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex-[1.5] min-h-[46px] rounded-2xl bg-[#4A2E1B] hover:bg-[#5E3B23] disabled:opacity-60 text-[#FFFDF7] text-sm font-display font-bold cursor-pointer"
-              >
-                {editingWorkout ? 'Guardar cambios' : 'Guardar sesión'}
-              </button>
+            <div className="px-5 py-3.5 border-t border-[#4A2E1B]/8 bg-[#FFFDF7] space-y-2 shrink-0 pb-safe">
+              {editingWorkout && confirmModalDelete && (
+                <div className="rounded-2xl bg-[#FAD3CB]/75 border border-[#C5422D]/25 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#7A2F22]">
+                    ¿Borrar esta sesión?
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmModalDelete(false)}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#FFFDF7] text-[#4A2E1B] text-xs font-semibold cursor-pointer"
+                    >
+                      No
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteWorkoutSafe(editingWorkout.id, true)}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#C5422D] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Sí, borrar
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                {editingWorkout && !confirmModalDelete && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmModalDelete(true)}
+                    aria-label="Borrar sesión"
+                    className="min-h-[46px] min-w-[46px] px-3 rounded-2xl bg-[#FAD3CB]/70 hover:bg-[#FAD3CB] text-[#A23220] flex items-center justify-center gap-1.5 text-sm font-semibold cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span className="hidden min-[390px]:inline">Borrar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmModalDelete(false);
+                    setWorkoutModalOpen(false);
+                  }}
+                  className="flex-1 min-h-[46px] rounded-2xl bg-[#F6EDE0] text-[#4A2E1B] text-sm font-semibold cursor-pointer"
+                >
+                  {editingWorkout ? 'Cancelar' : 'No guardar'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex-[1.5] min-h-[46px] rounded-2xl bg-[#4A2E1B] hover:bg-[#5E3B23] disabled:opacity-60 text-[#FFFDF7] text-sm font-display font-bold cursor-pointer"
+                >
+                  {editingWorkout ? 'Guardar cambios' : 'Guardar sesión'}
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -2024,21 +2204,62 @@ export function FitnessSection({
               )}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-[#4A2E1B]/8 bg-[#FFFDF7] flex items-center gap-2 shrink-0 pb-safe">
-              <button
-                type="button"
-                onClick={() => setCheckinModalOpen(false)}
-                className="flex-1 min-h-[46px] rounded-2xl bg-[#F6EDE0] text-[#4A2E1B] text-sm font-semibold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex-[1.5] min-h-[46px] rounded-2xl bg-[#4A2E1B] hover:bg-[#5E3B23] disabled:opacity-60 text-[#FFFDF7] text-sm font-display font-bold cursor-pointer"
-              >
-                {editingCheckin ? 'Guardar cambios' : 'Guardar control'}
-              </button>
+            <div className="px-5 py-3.5 border-t border-[#4A2E1B]/8 bg-[#FFFDF7] space-y-2 shrink-0 pb-safe">
+              {editingCheckin && confirmModalDelete && (
+                <div className="rounded-2xl bg-[#FAD3CB]/75 border border-[#C5422D]/25 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#7A2F22]">
+                    ¿Borrar este control?
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmModalDelete(false)}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#FFFDF7] text-[#4A2E1B] text-xs font-semibold cursor-pointer"
+                    >
+                      No
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteCheckinSafe(editingCheckin.id, true)}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#C5422D] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Sí, borrar
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                {editingCheckin && !confirmModalDelete && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmModalDelete(true)}
+                    aria-label="Borrar control"
+                    className="min-h-[46px] min-w-[46px] px-3 rounded-2xl bg-[#FAD3CB]/70 hover:bg-[#FAD3CB] text-[#A23220] flex items-center justify-center gap-1.5 text-sm font-semibold cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span className="hidden min-[390px]:inline">Borrar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmModalDelete(false);
+                    setCheckinModalOpen(false);
+                  }}
+                  className="flex-1 min-h-[46px] rounded-2xl bg-[#F6EDE0] text-[#4A2E1B] text-sm font-semibold cursor-pointer"
+                >
+                  {editingCheckin ? 'Cancelar' : 'No guardar'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex-[1.5] min-h-[46px] rounded-2xl bg-[#4A2E1B] hover:bg-[#5E3B23] disabled:opacity-60 text-[#FFFDF7] text-sm font-display font-bold cursor-pointer"
+                >
+                  {editingCheckin ? 'Guardar cambios' : 'Guardar control'}
+                </button>
+              </div>
             </div>
           </form>
         </div>
