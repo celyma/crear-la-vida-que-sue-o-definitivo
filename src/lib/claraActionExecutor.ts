@@ -327,6 +327,8 @@ const VALID_AGENDA_CATEGORIES = new Set<AgendaCategory>([
   'meet',
   'cancelacion',
   'pago',
+  'pilates_presencial',
+  'pilates_online',
 ]);
 const VALID_AGENDA_PRIORITIES = new Set<AgendaPriority>(['alta', 'media', 'baja']);
 const VALID_AGENDA_RECURRENCES = new Set<AgendaRecurrence>([

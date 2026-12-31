@@ -509,6 +509,8 @@ export const ILLUSTRATIONS = {
   agendaMeet: '/assets/aistudio/agenda_meet.jpg',
   agendaCancelacion: '/assets/aistudio/agenda_cancelacion.jpg',
   agendaNoTrabajo: '/assets/aistudio/IMG_2666_c1af9564.png',
+  agendaPilatesPresencial: '/assets/aistudio/IMG_2701_e53c8540.png',
+  agendaPilatesOnline: '/assets/aistudio/pilates_online.jpg',
 } as const;
 
 export const INVOICE_ACTIVITIES = [
@@ -758,6 +760,8 @@ export type ClaraDataActionType =
 export type AgendaItemKind = 'event' | 'task' | 'reminder' | 'note';
 export type AgendaCategory =
   | 'trabajo'
+  | 'pilates_presencial'
+  | 'pilates_online'
   | 'franco'
   | 'personal'
   | 'bienestar'
@@ -816,7 +820,9 @@ export const AGENDA_CATEGORIES: {
   text: string;
   icon: string;
 }[] = [
-  { id: 'trabajo', label: 'Trabajo', bg: 'bg-[#FCE79C]', text: 'text-[#4A2E1B]', icon: ILLUSTRATIONS.agendaReunion },
+  { id: 'trabajo', label: 'Trabajo remoto', bg: 'bg-[#FCE79C]', text: 'text-[#4A2E1B]', icon: ILLUSTRATIONS.agendaReunion },
+  { id: 'pilates_presencial', label: 'Pilates presencial', bg: 'bg-[#EFE9F9]', text: 'text-[#5B498B]', icon: ILLUSTRATIONS.agendaPilatesPresencial },
+  { id: 'pilates_online', label: 'Pilates online', bg: 'bg-[#EAE4F7]', text: 'text-[#4D3B7D]', icon: ILLUSTRATIONS.agendaPilatesOnline },
   { id: 'franco', label: 'No trabajo', bg: 'bg-[#F8EFE0]', text: 'text-[#6A4A2E]', icon: ILLUSTRATIONS.agendaNoTrabajo },
   { id: 'personal', label: 'Personal', bg: 'bg-[#FAD3CB]', text: 'text-[#7A2F22]', icon: ILLUSTRATIONS.agendaEvento },
   { id: 'bienestar', label: 'Bienestar', bg: 'bg-[#E8F2DF]', text: 'text-[#3C6E29]', icon: ILLUSTRATIONS.descanso },

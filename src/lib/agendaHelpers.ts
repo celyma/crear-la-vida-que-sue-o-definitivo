@@ -458,6 +458,10 @@ export function getAgendaItemIcon(item: {
 }): string {
   // Explicit specific calendar categories always show their dedicated doodle icon first
   switch (item.category) {
+    case 'pilates_presencial':
+      return ILLUSTRATIONS.agendaPilatesPresencial;
+    case 'pilates_online':
+      return ILLUSTRATIONS.agendaPilatesOnline;
     case 'cancelacion':
       return ILLUSTRATIONS.agendaCancelacion;
     case 'franco':
@@ -529,6 +533,9 @@ export function getAgendaItemIcon(item: {
     if (/(entrevista|seleccion|rrhh|reclutamiento|postulacion|audicion)/.test(norm)) {
       return ILLUSTRATIONS.agendaEntrevista;
     }
+    if (/\bpilates\b/.test(norm) && /\b(online|virtual|zoom|meet|vivo|live|remoto|casa|videollamada|streaming)\b/.test(norm)) {
+      return ILLUSTRATIONS.agendaPilatesOnline;
+    }
     if (/(google meet|\bmeet\b|videollamada|video llamada|zoom|teams|call online|sesion online|clase online)/.test(norm)) {
       return ILLUSTRATIONS.agendaMeet;
     }
@@ -553,8 +560,14 @@ export function getAgendaItemIcon(item: {
     if (/(gym|gimnasio|entrenar|entrenamiento|pesas|musculacion|cardio|correr|running|fitness|funcional)/.test(norm)) {
       return ILLUSTRATIONS.gym;
     }
-    if (/(pilates|reformer|colchoneta|cadillac|elongacion|stretching)/.test(norm)) {
+    if (/(pilates|reformer|colchoneta|cadillac)/.test(norm)) {
+      return ILLUSTRATIONS.agendaPilatesPresencial;
+    }
+    if (/(elongacion|stretching)/.test(norm)) {
       return ILLUSTRATIONS.profePilates;
+    }
+    if (/(trabajo remoto|home office|trabajo online|trabajar desde casa|trabajo digital|remoto)/.test(norm)) {
+      return ILLUSTRATIONS.agendaReunion;
     }
     if (/(medico|medica|doctor|doctora|turno|dentista|odontolog|clinica|hospital|analisis|laboratorio|terapia|psicolog|kinesiolog|nutricion|salud|chequeo|oculista|ginecolog|dermatolog|vacuna|farmacia|remedio|pastilla|estudio medico)/.test(norm)) {
       return ILLUSTRATIONS.agendaSalud;
@@ -1146,6 +1159,9 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
   if (/(entrevista|seleccion|rrhh|reclutamiento|postulacion|audicion)/.test(norm)) {
     return 'entrevista';
   }
+  if (/\bpilates\b/.test(norm) && /\b(online|virtual|zoom|meet|vivo|live|remoto|casa|videollamada|streaming)\b/.test(norm)) {
+    return 'pilates_online';
+  }
   if (/(google meet|\bmeet\b|videollamada|video llamada|zoom|teams|call online|sesion online|clase online)/.test(norm)) {
     return 'meet';
   }
@@ -1161,13 +1177,16 @@ export function inferAgendaCategory(rawText: string): AgendaCategory {
   if (/(pagar|pago|factura|monotributo|arca|afip|alquiler|expensa|impuesto|vencimiento|vence|luz|gas|internet|wifi|tarjeta|resumen|transferencia|cobrar|cobro)/.test(norm)) {
     return 'pago';
   }
-  if (/(pilates|gym|gimnasio|yoga|descanso|caminar|agua|salud|entrenar|autocuidado)/.test(norm)) {
+  if (/\b(pilates|reformer|colchoneta|cadillac)\b/.test(norm)) {
+    return 'pilates_presencial';
+  }
+  if (/(gym|gimnasio|yoga|descanso|caminar|agua|salud|entrenar|autocuidado)/.test(norm)) {
     return 'bienestar';
   }
   if (/(web|membresia|curso|ebook|lanzamiento|reel|instagram|contenido|marketing|proyecto|producto digital|newsletter)/.test(norm)) {
     return 'proyectos';
   }
-  if (/(cliente|reunion|call|secretaria|presupuesto|proveedor|trabajo|clase|estudio)/.test(norm)) {
+  if (/(cliente|reunion|call|secretaria|presupuesto|proveedor|trabajo|remoto|home office|desde casa|laptop|compu|notebook|clase|estudio)/.test(norm)) {
     return 'trabajo';
   }
   return 'personal';
@@ -1188,13 +1207,15 @@ const EXPLICIT_ICON_PHRASES: { re: RegExp; category: AgendaCategory }[] = [
   { re: /\b(cancelacion|cancelado|cancelada|suspendido|suspendida|cruz)\b/, category: 'cancelacion' },
   { re: /\b(reemplazo|suplencia)\b/, category: 'reemplazo' },
   { re: /\b(entrevista|rrhh)\b/, category: 'entrevista' },
+  { re: /\b(pilates online|pilates virtual|pilates zoom|pilates meet|clases? online de pilates)\b/, category: 'pilates_online' },
+  { re: /\b(pilates presencial|clases? de pilates|dar pilates|pilates)\b/, category: 'pilates_presencial' },
   { re: /\b(google meet|meet|videollamada|zoom)\b/, category: 'meet' },
   { re: /\b(medico|medica|doctor|salud|turno medico|dentista)\b/, category: 'medico' },
   { re: /\b(pago|pagar|factura|monotributo|dinero|plata|cobro)\b/, category: 'pago' },
   { re: /\b(feriado|vacaciones|fiesta patria)\b/, category: 'feriado' },
-  { re: /\b(bienestar|pilates|gym|yoga|autocuidado)\b/, category: 'bienestar' },
+  { re: /\b(bienestar|gym|yoga|autocuidado)\b/, category: 'bienestar' },
   { re: /\b(proyecto|proyectos|web|contenido|idea)\b/, category: 'proyectos' },
-  { re: /\b(trabajo|reunion|clase|laboral)\b/, category: 'trabajo' },
+  { re: /\b(trabajo|trabajo remoto|remoto|home office|reunion|clase|laboral)\b/, category: 'trabajo' },
   { re: /\b(personal|evento|general)\b/, category: 'personal' },
 ];
 
