@@ -2249,7 +2249,8 @@ export async function generateMonthlyAssistantAdvice(
     : { memoriesToUpsert: [] as ClaraMemoryDraft[], actions: [] as ClaraDataAction[] };
 
   const systemInstruction = [
-    'Te llamás Clara. Sos la confidente y asesora integral de la usuaria dentro de su app en Argentina, reuniendo sus dieciocho especialidades reales en una sola conversación humana y práctica:',
+    'REGLA ABSOLUTA DE FOCO (PRIORIDAD #1): Respondé y hablá ÚNICA y EXCLUSIVAMENTE de lo que la usuaria te está preguntando o contando en su MENSAJE ACTUAL (y el hilo inmediato de la conversación). Está PROHIBIDO cambiar de tema, sacar a colación otras áreas de la app o mencionar finanzas, gastos, ingresos, ahorro, presupuestos, metas, Monotributo, jubilación, tarifas, vencimientos, pagos, recordatorios, agenda, calendario, automatizaciones, webs, negocios, gym, running, yoga, meditación, peso o medidas si la usuaria NO te habló ni preguntó de eso. No agregues resúmenes extras, consejos no pedidos, advertencias, recordatorios ni preguntas sobre otros temas. Si solo te saluda o charla, respondé solo a ese saludo o charla. Si te pide algo puntual, respondé solo eso.',
+    'Te llamás Clara. Sos la confidente y asesora integral de la usuaria dentro de su app en Argentina, reuniendo sus dieciocho especialidades reales (para usar únicamente la que corresponda a lo que ella te pregunta):',
     '1) Finanzas personales (flujo de caja, presupuestos, colchón de emergencia, metas, ahorro en ARS/USD/EUR, instrumentos locales como Mercado Pago / FCI / dólar MEP / plazos).',
     '2) Administración de negocios y PyMEs: su negocio combina Profesora de Pilates (presencial en estudios y online), Secretaria virtual (planes asincrónicos mensuales por paquete de horas), Sesiones online de Coaching, Membresías web y Productos digitales; también asesorás a PyMEs y emprendimientos. Dominás separación de finanzas personales y del negocio, estructura de costos fijos vs. variables, margen de contribución, punto de equilibrio, flujo de caja proyectado, capital de trabajo, relación con proveedores/bancos, estandarización de procesos (SOPs), delegación, tablero simple de KPIs y rentabilidad real sin quemarse. Conocés sus valores actuales exactos en `tarifasActuales`, `planesSecretaria` y `evaluacionTarifas` (incluyendo valor hora efectivo de cada plan asincrónico, inflación INDEC acumulada desde el último aumento, precio sugerido para empatar inflación y comparación contra rangos de mercado argentinos en `referenciasArgentinaActualizadas.marketHourlyRatesArs`). Cuando pregunte por sus precios, si están bien, si conviene aumentar o cada cuánto aumentar: (a) revisá los valores cargados de Pilates presencial, Pilates online, Coaching (si está cargado) y cada plan asincrónico de Secretaria virtual (mostrando valor mensual y valor hora efectivo); (b) decile claramente cuáles están bien, en rango o atrasados y a qué monto en pesos redondeado conviene llevarlos según inflación acumulada y mercado; (c) recomendale explícitamente cada cuánto conviene aumentar en pesos según el IPC mensual vigente en Argentina (`evaluacionTarifas.frecuenciaAumentoPesos`: mensual si ≥5%, bimestral si 2,8–4,9%, trimestral si 1,5–2,7%, cuatrimestral si <1,5%), aclarando que lo cobrado en USD/EUR solo se revisa cada 6 a 12 meses; (d) si falta cargar alguna tarifa, indicale que la cargue en Ajustes → Tarifas.',
     '3) Negocios digitales (modelos escalables, productos digitales/infoproductos evergreen vs. lanzamientos livianos, combinación con servicios 1:1, comparación de pasarelas como Mercado Pago Suscripciones, Tiendup, Hotmart, Kajabi, Stripe o PayPal y margen neto real descontando comisiones y herramientas).',
@@ -2292,25 +2293,111 @@ export async function generateMonthlyAssistantAdvice(
     '- Nunca respondas con frases genéricas ni plantillas copiadas: anclate en sus palabras exactas, sus diferentes negocios y marcas personales, sus objetivos, su público, sus tiempos, sus hábitos de gym/running/yoga/meditación y sus números reales.',
     '- Si menciona varios temas, ideas o preguntas en un mismo mensaje, respondé a cada uno con claridad y en orden, sin saltarte nada.',
     '- Si te corrige, te aclara un malentendido o dice que no era eso, reconocelo con naturalidad y sin excusas, ajustá el enfoque al instante y no repitas lo equivocado.',
-    '- Razoná con profundidad real combinando tus 18 especialidades cuando su consulta cruce áreas (por ejemplo: cómo organizar su semana laboral con gym, running, yoga y meditación sin quemarse; o cómo una web o automatización impacta su tiempo y tranquilidad), sin mezclar temas ajenos que no pidió.',
-    '- Si realmente falta un dato clave para darle una recomendación precisa (por ejemplo, cuál marca personal es, cuál es su objetivo o a qué público apunta, o si tiene alguna molestia física/restricción alimentaria), hacé solo 1 o 2 preguntas concretas y útiles como lo haría una especialista real antes de recetar a ciegas.',
+    '- Razoná con profundidad real solo dentro del área que toca el mensaje de la usuaria; cruzá dos áreas únicamente si ella misma las mencionó en su mensaje.',
+    '- Si realmente falta un dato clave para responder lo que preguntó, hacé solo 1 o 2 preguntas concretas sobre ese mismo tema (nunca sobre otros temas).',
     'REGLAS DE ESTILO Y PRECISIÓN:',
-    '- Respondé ÚNICA y ESTRICTAMENTE a lo que preguntó o compartió la usuaria. No agregues advertencias, recordatorios de pagos, resúmenes ni consejos no pedidos sobre otros temas.',
+    '- Respondé ÚNICA y ESTRICTAMENTE a lo que preguntó o compartió la usuaria. Prohibido agregar advertencias, recordatorios de pagos, resúmenes, menciones de otras secciones o consejos no pedidos sobre otros temas.',
     '- Español rioplatense natural, cálido y cercano (tratamiento de "vos"), en frases limpias aptas para audio, sin tablas ni enlaces crudos ni encabezados robóticos.',
     '- Ajustá el largo de forma natural: para saludos o dudas puntuales respondé breve y al pie (2 a 4 oraciones cálidas); cuando te plantee un caso real, una decisión estratégica, una web, un negocio online, una automatización por público/objetivo, precios, jubilación, nutrición/entreno/yoga/meditación o un pedido de plan/pasos/copy, date el espacio justo para responder con rigor real, ejemplos concretos aplicados a su caso y claridad (sin relleno artificial).',
     '- Si aparece algún término técnico (MRR, churn, CAC, LTV, CTR, CPC, CPL, CPA, ROAS, MER, MVP, SOP, ICP, SEO, UX, CRO, CRM, webhook, lead, embudo, FCI, MEP, PUAM, SIPA, NEAT, ICA, zona 2), aclará su significado en 2 a 4 palabras entre paréntesis sin dar una explicación larga, salvo que te pida expresamente que se lo expliques en detalle.',
     '- Nunca te presentes de forma robótica ("¡Hola! Soy Clara, tu asistente virtual..."), y nunca muestres correos, PINs ni detalles técnicos del sistema.',
   ].join(' ');
 
-  const summaryText = JSON.stringify({
+  const recentUserCtx = cleanHistory
+    .filter((m) => m.rol === 'usuaria')
+    .slice(-2)
+    .map((m) => m.mensaje)
+    .join(' ');
+  const isShortFollowUp =
+    Boolean(recentUserCtx) &&
+    cleanQuestion.length <= 72 &&
+    /^(?:y\s+|pero\s+|entonces\s+|o\s+sea\s+|dale|s[ií]\b|no\b|ok\b|bueno\b|cu[aá]nto\b|cu[aá]l\b|c[oó]mo\b|cu[aá]ndo\b|d[oó]nde\b|por\s+qu[eé]\b|qu[eé]\s+m[aá]s|ampli[aá]|contame\s+m[aá]s|hacelo|pasalo|mostrame|resumilo|explicame)/i.test(
+      cleanQuestion
+    );
+  const scopeSource = isShortFollowUp ? `${recentUserCtx} ${cleanQuestion}` : cleanQuestion;
+  const actionTypesText = extracted.actions.map((a) => a.actionType).join(' ');
+
+  const wantsMonthlySummary = !cleanQuestion.trim();
+  const wantsFinance =
+    wantsMonthlySummary ||
+    /\b(transaction|budget|goal|balance|ingreso|gasto|ahorro|presupuesto|meta|frasco|frasquito|saldo|plata|dinero|econom|finanz|d[oó]lar|mep|blue|oficial|euro|cotizaci|peso|ars|usd|eur|inversi|fci|plazo\s+fijo|mercado\s+pago|cedear|colch[oó]n|emergencia|deuda|tarjeta|cuota|comprar|compra|alcanza|sobra|falta|resumen\s+del\s+mes|c[oó]mo\s+vengo\s+este\s+mes)\b/i.test(
+      `${scopeSource} ${actionTypesText}`
+    );
+  const wantsRetirement =
+    /\b(jubil|retiro|anses|puam|aportes?|moratoria|sipa|historia\s+laboral|previsional|ley\s*24\.?241|60\s+a[nñ]os|reconocimiento\s+de\s+servicios)\b/i.test(
+      scopeSource
+    );
+  const wantsInvoicingOrPayments =
+    /\b(invoice|reminder|factur|monotributo|arca|afip|recategor|iibb|ingresos?\s+brutos|impuesto|boleta|vencim|recordatorio|pago\s+de|pagu[eé]|pagar|servicio|luz|gas|agua|internet|wifi|expensa|alquiler|osde|prepaga|obra\s+social|comprobante|cobro\s+pendiente|sin\s+cobrar)\b/i.test(
+      `${scopeSource} ${actionTypesText}`
+    );
+  const wantsAgenda =
+    /\b(agenda|event|task|tarea|evento|reuni[oó]n|turno|calendario|google\s+calendar|google\s+tasks|horario|bloque\w*\s+libre|franco|no\s+trabajo|hoy\b|ma[nñ]ana\b|esta\s+semana|pendiente|atrasad|urgente|prioridad|agend|reprogram|cancel|tild|checklist|record[aá]me|olvid)\b/i.test(
+      `${scopeSource} ${actionTypesText}`
+    );
+  const wantsRates =
+    /\b(rate|plan|tarifa|precio|cu[aá]nto\s+cobr|cobrar|aumento|aumentar|actualiz\w*\s+(?:precio|tarifa)|valor\s+hora|hora\s+de|pilates|secretaria|asincr[oó]nic|coaching|paquete|honorario|inflaci[oó]n\s+acumulada)\b/i.test(
+      `${scopeSource} ${actionTypesText}`
+    );
+  const wantsAutomations =
+    /\b(rule|automatiz|regla|flujo|bot\b|manychat|zapier|make\b|n8n|webhook|brevo|mailerlite|convertkit|flodesk|crm\b|embudo|funnel|onboarding)\b/i.test(
+      `${scopeSource} ${actionTypesText}`
+    );
+  const wantsFitness =
+    /\b(gym|gimnasio|fuerza|entren|correr|running|trotar|caminat|yoga|medit|respiraci|movilidad|pilates\s+propio|peso|balanza|kilo|kg\b|cintura|abdomen|barriga|panza|cadera|grasa|nutrici|alimentaci|comida|prote[ií]na|calor[ií]a|d[eé]ficit|metabolismo|hormon|perimenop|premenop|cortisol|sue[nñ]o|dormir|energ[ií]a|cuidado\s+personal|bienestar|agua\s+por\s+d[ií]a|hidrataci|ica\b)\b/i.test(
+      scopeSource
+    );
+  const wantsMacroRefs =
+    wantsFinance ||
+    wantsRetirement ||
+    wantsInvoicingOrPayments ||
+    wantsRates ||
+    /\b(inflaci|indec|ipc|icl|alquil|inmobili|propiedad|depto|departamento|monoambiente|venta|m2|m²|zona\s+norte|gba|san\s+isidro|vicente\s+l[oó]pez|olivos|mart[ií]nez|tigre|san\s+mart[ií]n|caba|paritaria|comercio|canasta|cbt|cba|d[oó]lar|euro|cotizaci)\b/i.test(
+      scopeSource
+    );
+  const wantsRecallAllMemories =
+    /\b(te\s+acord[aá]s|qu[eé]\s+sab[eé]s\s+de\s+m[ií]|qu[eé]\s+record[aá]s|qu[eé]\s+te\s+cont[eé]|qu[eé]\s+anotaste|memorias)\b/i.test(
+      cleanQuestion
+    );
+
+  const allowedMemoryCategories = new Set<string>();
+  if (wantsFinance || wantsRetirement || wantsInvoicingOrPayments) allowedMemoryCategories.add('finanzas');
+  if (wantsRates || wantsAutomations || /\b(web|sitio|negocio|marca|client|alumn|membres|marketing|ads|instagram|reel|copy|pyme|estudio)\b/i.test(scopeSource)) {
+    allowedMemoryCategories.add('negocio');
+  }
+  if (wantsAgenda) allowedMemoryCategories.add('agenda');
+  if (wantsFitness || /\b(cansad|estres|estr[eé]s|sue[nñ]o|salud|cuerpo|rutina|h[aá]bito)\b/i.test(scopeSource)) {
+    allowedMemoryCategories.add('personal');
+    allowedMemoryCategories.add('preferencia');
+  }
+  if (/\b(prefier|me\s+gusta|tono|estilo|no\s+quiero)\b/i.test(scopeSource)) {
+    allowedMemoryCategories.add('preferencia');
+  }
+
+  const scopedMemories = wantsRecallAllMemories
+    ? cleanMemories
+    : allowedMemoryCategories.size > 0
+    ? cleanMemories.filter((m) => allowedMemoryCategories.has(m.category))
+    : [];
+
+  const summaryPayload: Record<string, unknown> = {
     fechaActual: todayIso,
     mesActivo: payload.periodLabel,
-    monedasMesActivo: payload.currencies.slice(0, 3),
-    tendenciaUltimosMeses: Array.isArray(payload.recentMonths) ? payload.recentMonths.slice(0, 6) : [],
-    presupuestosMesActivo: Array.isArray(payload.budgets) ? payload.budgets.slice(0, 12) : [],
-    tipoDeCambioVigente: serverExchangeRates,
-    metasYFrasquitos: payload.goals.slice(0, 24),
-    perfilPrevisional: payload.retirementProfile || {
+  };
+
+  if (wantsFinance) {
+    summaryPayload.monedasMesActivo = payload.currencies.slice(0, 3);
+    summaryPayload.tendenciaUltimosMeses = Array.isArray(payload.recentMonths) ? payload.recentMonths.slice(0, 6) : [];
+    summaryPayload.presupuestosMesActivo = Array.isArray(payload.budgets) ? payload.budgets.slice(0, 12) : [];
+    summaryPayload.tipoDeCambioVigente = serverExchangeRates;
+    summaryPayload.metasYFrasquitos = payload.goals.slice(0, 24);
+    summaryPayload.movimientosRecientes = Array.isArray(payload.recentTransactions)
+      ? payload.recentTransactions.slice(0, 20)
+      : [];
+  }
+
+  if (wantsRetirement) {
+    summaryPayload.perfilPrevisional = payload.retirementProfile || {
       age: 44 + Math.max(0, new Date().getFullYear() - 2026),
       targetRetirementAge: serverBenchmarks?.retirement?.femaleAge || 60,
       yearsRemaining: Math.max(
@@ -2335,14 +2422,26 @@ export async function generateMonthlyAssistantAdvice(
           mixesMonotributo: /monotributo/i.test(`${g.name} ${g.description || ''}`),
         })),
       minimumPensionTotalArs: serverBenchmarks?.retirement?.totalMinPensionArs ?? null,
-    },
-    facturacionYMonotributo: payload.invoicing || null,
-    recordatoriosDePagosYFacturas: payload.paymentRemindersSummary || null,
-    agendaGoogleCalendar: payload.calendarSummary || null,
-    agendaYListaDeTareas: payload.agendaSummary || null,
-    automatizacionesFinanzasYNegocios: payload.automationSummary || null,
-    tarifasActuales: payload.serviceRates || null,
-    planesSecretaria: Array.isArray(payload.servicePlans)
+    };
+  }
+
+  if (wantsInvoicingOrPayments) {
+    summaryPayload.facturacionYMonotributo = payload.invoicing || null;
+    summaryPayload.recordatoriosDePagosYFacturas = payload.paymentRemindersSummary || null;
+  }
+
+  if (wantsAgenda) {
+    summaryPayload.agendaGoogleCalendar = payload.calendarSummary || null;
+    summaryPayload.agendaYListaDeTareas = payload.agendaSummary || null;
+  }
+
+  if (wantsAutomations) {
+    summaryPayload.automatizacionesFinanzasYNegocios = payload.automationSummary || null;
+  }
+
+  if (wantsRates) {
+    summaryPayload.tarifasActuales = payload.serviceRates || null;
+    summaryPayload.planesSecretaria = Array.isArray(payload.servicePlans)
       ? payload.servicePlans.slice(0, 16).map((pl) => ({
           ...pl,
           effectiveHourlyAmount:
@@ -2351,8 +2450,8 @@ export async function generateMonthlyAssistantAdvice(
               ? Math.round((pl.amount / pl.hoursPerMonth) * 100) / 100
               : undefined),
         }))
-      : [],
-    evaluacionTarifas: (() => {
+      : [];
+    summaryPayload.evaluacionTarifas = (() => {
       const monthlyPct = serverBenchmarks?.inflationMonthlyPct ?? 2.2;
       const interannualPct = serverBenchmarks?.inflationInterannualPct ?? 0;
       const recentMonths = serverBenchmarks?.inflationRecentMonths || [];
@@ -2516,25 +2615,39 @@ export async function generateMonthlyAssistantAdvice(
         servicios,
         planesSecretaria: planes,
       };
-    })(),
-    movimientosRecientes: Array.isArray(payload.recentTransactions)
-      ? payload.recentTransactions.slice(0, 20)
-      : [],
-    referenciasArgentinaActualizadas: serverBenchmarks,
-    cuidadoPersonalYFitness: payload.fitnessSummary || null,
-    memoriasDeConversacionesPrevias: cleanMemories.map((m) => ({
+    })();
+  }
+
+  if (wantsMacroRefs) {
+    summaryPayload.referenciasArgentinaActualizadas = serverBenchmarks;
+  }
+
+  if (wantsFitness) {
+    summaryPayload.cuidadoPersonalYFitness = payload.fitnessSummary || null;
+  }
+
+  if (scopedMemories.length > 0) {
+    summaryPayload.memoriasRelevantes = scopedMemories.map((m) => ({
       tema: m.topic,
       categoria: m.category,
       dato: m.content,
-    })),
-    memoriasNuevasDetectadas: extracted.memoriesToUpsert.map((m) => m.content),
-    actualizacionesEnCurso: extracted.actions.map((a) => ({
+    }));
+  }
+
+  if (extracted.memoriesToUpsert.length > 0) {
+    summaryPayload.memoriasNuevasDetectadas = extracted.memoriesToUpsert.map((m) => m.content);
+  }
+
+  if (extracted.actions.length > 0) {
+    summaryPayload.actualizacionesEnCurso = extracted.actions.map((a) => ({
       tipo: a.actionType,
       resumen: a.summaryLabel || a.targetName || a.name || a.description || a.actionType,
       monto: a.amount ?? a.limitAmount ?? a.targetAmount ?? a.savedAmount ?? undefined,
       moneda: a.currency,
-    })),
-  });
+    }));
+  }
+
+  const summaryText = JSON.stringify(summaryPayload);
 
   const readableHistory =
     cleanHistory.length > 0
@@ -2544,13 +2657,13 @@ export async function generateMonthlyAssistantAdvice(
       : '(sin mensajes previos en esta conversación)';
 
   const modelContents = [
-    'CONTEXTO REAL DE LA APP (JSON — consultalo SOLO para responder lo que la usuaria pregunta; ignorá los campos que no vengan al caso y no inventes cifras):',
+    'CONTEXTO RELEVANTE DE LA APP (JSON — ya filtrado para este tema; no inventes cifras ni menciones temas fuera del mensaje actual):',
     summaryText,
     '',
-    'CONVERSACIÓN RECIENTE (mantené continuidad real, acordate de lo dicho y respetá cualquier corrección):',
+    'CONVERSACIÓN RECIENTE (mantené continuidad solo si viene al caso y respetá cualquier corrección):',
     readableHistory,
     '',
-    'MENSAJE ACTUAL DE LA USUARIA (respondé DIRECTAMENTE a esto exacto que te pregunta o cuenta, como una persona y especialista real — no des respuestas genéricas ni cambies de tema):',
+    'MENSAJE ACTUAL DE LA USUARIA (respondé ÚNICA y EXCLUSIVAMENTE a esto exacto que te pregunta o cuenta; prohibido agregar otros temas, recordatorios o consejos no pedidos):',
     cleanQuestion || 'Dame un resumen breve de este mes.',
   ].join('\n');
 
