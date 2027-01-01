@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Mic, Send, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Loader2, Mic, Send, Square, Trash2, Volume2, X } from 'lucide-react';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant.ts';
 import type {
   AssistantChatHistoryItem,
@@ -180,6 +180,7 @@ export function FloatingAssistant({
 
   useEffect(() => {
     if (open) {
+      voice.primeAudioPlayback();
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     } else {
       voice.stopSpeaking();
@@ -252,28 +253,29 @@ export function FloatingAssistant({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={voice.toggleAutoSpeak}
-                title={
-                  voice.autoSpeak
-                    ? 'Voz de Clara activada (tocá para silenciar)'
-                    : 'Voz de Clara silenciada (tocá para activar)'
-                }
-                aria-label={voice.autoSpeak ? 'Silenciar voz de Clara' : 'Activar voz de Clara'}
-                className={`h-8 rounded-full border-2 px-2 flex items-center gap-1 text-[10.5px] font-display font-bold cursor-pointer transition-colors ${
-                  voice.autoSpeak
-                    ? 'border-[#4A2E1B] bg-[#E8F2DF] text-[#3C6E29]'
-                    : 'border-[#4A2E1B]/40 bg-[#FFFDF7] text-[#7B583E]'
-                }`}
-              >
-                {voice.autoSpeak ? (
+              {voice.speakingId || voice.loadingSpeechId ? (
+                <button
+                  type="button"
+                  onClick={voice.stopSpeaking}
+                  title="Detener este audio (la próxima respuesta igual sale con audio)"
+                  aria-label="Detener audio actual"
+                  className="h-8 rounded-full border-2 border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B] px-2 flex items-center gap-1 text-[10.5px] font-display font-bold cursor-pointer transition-colors"
+                >
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>Parar</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={voice.primeAudioPlayback}
+                  title="Clara siempre responde en texto y audio"
+                  aria-label="Audio de Clara siempre activo"
+                  className="h-8 rounded-full border-2 border-[#4A2E1B] bg-[#E8F2DF] text-[#3C6E29] px-2 flex items-center gap-1 text-[10.5px] font-display font-bold cursor-pointer transition-colors"
+                >
                   <Volume2 className="w-3.5 h-3.5" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5" />
-                )}
-                <span>{voice.autoSpeak ? 'Voz' : 'Silencio'}</span>
-              </button>
+                  <span>Voz</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -391,30 +393,53 @@ export function FloatingAssistant({
                         </div>
                       )}
 
-                    {msg.sender === 'assistant' && (
-                      <div className="mt-1.5 flex items-center justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void voice.toggleSpeakText(msg.id, msg.text)}
-                          title={isSpeakingThis ? 'Detener audio' : 'Escuchar respuesta'}
-                          aria-label={isSpeakingThis ? 'Detener audio' : 'Escuchar respuesta'}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
-                            isSpeakingThis
-                              ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
-                              : 'border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#7B583E]'
-                          }`}
-                        >
-                          {isLoadingSpeechThis ? (
-                            <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                          ) : isSpeakingThis ? (
-                            <Square className="w-2.5 h-2.5 fill-current" />
-                          ) : (
-                            <Volume2 className="w-3 h-3" />
-                          )}
-                          <span>{isSpeakingThis ? 'Parar' : 'Escuchar'}</span>
-                        </button>
-                      </div>
-                    )}
+                    {msg.sender === 'assistant' && (() => {
+                      const isPendingThis = voice.pendingAudioId === msg.id;
+                      return (
+                        <div className="mt-1.5 flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={() => void voice.toggleSpeakText(msg.id, msg.text)}
+                            title={
+                              isSpeakingThis
+                                ? 'Detener audio'
+                                : isPendingThis
+                                ? 'Tocá para reproducir el audio'
+                                : 'Escuchar respuesta'
+                            }
+                            aria-label={
+                              isSpeakingThis
+                                ? 'Detener audio'
+                                : isPendingThis
+                                ? 'Tocá para reproducir el audio'
+                                : 'Escuchar respuesta'
+                            }
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
+                              isSpeakingThis
+                                ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
+                                : isPendingThis
+                                ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B] animate-pulse'
+                                : 'border-[#4A2E1B]/25 bg-[#FFFDF7] hover:bg-[#FCE79C] text-[#7B583E]'
+                            }`}
+                          >
+                            {isLoadingSpeechThis ? (
+                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                            ) : isSpeakingThis ? (
+                              <Square className="w-2.5 h-2.5 fill-current" />
+                            ) : (
+                              <Volume2 className="w-3 h-3" />
+                            )}
+                            <span>
+                              {isSpeakingThis
+                                ? 'Parar'
+                                : isPendingThis
+                                ? 'Tocá para oír'
+                                : 'Escuchar'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );

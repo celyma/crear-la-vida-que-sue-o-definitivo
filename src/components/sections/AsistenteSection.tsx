@@ -14,7 +14,6 @@ import {
   Sparkles,
   Square,
   Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { useVoiceAssistant } from '../../hooks/useVoiceAssistant.ts';
@@ -328,7 +327,11 @@ export function AsistenteSection({
   });
 
   const pushChat = (sender: 'user' | 'assistant', text: string) => {
-    setRecentMessages((prev) => [...prev.slice(-1), { id: Date.now() + Math.random(), sender, text }]);
+    const id = Date.now() + Math.random();
+    setRecentMessages((prev) => [...prev.slice(-1), { id, sender, text }]);
+    if (sender === 'assistant' && text.trim()) {
+      voice.speakIfAutoEnabled(`asistente-recent-${id}`, text);
+    }
   };
 
   const goToStep = (next: 1 | 2 | 3 | 4, userActionText?: string) => {
@@ -813,7 +816,7 @@ export function AsistenteSection({
       setAiAppliedChanges(result.appliedChanges || []);
       setAiAppliedCards(result.appliedCards || []);
       if (questionText) {
-        const nextIdx = aiHistory.length + 1;
+        const nextIdx = Math.min(aiHistory.length, 18) + 1;
         voice.speakIfAutoEnabled(`asistente-msg-${nextIdx}`, result.reply);
         setAiHistory((prev) => [
           ...prev.slice(-18),
@@ -895,28 +898,29 @@ export function AsistenteSection({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={voice.toggleAutoSpeak}
-            title={
-              voice.autoSpeak
-                ? 'Voz de Clara activada (tocá para silenciar)'
-                : 'Voz de Clara silenciada (tocá para activar)'
-            }
-            aria-label={voice.autoSpeak ? 'Silenciar voz de Clara' : 'Activar voz de Clara'}
-            className={`doodle-pill-btn px-2.5 py-1 font-display font-bold text-xs inline-flex items-center gap-1 cursor-pointer ${
-              voice.autoSpeak
-                ? 'bg-[#E8F2DF] text-[#3C6E29]'
-                : 'bg-[#FFFDF7] text-[#7B583E]'
-            }`}
-          >
-            {voice.autoSpeak ? (
+          {voice.speakingId || voice.loadingSpeechId ? (
+            <button
+              type="button"
+              onClick={voice.stopSpeaking}
+              title="Detener este audio (la próxima respuesta igual sale con audio)"
+              aria-label="Detener audio actual"
+              className="doodle-pill-btn px-2.5 py-1 font-display font-bold text-xs inline-flex items-center gap-1 cursor-pointer bg-[#FAD3CB] text-[#4A2E1B]"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              <span className="hidden sm:inline">Parar</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={voice.primeAudioPlayback}
+              title="Clara siempre responde en texto y audio"
+              aria-label="Audio de Clara siempre activo"
+              className="doodle-pill-btn px-2.5 py-1 font-display font-bold text-xs inline-flex items-center gap-1 cursor-pointer bg-[#E8F2DF] text-[#3C6E29]"
+            >
               <Volume2 className="w-3.5 h-3.5" />
-            ) : (
-              <VolumeX className="w-3.5 h-3.5" />
-            )}
-            <span className="hidden sm:inline">{voice.autoSpeak ? 'Voz' : 'Silencio'}</span>
-          </button>
+              <span className="hidden sm:inline">Voz</span>
+            </button>
+          )}
 
           {onOpenAutomations && (() => {
             const pendingAuto =
@@ -1621,6 +1625,8 @@ export function AsistenteSection({
                                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
                                   voice.speakingId === msgKey
                                     ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
+                                    : voice.pendingAudioId === msgKey
+                                    ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B] animate-pulse'
                                     : 'border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#FCE79C] text-[#7B583E]'
                                 }`}
                               >
@@ -1631,7 +1637,13 @@ export function AsistenteSection({
                                 ) : (
                                   <Volume2 className="w-3 h-3" />
                                 )}
-                                <span>{voice.speakingId === msgKey ? 'Parar' : 'Escuchar'}</span>
+                                <span>
+                                  {voice.speakingId === msgKey
+                                    ? 'Parar'
+                                    : voice.pendingAudioId === msgKey
+                                    ? 'Tocá para oír'
+                                    : 'Escuchar'}
+                                </span>
                               </button>
                             </div>
                           )}
@@ -1685,6 +1697,8 @@ export function AsistenteSection({
                           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
                             voice.speakingId === 'asistente-reply'
                               ? 'border-[#4A2E1B] bg-[#FAD3CB] text-[#4A2E1B]'
+                              : voice.pendingAudioId === 'asistente-reply'
+                              ? 'border-[#4A2E1B] bg-[#FCE79C] text-[#4A2E1B] animate-pulse'
                               : 'border-[#4A2E1B]/25 bg-[#FBF5E6] hover:bg-[#FCE79C] text-[#7B583E]'
                           }`}
                         >
@@ -1695,7 +1709,13 @@ export function AsistenteSection({
                           ) : (
                             <Volume2 className="w-3 h-3" />
                           )}
-                          <span>{voice.speakingId === 'asistente-reply' ? 'Parar' : 'Escuchar'}</span>
+                          <span>
+                            {voice.speakingId === 'asistente-reply'
+                              ? 'Parar'
+                              : voice.pendingAudioId === 'asistente-reply'
+                              ? 'Tocá para oír'
+                              : 'Escuchar'}
+                          </span>
                         </button>
                       </div>
                     </div>

@@ -2888,8 +2888,38 @@ export async function synthesizeClaraSpeech(
         'gemini-3.8-flash-lite-tts'
       );
 
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      const audioPart = response.candidates?.[0]?.content?.parts?.find(
+        (p) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0
+      );
+      const base64Audio = audioPart?.inlineData?.data;
       if (base64Audio) {
+        const rawMime = (audioPart?.inlineData?.mimeType || 'audio/wav').toLowerCase();
+        if (rawMime.includes('pcm') || rawMime.includes('l16')) {
+          const rateMatch = rawMime.match(/rate=(\d+)/);
+          const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
+          const pcm = Buffer.from(base64Audio, 'base64');
+          const header = Buffer.alloc(44);
+          header.write('RIFF', 0);
+          header.writeUInt32LE(36 + pcm.length, 4);
+          header.write('WAVE', 8);
+          header.write('fmt ', 12);
+          header.writeUInt32LE(16, 16);
+          header.writeUInt16LE(1, 20);
+          header.writeUInt16LE(1, 22);
+          header.writeUInt32LE(sampleRate, 24);
+          header.writeUInt32LE(sampleRate * 2, 28);
+          header.writeUInt16LE(2, 32);
+          header.writeUInt16LE(16, 34);
+          header.write('data', 36);
+          header.writeUInt32LE(pcm.length, 40);
+          const wavBase64 = Buffer.concat([header, pcm]).toString('base64');
+          return {
+            ok: true,
+            audioBase64: wavBase64,
+            mimeType: 'audio/wav',
+            voice: CLARA_TTS_VOICE,
+          };
+        }
         return {
           ok: true,
           audioBase64: base64Audio,

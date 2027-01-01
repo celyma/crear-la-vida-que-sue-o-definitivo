@@ -75,14 +75,14 @@ const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 function readStoredAutoSpeak(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    const raw = window.localStorage.getItem(AUTO_SPEAK_STORAGE_KEY);
-    if (raw === '0' || raw === 'false') return false;
-    return true;
-  } catch {
-    return true;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
   }
+  return true;
 }
 
 function stripMarkdownForSpeech(text: string): string {
@@ -125,6 +125,7 @@ export function useVoiceAssistant({
   const [liveTranscript, setLiveTranscript] = useState('');
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [loadingSpeechId, setLoadingSpeechId] = useState<string | null>(null);
+  const [pendingAudioId, setPendingAudioId] = useState<string | null>(null);
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => readStoredAutoSpeak());
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -138,9 +139,14 @@ export function useVoiceAssistant({
   const audioPrimedRef = useRef(false);
   const audioCacheRef = useRef<Map<string, string>>(new Map());
   const speechSeqRef = useRef(0);
-  const pendingAutoPlayRef = useRef<{ id: string; url: string; seq: number } | null>(null);
-  const autoSpeakRef = useRef(autoSpeak);
-  autoSpeakRef.current = autoSpeak;
+  const pendingAutoPlayRef = useRef<{
+    id: string;
+    url?: string;
+    fallbackText?: string;
+    seq: number;
+  } | null>(null);
+  const autoSpeakRef = useRef(true);
+  autoSpeakRef.current = true;
   const onTranscriptReadyRef = useRef(onTranscriptReady);
   onTranscriptReadyRef.current = onTranscriptReady;
   const onVoiceErrorRef = useRef(onVoiceError);
@@ -214,6 +220,7 @@ export function useVoiceAssistant({
   const stopSpeaking = useCallback(() => {
     speechSeqRef.current += 1;
     pendingAutoPlayRef.current = null;
+    setPendingAudioId(null);
     if (sharedAudioElRef.current) {
       try {
         sharedAudioElRef.current.onended = null;
@@ -236,64 +243,96 @@ export function useVoiceAssistant({
   }, []);
 
   const toggleAutoSpeak = useCallback(() => {
+    // Clara always responds with both text and audio without exception.
     primeAudioPlayback();
-    setAutoSpeak((prev) => {
-      const next = !prev;
-      if (!next) {
-        stopSpeaking();
-      }
-      try {
-        window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, next ? '1' : '0');
-        window.dispatchEvent(new CustomEvent<boolean>(AUTO_SPEAK_EVENT, { detail: next }));
-      } catch {
-        // ignore storage failures
-      }
-      return next;
-    });
-  }, [primeAudioPlayback, stopSpeaking]);
+    setAutoSpeak(true);
+    try {
+      window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, '1');
+      window.dispatchEvent(new CustomEvent<boolean>(AUTO_SPEAK_EVENT, { detail: true }));
+    } catch {
+      // ignore storage failures
+    }
+  }, [primeAudioPlayback]);
 
   useEffect(() => {
-    const onSync = (ev: Event) => {
-      const detail = (ev as CustomEvent<boolean>).detail;
-      if (typeof detail === 'boolean') {
-        setAutoSpeak(detail);
-        if (!detail) stopSpeaking();
-      }
+    const onSync = () => {
+      setAutoSpeak(true);
     };
     window.addEventListener(AUTO_SPEAK_EVENT, onSync);
     return () => {
       window.removeEventListener(AUTO_SPEAK_EVENT, onSync);
     };
-  }, [stopSpeaking]);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const retryPendingAudio = () => {
       const pending = pendingAutoPlayRef.current;
-      if (!pending || !autoSpeakRef.current || pending.seq !== speechSeqRef.current) return;
+      if (!pending || pending.seq !== speechSeqRef.current) return;
       pendingAutoPlayRef.current = null;
-      const el = sharedAudioElRef.current;
-      if (!el) return;
-      el.muted = false;
-      el.src = pending.url;
-      el.currentTime = 0;
-      setSpeakingId(pending.id);
-      void el.play().then(
-        () => {
-          audioPrimedRef.current = true;
-        },
-        () => {
-          setSpeakingId((cur) => (cur === pending.id ? null : cur));
+      setPendingAudioId(null);
+      if (pending.url) {
+        const el = sharedAudioElRef.current;
+        if (!el) return;
+        el.onended = () => {
+          if (pending.seq === speechSeqRef.current) stopSpeaking();
+        };
+        el.onerror = () => {
+          if (pending.seq === speechSeqRef.current) stopSpeaking();
+        };
+        el.muted = false;
+        el.src = pending.url;
+        el.currentTime = 0;
+        setSpeakingId(pending.id);
+        void el.play().then(
+          () => {
+            audioPrimedRef.current = true;
+          },
+          () => {
+            setSpeakingId((cur) => (cur === pending.id ? null : cur));
+          }
+        );
+      } else if (pending.fallbackText && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(pending.fallbackText);
+          utter.lang = 'es-AR';
+          const voices = window.speechSynthesis.getVoices();
+          const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
+          const preferredVoice =
+            esVoices.find(
+              (v) =>
+                /natural|neural|google|elena|paulina|monica|sabina|sofia/i.test(v.name) &&
+                v.lang.toLowerCase().startsWith('es-ar')
+            ) ||
+            esVoices.find((v) =>
+              /natural|neural|google|elena|paulina|monica|sabina|sofia/i.test(v.name)
+            ) ||
+            esVoices.find((v) => v.lang.toLowerCase().startsWith('es-ar')) ||
+            esVoices[0];
+          if (preferredVoice) utter.voice = preferredVoice;
+          utter.rate = 1.04;
+          utter.pitch = 1.08;
+          utter.onend = () => setSpeakingId((cur) => (cur === pending.id ? null : cur));
+          utter.onerror = () => setSpeakingId((cur) => (cur === pending.id ? null : cur));
+          setSpeakingId(pending.id);
+          window.speechSynthesis.speak(utter);
+        } catch {
+          setSpeakingId(null);
         }
-      );
+      }
     };
     window.addEventListener('pointerdown', retryPendingAudio, { passive: true });
+    window.addEventListener('touchend', retryPendingAudio, { passive: true });
+    window.addEventListener('click', retryPendingAudio, { passive: true });
     window.addEventListener('keydown', retryPendingAudio, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', retryPendingAudio);
+      window.removeEventListener('touchend', retryPendingAudio);
+      window.removeEventListener('click', retryPendingAudio);
       window.removeEventListener('keydown', retryPendingAudio);
     };
-  }, []);
+  }, [stopSpeaking]);
 
   useEffect(() => {
     const cache = audioCacheRef.current;
@@ -711,11 +750,13 @@ export function useVoiceAssistant({
               audioCacheRef.current.set(cacheKey, url);
 
               const outcome = await playWavUrl(id, url, seq);
-              // Never downgrade to robotic browser speechSynthesis when we already have Clara's natural voice
-              if (outcome === 'blocked' && autoSpeakRef.current && seq === speechSeqRef.current) {
+              if (outcome === 'blocked' && seq === speechSeqRef.current) {
                 pendingAutoPlayRef.current = { id, url, seq };
+                setPendingAudioId(id);
+                return;
               }
-              if (outcome === 'played' || outcome === 'blocked') {
+              if (outcome === 'played') {
+                setPendingAudioId((cur) => (cur === id ? null : cur));
                 return;
               }
             }
@@ -735,9 +776,10 @@ export function useVoiceAssistant({
       }
 
       if (seq !== speechSeqRef.current) return;
-      // Only use the deterministic local device voice when genuinely offline or network is unreachable;
-      // never switch away from Clara's locked Zephyr voice while the server is reachable.
-      if (networkUnreachable && serverAudioFailedOrUnavailable) {
+      // Clara must ALWAYS reply with audio as well as text — no exceptions.
+      // Try Clara's server Zephyr voice first; if unavailable or playback fails for any reason,
+      // immediately fall back to the device's Spanish voice so no reply is ever silent.
+      if (serverAudioFailedOrUnavailable || networkUnreachable) {
         speakWithBrowserFallback(id, clean);
       }
     },
@@ -746,7 +788,6 @@ export function useVoiceAssistant({
 
   const speakIfAutoEnabled = useCallback(
     (id: string, text: string) => {
-      if (!autoSpeakRef.current) return;
       void speakText(id, text);
     },
     [speakText]
@@ -771,6 +812,7 @@ export function useVoiceAssistant({
     liveTranscript,
     speakingId,
     loadingSpeechId,
+    pendingAudioId,
     autoSpeak,
     toggleAutoSpeak,
     primeAudioPlayback,
