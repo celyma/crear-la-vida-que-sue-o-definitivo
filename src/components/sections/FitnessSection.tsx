@@ -135,6 +135,15 @@ function getStickerForActivity(activity: FitnessActivityType): string {
   return STICKER_MEDIDAS;
 }
 
+function getStickerForFilter(filter: ActivityFilter): string {
+  if (filter === 'gym') return ILLUSTRATIONS.gym;
+  if (filter === 'correr') return STICKER_CORRER;
+  if (filter === 'yoga') return ILLUSTRATIONS.yoga;
+  if (filter === 'meditacion') return ILLUSTRATIONS.meditacion;
+  if (filter === 'otros') return ILLUSTRATIONS.profePilates;
+  return ILLUSTRATIONS.cuidadoPersonal;
+}
+
 function StickerThumb({
   src,
   alt,
@@ -145,6 +154,9 @@ function StickerThumb({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
   if (failed) {
     return (
       <div
@@ -1346,13 +1358,18 @@ export function FitnessSection({
                 key={f.id}
                 type="button"
                 onClick={() => setActivityFilter(f.id)}
-                className={`min-h-[40px] px-4 rounded-2xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`min-h-[46px] pl-2 pr-3.5 py-1.5 rounded-2xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 ${
                   activityFilter === f.id
                     ? 'bg-[#4A2E1B] text-[#FFFDF7]'
                     : 'bg-[#FFFDF7] border border-[#4A2E1B]/12 text-[#7A5B44] hover:text-[#4A2E1B]'
                 }`}
               >
-                {f.label}
+                <StickerThumb
+                  src={getStickerForFilter(f.id)}
+                  alt=""
+                  className="w-8 h-8 rounded-xl"
+                />
+                <span>{f.label}</span>
               </button>
             ))}
           </div>
@@ -1360,8 +1377,12 @@ export function FitnessSection({
           {groupedWorkouts.length === 0 ? (
             <div className="rounded-[28px] bg-[#FFFDF7] border border-[#4A2E1B]/12 p-8 text-center">
               <StickerThumb
-                src={STICKER_CORRER}
-                alt="Todavía sin sesiones"
+                src={getStickerForFilter(activityFilter)}
+                alt={
+                  activityFilter === 'todos'
+                    ? 'Todavía sin sesiones'
+                    : `Sin sesiones de ${activityFilter}`
+                }
                 className="w-20 h-20 mx-auto mb-3"
               />
               <h3 className="text-base font-bold text-[#4A2E1B]">Todavía no hay sesiones acá</h3>
@@ -1941,9 +1962,14 @@ export function FitnessSection({
                         key={tpl.id}
                         type="button"
                         onClick={() => applyStarterTemplate(tpl.id)}
-                        className="min-h-[36px] px-3 rounded-xl bg-[#F6EDE0] hover:bg-[#FCE79C] text-xs font-semibold text-[#4A2E1B] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                        className="min-h-[40px] pl-1.5 pr-3 rounded-xl bg-[#F6EDE0] hover:bg-[#FCE79C] text-xs font-semibold text-[#4A2E1B] whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5"
                       >
-                        {tpl.label}
+                        <StickerThumb
+                          src={getStickerForActivity(tpl.activity)}
+                          alt=""
+                          className="w-7 h-7 rounded-lg"
+                        />
+                        <span>{tpl.label}</span>
                       </button>
                     ))}
                   </div>
@@ -1952,7 +1978,7 @@ export function FitnessSection({
 
               <div>
                 <div className="text-xs font-semibold text-[#4A2E1B] mb-1.5">Actividad</div>
-                <div className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 min-[355px]:grid-cols-4 gap-1.5 sm:gap-2">
                   {ACTIVITY_ORDER.map((act) => {
                     const meta = FITNESS_ACTIVITY_META[act];
                     const active = wkActivity === act;
@@ -1972,13 +1998,18 @@ export function FitnessSection({
                             }
                           }
                         }}
-                        className={`min-h-[42px] px-1.5 rounded-xl text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
+                        className={`min-h-[82px] px-1.5 py-2 rounded-2xl text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
                           active
-                            ? `${meta.bg} ${meta.text} border-[#4A2E1B]/30`
-                            : 'bg-[#FBF5E6] text-[#7A5B44] border-transparent hover:border-[#4A2E1B]/15'
+                            ? `${meta.bg} ${meta.text} border-[#4A2E1B]/40 ring-1 ring-[#4A2E1B]/20`
+                            : 'bg-[#FBF5E6] text-[#7A5B44] border-[#4A2E1B]/10 hover:border-[#4A2E1B]/25'
                         }`}
                       >
-                        {meta.shortLabel}
+                        <StickerThumb
+                          src={getStickerForActivity(act)}
+                          alt=""
+                          className="w-12 h-12 sm:w-14 sm:h-14"
+                        />
+                        <span className="leading-tight truncate max-w-full">{meta.shortLabel}</span>
                       </button>
                     );
                   })}
