@@ -110,7 +110,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Cuidado personal',
     shortLabel: 'Cuidado',
     iconSrc: ILLUSTRATIONS.cuidadoPersonal,
-    isPhotoIcon: false,
+    isPhotoIcon: true,
     group: 'planning',
   },
   {

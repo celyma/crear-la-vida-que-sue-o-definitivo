@@ -52,7 +52,7 @@ import {
   triggerFileDownload,
   type HealthShortcutDraft,
 } from '../../lib/healthSync.ts';
-import { IllustrationImg } from '../DoodleChrome.tsx';
+import { IllustrationImg, PhotoIllustrationImg } from '../DoodleChrome.tsx';
 import { HealthSyncView } from './HealthSyncView.tsx';
 
 const STICKER_CORRER = '/src/assets/images/fitness_correr_sticker_1798731149092.jpg';
@@ -161,7 +161,7 @@ function StickerThumb({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`${className} rounded-2xl object-cover bg-[#FBF5E6] border border-[#4A2E1B]/12 shrink-0`}
+      className={`${className} rounded-2xl object-contain bg-[#FAF4E4] border border-[#4A2E1B]/25 shrink-0`}
     />
   );
 }
@@ -305,10 +305,10 @@ function HabitTile({
     <button
       type="button"
       onClick={onQuickAdd}
-      className={`text-left rounded-[24px] ${tintBg} border border-[#4A2E1B]/12 p-3.5 sm:p-4 flex flex-col gap-3 active:scale-[0.98] transition-transform cursor-pointer w-full min-h-[126px] hover:border-[#4A2E1B]/30`}
+      className={`text-left rounded-[24px] ${tintBg} border border-[#4A2E1B]/12 p-3 sm:p-4 flex flex-col gap-2.5 sm:gap-3 active:scale-[0.98] transition-transform cursor-pointer w-full min-h-[146px] hover:border-[#4A2E1B]/30`}
     >
       <div className="flex items-start justify-between gap-2">
-        <StickerThumb src={stickerSrc} alt={stickerAlt} className="w-12 h-12" />
+        <StickerThumb src={stickerSrc} alt={stickerAlt} className="w-[72px] h-[72px] sm:w-20 sm:h-20" />
         <span
           className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 border transition-colors ${
             completedGoal
@@ -842,10 +842,11 @@ export function FitnessSection({
         {activeView === 'resumen' ? (
           <div className="rounded-[26px] bg-[#FFFDF7] border border-[#4A2E1B]/12 px-3.5 py-3 sm:px-5 sm:py-4 flex flex-col min-[410px]:flex-row min-[410px]:items-center min-[410px]:justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <IllustrationImg
+              <PhotoIllustrationImg
                 src={ILLUSTRATIONS.cuidadoPersonal}
                 alt="Cuidado personal"
-                className="w-16 h-16 sm:w-[76px] sm:h-[76px] shrink-0"
+                framed
+                className="w-[72px] h-[72px] sm:w-20 sm:h-20 shrink-0"
               />
               <div className="min-w-0">
                 <h1 className="font-display text-lg min-[360px]:text-xl sm:text-2xl font-bold text-[#4A2E1B] leading-tight">
@@ -1079,9 +1080,9 @@ export function FitnessSection({
             <button
               type="button"
               onClick={openNewCheckinModal}
-              className="text-left rounded-[24px] bg-[#FFFDF7] border border-[#4A2E1B]/12 hover:border-[#4A2E1B]/30 p-4 flex items-center gap-3.5 active:scale-[0.99] transition-transform cursor-pointer"
+              className="text-left rounded-[24px] bg-[#FFFDF7] border border-[#4A2E1B]/12 hover:border-[#4A2E1B]/30 p-3.5 sm:p-4 flex items-center gap-3 sm:gap-3.5 active:scale-[0.99] transition-transform cursor-pointer"
             >
-              <StickerThumb src={STICKER_MEDIDAS} alt="Peso y medidas" className="w-13 h-13" />
+              <StickerThumb src={STICKER_MEDIDAS} alt="Peso y medidas" className="w-[72px] h-[72px] sm:w-20 sm:h-20" />
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-[#7A5B44]">Peso y cintura</div>
                 <div className="mt-0.5 flex items-baseline gap-2.5 flex-wrap tabular-nums">
@@ -1111,9 +1112,9 @@ export function FitnessSection({
             <button
               type="button"
               onClick={() => navigateView('avances')}
-              className="text-left rounded-[24px] bg-[#FFFDF7] border border-[#4A2E1B]/12 hover:border-[#4A2E1B]/30 p-4 flex items-center gap-3.5 active:scale-[0.99] transition-transform cursor-pointer"
+              className="text-left rounded-[24px] bg-[#FFFDF7] border border-[#4A2E1B]/12 hover:border-[#4A2E1B]/30 p-3.5 sm:p-4 flex items-center gap-3 sm:gap-3.5 active:scale-[0.99] transition-transform cursor-pointer"
             >
-              <StickerThumb src={STICKER_NUTRICION} alt="Este mes" className="w-13 h-13" />
+              <StickerThumb src={STICKER_NUTRICION} alt="Este mes" className="w-[72px] h-[72px] sm:w-20 sm:h-20" />
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-[#7A5B44]">Resumen del mes</div>
                 <div className="mt-0.5 text-xl font-bold text-[#4A2E1B] tabular-nums">
@@ -1164,7 +1165,7 @@ export function FitnessSection({
                         <StickerThumb
                           src={getStickerForActivity(w.activity)}
                           alt={meta.label}
-                          className="w-11 h-11"
+                          className="w-[72px] h-[72px] sm:w-20 sm:h-20"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-bold text-[#4A2E1B] truncate">
@@ -1408,7 +1409,7 @@ export function FitnessSection({
                               <StickerThumb
                                 src={getStickerForActivity(w.activity)}
                                 alt={meta.label}
-                                className="w-12 h-12"
+                                className="w-[72px] h-[72px] sm:w-20 sm:h-20"
                               />
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-baseline gap-x-2">
@@ -1604,7 +1605,7 @@ export function FitnessSection({
                         onClick={() => openEditCheckinModal(c)}
                         className="flex items-start gap-3 min-w-0 flex-1 basis-[180px] text-left cursor-pointer"
                       >
-                        <StickerThumb src={STICKER_MEDIDAS} alt="Control" className="w-11 h-11" />
+                        <StickerThumb src={STICKER_MEDIDAS} alt="Control" className="w-[72px] h-[72px] sm:w-20 sm:h-20" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2">
                             <span className="text-base font-bold text-[#4A2E1B] tabular-nums">

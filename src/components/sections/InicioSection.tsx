@@ -499,6 +499,7 @@ export function InicioSection({
         shortTitle: 'Cuidado personal',
         subtitle: 'Gym, correr, yoga, meditación y peso',
         iconSrc: ILLUSTRATIONS.cuidadoPersonal,
+        isPhotoIcon: true,
         bgClass: 'bg-[#FFFDF7] hover:bg-[#FAD3CB]/40',
         group: 'planning',
       },
